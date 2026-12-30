@@ -13,16 +13,51 @@ This is an early version: expect rough edges, and please [report them](https://g
 
 ## Play
 
-**Download** the archive for your system from [Releases](https://github.com/arturodz/ageofnations/releases), unpack it and
-start `ageofnations`. The programs are not signed, so:
+There is no finished download yet; it will appear under [Releases](https://github.com/arturodz/ageofnations/releases).
+Until then, build it yourself. It takes a few minutes the first time.
 
-- macOS (Apple silicon): run `xattr -dr com.apple.quarantine ageofnations` on the unpacked folder first.
-- Windows: choose "More info", then "Run anyway".
-- Linux: needs OpenGL and ALSA, which desktop systems have.
+### macOS
 
-**Or build it** with Rust 1.95 or newer (on Linux also install `libasound2-dev`):
-
+    xcode-select --install                                             # Apple's compiler, if you do not have it
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh     # Rust; then open a new terminal
+    git clone --depth 1 https://github.com/arturodz/ageofnations.git
+    cd ageofnations
     cargo run --release -p client
+
+### Windows
+
+1. Install [Rust](https://rustup.rs). When it offers the Visual Studio C++ Build Tools, accept: Rust needs them.
+2. Install [Git](https://git-scm.com/download/win).
+3. In a new PowerShell window:
+
+       git clone --depth 1 https://github.com/arturodz/ageofnations.git
+       cd ageofnations
+       cargo run --release -p client
+
+### Linux
+
+Install a C compiler, Git and the ALSA headers, then Rust:
+
+    sudo apt install build-essential git curl libasound2-dev           # Debian, Ubuntu, Mint
+    sudo dnf install gcc git curl alsa-lib-devel                       # Fedora
+    sudo pacman -S --needed base-devel git curl alsa-lib               # Arch
+
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh     # then open a new terminal
+    git clone --depth 1 https://github.com/arturodz/ageofnations.git
+    cd ageofnations
+    cargo run --release -p client
+
+It runs under X11 (or XWayland) with OpenGL, which desktop systems have.
+
+### On every system
+
+- Rust 1.95 or newer is needed; `rustup update` brings an older one up to date.
+- Always use `--release`: without it the game is far too slow.
+- `cargo run --release -p client -- --low` starts with light graphics, for old or integrated graphics chips.
+- To pass the game on, copy `target/release/ageofnations` (`ageofnations.exe` on Windows) and put the `assets` folder next
+  to it. The program is not signed: on a Mac that downloaded it, run `xattr -dr com.apple.quarantine` on the folder; on
+  Windows choose "More info", then "Run anyway".
+- `git pull` and the same `cargo run` line bring you to the newest version. Everybody in an online match needs the same one.
 
 Target minimum: a 5th-generation i5 with integrated graphics and 8 GB of memory, using light graphics
 (Settings, or `--low`). Machines with four threads or fewer start with light graphics.
