@@ -125,10 +125,9 @@ Walls and gates start as plain blocks (`walls.py`); `art/kit/paint_walls.py` has
 
 ## Licence
 
-The code is under the [MIT licence](LICENSE). The art, sound and music in this repository, much of it painted by an image
-model over our own 3D models, are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): use them as you like and
-name "Age of Nations". The fonts keep their own licence (`assets/fonts/OFL.txt`). `THIRD_PARTY.txt` holds the licences of
-the libraries; `python3 tools/licences.py` renews it.
+Everything made for this game is under the [MIT licence](LICENSE): code, art, sound and music. Much of the art was painted
+by an image model over our own 3D models. The fonts keep their own licence (`assets/fonts/OFL.txt`). `THIRD_PARTY.txt` holds
+the licences of the libraries; `python3 tools/licences.py` renews it.
 
 Age of Nations is an independent project. It is not connected with or endorsed by Microsoft, which owns Age of Empires, and
 contains none of its code or art.
