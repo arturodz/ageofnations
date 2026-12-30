@@ -4,18 +4,21 @@
 //! not confirmed yet, so a lost packet costs one interval (50 ms), never a stall behind a retransmission timer.
 mod client;
 mod playout;
+pub mod record;
 pub use client::{random, Chaos, Client};
 pub use playout::Playout;
 
 use serde::{Deserialize, Serialize};
-use sim::{Command, MapKind, Setup};
+use sim::{command::MAX_IDS, Command, MapKind, Setup};
 
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 4;
 pub const PORT: u16 = 4655;
 /// Stays under every common path MTU.
 pub const PACKET: usize = 1200;
 pub const TURN_MS: u64 = 50;
 pub const MAX_SEATS: usize = 8;
+/// Longest chat message, in characters.
+pub const MAX_CHAT: usize = 120;
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 pub enum Mode { Duel, Teams }
@@ -34,9 +37,30 @@ pub enum LobbyReq {
     RemoveSeat(u8),
     SeatCiv { seat: u8, civ: u8 },
     SeatTeam { seat: u8, team: u8 },
+    /// Handicap in percent, for anyone in a private game.
+    SeatBoost { seat: u8, boost: u8 },
     Rules { map: MapKind, pop: u16 },
     Start,
-    Chat(String),
+    /// During a match it can be for allies only.
+    Chat { text: String, allies: bool },
+    /// Points allies to a tile of the map.
+    Signal { x: u16, y: u16 },
+    /// Stops the match for everyone, or lets it go on.
+    Pause(bool),
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub enum Talk { Text(String), Signal(u16, u16) }
+
+/// Something a player said. It never enters the command log, so it cannot influence the match.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Line {
+    /// Grows with every line of a room.
+    pub n: u32,
+    pub seat: u8,
+    pub name: String,
+    pub allies: bool,
+    pub what: Talk,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -67,7 +91,16 @@ pub struct SeatView {
     pub civ: u8,
     pub team: u8,
     pub ai: u8,
+    pub boost: u8,
     pub online: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+pub struct Pause {
+    pub seat: u8,
+    /// Seconds until play goes on: by itself, or, once `resuming`, because somebody asked.
+    pub left: u16,
+    pub resuming: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -79,9 +112,13 @@ pub struct RoomView {
     pub me: u8,
     pub host: bool,
     pub ranked: bool,
-    pub chat: Vec<String>,
+    /// The newest lines this player may read, oldest first.
+    pub chat: Vec<Line>,
     /// Present once the match is running.
     pub game: Option<Setup>,
+    pub pause: Option<Pause>,
+    /// How often this player may still pause.
+    pub pauses: u8,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -109,3 +146,20 @@ pub enum ToClient {
 
 pub fn encode<T: Serialize>(m: &T) -> Vec<u8> { postcard::to_stdvec(m).expect("message types always serialise") }
 pub fn decode<'a, T: Deserialize<'a>>(b: &'a [u8]) -> Option<T> { postcard::from_bytes(b).ok() }
+
+/// Text from another machine without control characters and with an end.
+pub fn clean(s: &str, max: usize) -> String { s.chars().filter(|c| !c.is_control()).take(max).collect::<String>().trim().to_string() }
+
+/// Memory a command takes in the log, or None if no honest game would send it.
+pub fn weigh(c: &Command) -> Option<usize> {
+    let on = |x: i32, y: i32| (-1024..1024).contains(&x) && (-1024..1024).contains(&y);
+    let ids = match c {
+        Command::Order { ids, .. } | Command::Delete { ids } | Command::Lock { ids, .. } | Command::Donate { ids, .. } => ids,
+        // Far enough off the map, tile arithmetic would wrap around and stop everyone's game.
+        Command::Place { ids, x, y, .. } | Command::Gate { ids, x, y, .. } if on(*x, *y) => ids,
+        Command::WallLine { ids, from, to, .. } if on(from.0, from.1) && on(to.0, to.1) => ids,
+        Command::Place { .. } | Command::Gate { .. } | Command::WallLine { .. } => return None,
+        _ => return Some(std::mem::size_of::<(u32, u8, Command)>()),
+    };
+    (ids.len() <= MAX_IDS).then(|| std::mem::size_of::<(u32, u8, Command)>() + ids.len() * 4)
+}

@@ -1,6 +1,7 @@
 //! Headless runs of the simulation.
 //!   arena trace [seed] [map] [players] [pop]    one computer match, summarised every two minutes
 //!   arena balance [rounds]       every civ against every other, win rates
+//!   arena swing [rounds] [side]  how often the side that is ahead goes on to win, by minute and size of the lead
 //!   arena levels [rounds]        each difficulty against the next on every map, both seat orders
 //!   arena growth [rounds]        population over time with 8 hard computers and a limit of 400
 //!   arena bench                  tick cost with 8 players of 500 units each
@@ -8,7 +9,7 @@ use sim::*;
 use std::time::Instant;
 
 fn setup(map: MapKind, seed: u64, pop: u16, seats: &[(u8, u8)]) -> Setup {
-    Setup { map, seed, pop, seats: seats.iter().map(|&(civ, team)| Seat { civ, team, ai: 3 }).collect() }
+    Setup { map, seed, pop, seats: seats.iter().map(|&(civ, team)| Seat { civ, team, ai: 3, boost: 0 }).collect() }
 }
 
 fn main() {
@@ -17,10 +18,11 @@ fn main() {
     match a.first().map(String::as_str) {
         Some("trace") => trace(num(1, 1), MAP_KINDS[num(2, 0) as usize % 3], num(3, 2).clamp(2, 8) as u8, num(4, 200) as u16),
         Some("balance") => balance(num(1, 2)),
+        Some("swing") => swing(num(1, 1), num(2, 1).clamp(1, 4) as u8),
         Some("levels") => levels(num(1, 4)),
         Some("growth") => growth(num(1, 2)),
         Some("bench") => bench(),
-        _ => eprintln!("usage: arena trace [seed] [map] [players] [pop] | balance [rounds] | levels [rounds] | growth [rounds] | bench"),
+        _ => eprintln!("usage: arena trace [seed] [map] [players] [pop] | balance [rounds] | swing [rounds] [side] | levels [rounds] | growth [rounds] | bench"),
     }
 }
 
@@ -198,4 +200,38 @@ fn bench() {
         peak = peak.max(w.iter().filter(|e| !e.kind.is_building()).count());
     }
     println!("8 computer players: {} played in {:.1} s ({:.2} ms/tick), peak {peak} units, worst tick {:.1} ms at {}", clock(w.tick), t0.elapsed().as_secs_f64(), t0.elapsed().as_secs_f64() * 1000.0 / w.tick as f64, worst.0, clock(worst.1));
+}
+
+/// `side` players a side. A match that should be open is won by the side ahead often, but far from always.
+fn swing(rounds: u64, side: u8) {
+    const LEADS: [i32; 5] = [0, 10, 20, 35, 60];
+    let jobs: Vec<u64> = (0..rounds * 60).collect();
+    let games = play_all(&jobs, |&seed| {
+        // A different set of civs every match, spread evenly.
+        let seats: Vec<(u8, u8)> = (0..side * 2).map(|i| (((seed * 3 + seed / 8 + i as u64 * 5) % CIVS.len() as u64) as u8, i % 2)).collect();
+        let mut w = World::new(&setup(MAP_KINDS[seed as usize % 3], seed, 200, &seats));
+        let mut course = vec![];
+        while w.over.is_none() && w.tick < 60 * 1200 {
+            w.step(&[]);
+            if w.tick % 6000 == 0 { course.push([0, 1].map(|t| (0..side * 2).filter(|p| p % 2 == t).map(|p| w.score(p)).sum::<i32>())) }
+        }
+        (w.over, course)
+    });
+    let ended: Vec<_> = games.iter().filter_map(|g| g.0.map(|t| (t as usize, &g.1))).collect();
+    println!("{} of {} matches decided. How often the side ahead won, by its lead in score:", ended.len(), games.len());
+    println!("minute  {}", LEADS.iter().enumerate().map(|(i, l)| format!("{:>14}", LEADS.get(i + 1).map_or(format!("over {l}%"), |n| format!("{l}-{n}%")))).collect::<String>());
+    for m in 0..8 {
+        let mut cell = [(0, 0); LEADS.len()];
+        for (won, course) in &ended {
+            let Some(s) = course.get(m) else { continue };
+            let ahead = (s[1] > s[0]) as usize;
+            let lead = (s[ahead] - s[1 - ahead]) * 100 / s[1 - ahead].max(1);
+            let c = &mut cell[LEADS.iter().rposition(|l| lead >= *l).unwrap()];
+            c.0 += (ahead == *won) as i32;
+            c.1 += 1;
+        }
+        println!("{:>4}    {}", m * 5 + 5, cell.iter().map(|c| if c.1 == 0 { format!("{:>14}", "-") } else { format!("{:>14}", format!("{}% of {}", c.0 * 100 / c.1, c.1)) }).collect::<String>());
+    }
+    let turns = ended.iter().map(|(_, c)| c.windows(2).filter(|w| (w[0][0] > w[0][1]) != (w[1][0] > w[1][1])).count()).sum::<usize>();
+    println!("the lead changed hands {:.1} times a match", turns as f64 / ended.len().max(1) as f64);
 }

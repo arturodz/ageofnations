@@ -14,28 +14,32 @@ pub const MAX_POP: i32 = 500;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash, Serialize, Deserialize)]
 pub enum Kind {
     Villager, Militia, Spearman, Archer, Skirmisher, Scout, Knight, Camel, HorseArcher, Ram, Mangonel, Trebuchet,
-    Longbowman, AxeThrower, Cataphract, Mangudai, Berserk, Mameluke, Samurai, Repeater, Monk, Sheep, Cow,
-    FishingShip, Galley, FireShip, DemoShip,
+    Longbowman, AxeThrower, Cataphract, Mangudai, Berserk, Mameluke, Samurai, Repeater, Monk, Sheep, Cow, TradeCart,
+    BrotherKnight, Jinete, Reislaufer, Schiltron, Druzhina, WingedHussar, BlackRider, WarWagon, Janissary, WarElephant, Khevsur,
+    Tuareg, Mandekalu, Chewa, Sowar, Urumi, BallistaElephant, BambooArcher, Hwacha, Jaguar, SlingGuard,
+    FishingShip, Galley, FireShip, DemoShip, Caravel, Galleass, Dhow,
     TownCenter, House, Mill, LumberCamp, MiningCamp, Farm, Barracks, ArcheryRange, Stable, SiegeWorkshop,
-    Blacksmith, Market, Monastery, Pasture, Dock, Tower, Castle, Palisade, Wall, Gate, PalisadeGate,
+    Blacksmith, Market, Monastery, Pasture, Dock, Tower, Castle, Embassy, Camp, Palisade, Wall, Gate, PalisadeGate,
 }
 use Kind::*;
 
-pub const KINDS: usize = 48;
+pub const KINDS: usize = 75;
 pub const ALL: [Kind; KINDS] = [
     Villager, Militia, Spearman, Archer, Skirmisher, Scout, Knight, Camel, HorseArcher, Ram, Mangonel, Trebuchet,
-    Longbowman, AxeThrower, Cataphract, Mangudai, Berserk, Mameluke, Samurai, Repeater, Monk, Sheep, Cow,
-    FishingShip, Galley, FireShip, DemoShip,
+    Longbowman, AxeThrower, Cataphract, Mangudai, Berserk, Mameluke, Samurai, Repeater, Monk, Sheep, Cow, TradeCart,
+    BrotherKnight, Jinete, Reislaufer, Schiltron, Druzhina, WingedHussar, BlackRider, WarWagon, Janissary, WarElephant, Khevsur,
+    Tuareg, Mandekalu, Chewa, Sowar, Urumi, BallistaElephant, BambooArcher, Hwacha, Jaguar, SlingGuard,
+    FishingShip, Galley, FireShip, DemoShip, Caravel, Galleass, Dhow,
     TownCenter, House, Mill, LumberCamp, MiningCamp, Farm, Barracks, ArcheryRange, Stable, SiegeWorkshop,
-    Blacksmith, Market, Monastery, Pasture, Dock, Tower, Castle, Palisade, Wall, Gate, PalisadeGate,
+    Blacksmith, Market, Monastery, Pasture, Dock, Tower, Castle, Embassy, Camp, Palisade, Wall, Gate, PalisadeGate,
 ];
 
 impl Kind {
     pub fn is_building(self) -> bool { self >= TownCenter }
-    pub fn is_ship(self) -> bool { (FishingShip..=DemoShip).contains(&self) }
+    pub fn is_ship(self) -> bool { (FishingShip..=Dhow).contains(&self) }
     pub fn is_wall(self) -> bool { self >= Palisade }
     pub fn is_gate(self) -> bool { matches!(self, Gate | PalisadeGate) }
-    pub fn is_military(self) -> bool { self < TownCenter && !matches!(self, Villager | FishingShip | Sheep | Cow) }
+    pub fn is_military(self) -> bool { self < TownCenter && !matches!(self, Villager | FishingShip | Sheep | Cow | TradeCart) }
     pub fn is_livestock(self) -> bool { matches!(self, Sheep | Cow) }
     pub fn name(self) -> &'static str { BASE[self as usize].name }
 }
@@ -56,6 +60,10 @@ pub mod class {
     /// Cavalry that fights hand to hand and so wears cavalry armour.
     pub const MCAV: u16 = 4096;
     pub const HOLY: u16 = 8192;
+    /// Special ships that shoot, and so share the galley's upgrades.
+    pub const SAIL: u16 = 16384;
+    /// Everybody who walks, rides or rolls into battle, and villagers.
+    pub const MEN: u16 = INF | CAV | ARCH | SIEGE | VILL | HOLY;
 }
 use class::*;
 
@@ -78,6 +86,10 @@ pub struct Stats {
     pub pierce: bool,
     pub range: i32,
     pub min_range: i32,
+    /// Shots out of a hundred that find a standing target at full range; closer, more do.
+    pub aim: i32,
+    /// How well shots are aimed ahead of whoever walks: 0 at where they are, 100 at where they will be.
+    pub lead: i32,
     /// Tenths of a game second between attacks.
     pub reload: i32,
     pub speed: i32,
@@ -94,11 +106,26 @@ pub struct Stats {
     pub regen: i32,
     /// Building footprint in tiles, or 0.
     pub size: i32,
+    /// Percent of its damage a shot does to everybody else on its way; 0 stops at the first.
+    pub through: i32,
+    /// Percent more damage in a charge, on top of what every charge adds.
+    pub lance: i32,
+    /// After standing still for a moment: percent more attack, then points of melee and pierce armour.
+    pub still: [i32; 3],
+    /// Percent faster beside at least two friendly soldiers.
+    pub pack: i32,
+    /// Percent more attack at the point of death; less with lighter wounds.
+    pub fury: i32,
+    /// Percent more plunder from what it brings down.
+    pub loot: i32,
+    /// On the player's own ground: percent more health, then points of attack, melee and pierce armour.
+    pub home: [i32; 4],
 }
 
 const ZERO: Stats = Stats {
-    name: "", cost: [0; 4], time: 1, age: 0, class: 0, hp: 1, atk: 0, pierce: false, range: 0, min_range: 0, reload: 20,
+    name: "", cost: [0; 4], time: 1, age: 0, class: 0, hp: 1, atk: 0, pierce: false, range: 0, min_range: 0, aim: 100, lead: 0, reload: 20,
     speed: 0, los: 4, armor: [0; 2], bonus: [(0, 0); 3], splash: 0, arrows: 1, regen: 0, size: 0,
+    through: 0, lance: 0, still: [0; 3], pack: 0, fury: 0, loot: 0, home: [0; 4],
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -114,33 +141,59 @@ const NO: (u16, i32) = (0, 0);
 
 pub static BASE: [Stats; KINDS] = [
     vs(unit("Villager", 0, VILL, [50, 0, 0, 0], 25, 25, 3, [0, 0], 800, 5), [(BLD, 3), NO, NO]),
-    vs(unit("Militia", 0, INF, [60, 0, 20, 0], 21, 40, 4, [0, 1], 900, 5), [(BLD, 2), (SKIRM, 1), NO]),
+    vs(unit("Militia", 0, INF, [60, 0, 20, 0], 21, 40, 4, [0, 0], 900, 5), [(BLD, 2), (SKIRM, 1), NO]),
     Stats { reload: 30, ..vs(unit("Spearman", 1, INF | SPEAR, [35, 25, 0, 0], 22, 45, 3, [0, 0], 1000, 5), [(CAV, 15), (CAMEL, -3), (BLD, 1)]) },
-    vs(shoots(unit("Archer", 1, ARCH, [0, 25, 45, 0], 35, 30, 4, [0, 0], 960, 6), 40, 20), [(SPEAR, 3), NO, NO]),
-    Stats { min_range: 10, ..vs(shoots(unit("Skirmisher", 1, ARCH | SKIRM, [25, 35, 0, 0], 22, 30, 2, [0, 3], 960, 6), 40, 30), [(ARCH, 4), (SPEAR, 3), NO]) },
+    Stats { aim: 80, ..vs(shoots(unit("Archer", 1, ARCH, [0, 25, 45, 0], 35, 30, 4, [0, 0], 960, 6), 40, 20), [(SPEAR, 3), NO, NO]) },
+    Stats { aim: 90, ..Stats { min_range: 10, ..vs(shoots(unit("Skirmisher", 1, ARCH | SKIRM, [25, 35, 0, 0], 22, 30, 2, [0, 3], 960, 6), 40, 30), [(ARCH, 4), (SPEAR, 3), NO]) } },
     unit("Scout Cavalry", 1, CAV | MCAV, [80, 0, 0, 0], 30, 45, 4, [0, 2], 1500, 7),
     Stats { reload: 18, ..unit("Knight", 2, CAV | MCAV, [60, 0, 75, 0], 30, 100, 10, [2, 2], 1350, 5) },
     vs(unit("Camel Rider", 2, CAV | MCAV | CAMEL, [55, 0, 60, 0], 22, 100, 6, [0, 0], 1450, 5), [(CAV, 9), NO, NO]),
-    vs(shoots(unit("Horse Archer", 2, CAV | ARCH, [0, 40, 60, 0], 34, 50, 6, [0, 0], 1400, 6), 40, 20), [(SPEAR, 2), NO, NO]),
+    Stats { aim: 65, ..vs(shoots(unit("Horse Archer", 2, CAV | ARCH, [0, 40, 60, 0], 34, 50, 6, [0, 0], 1400, 6), 40, 20), [(SPEAR, 2), NO, NO]) },
     Stats { reload: 50, ..vs(unit("Battering Ram", 2, SIEGE, [0, 160, 75, 0], 36, 175, 2, [-3, 180], 500, 4), [(BLD, 125), NO, NO]) },
-    Stats { range: 70, min_range: 30, reload: 60, splash: 10, ..vs(unit("Mangonel", 2, SIEGE, [0, 160, 135, 0], 46, 50, 40, [0, 6], 600, 9), [(BLD, 35), (SIEGE, 12), NO]) },
-    Stats { range: 150, min_range: 40, reload: 100, splash: 5, ..vs(unit("Trebuchet", 3, SIEGE, [0, 200, 200, 0], 50, 150, 30, [1, 8], 450, 16), [(BLD, 200), NO, NO]) },
-    vs(shoots(unit("Longbowman", 2, ARCH | UNIQ, [0, 35, 40, 0], 18, 35, 6, [0, 0], 960, 8), 50, 20), [(SPEAR, 2), NO, NO]),
-    Stats { range: 30, ..vs(unit("Francisca Thrower", 2, INF | UNIQ, [55, 0, 25, 0], 17, 50, 7, [0, 0], 1000, 5), [(BLD, 1), NO, NO]) },
+    Stats { aim: 70, ..Stats { range: 70, min_range: 30, reload: 60, splash: 10, ..vs(unit("Mangonel", 2, SIEGE, [0, 160, 135, 0], 46, 50, 40, [0, 6], 600, 9), [(BLD, 35), (SIEGE, 12), NO]) } },
+    Stats { aim: 60, ..Stats { range: 150, min_range: 40, reload: 100, splash: 5, ..vs(unit("Trebuchet", 3, SIEGE, [0, 200, 200, 0], 50, 150, 30, [1, 8], 450, 16), [(BLD, 200), NO, NO]) } },
+    Stats { aim: 75, ..vs(shoots(unit("Longbowman", 2, ARCH | UNIQ, [0, 35, 40, 0], 18, 35, 6, [0, 0], 960, 8), 50, 20), [(SPEAR, 2), NO, NO]) },
+    Stats { aim: 85, ..Stats { range: 30, ..vs(unit("Francisca Thrower", 2, INF | UNIQ, [55, 0, 25, 0], 17, 50, 7, [0, 0], 1000, 5), [(BLD, 1), NO, NO]) } },
     Stats { reload: 18, ..vs(unit("Cataphract", 2, CAV | MCAV | UNIQ, [70, 0, 75, 0], 20, 110, 9, [2, 1], 1350, 5), [(INF, 9), (SPEAR, 3), NO]) },
-    vs(shoots(unit("Mangudai", 2, CAV | ARCH | UNIQ, [0, 55, 65, 0], 26, 60, 6, [0, 0], 1450, 6), 40, 21), [(SIEGE, 3), (SPEAR, 1), NO]),
+    Stats { aim: 75, ..vs(shoots(unit("Mangudai", 2, CAV | ARCH | UNIQ, [0, 55, 65, 0], 26, 60, 6, [0, 0], 1450, 6), 40, 21), [(SIEGE, 3), (SPEAR, 1), NO]) },
     Stats { regen: 7, ..vs(unit("Berserk", 2, INF | UNIQ, [65, 0, 25, 0], 14, 54, 9, [0, 1], 1050, 5), [(BLD, 2), NO, NO]) },
-    Stats { range: 30, ..vs(unit("Mamluk", 2, CAV | MCAV | CAMEL | UNIQ, [55, 0, 85, 0], 23, 65, 8, [0, 0], 1400, 5), [(CAV, 9), NO, NO]) },
+    Stats { aim: 85, ..Stats { range: 30, ..vs(unit("Mamluk", 2, CAV | MCAV | CAMEL | UNIQ, [55, 0, 85, 0], 23, 65, 8, [0, 0], 1400, 5), [(CAV, 9), NO, NO]) } },
     Stats { reload: 19, ..vs(unit("Samurai", 2, INF | UNIQ, [60, 0, 30, 0], 9, 60, 8, [1, 1], 1000, 5), [(UNIQ, 10), (BLD, 2), NO]) },
-    vs(shoots(unit("Repeating Crossbow", 2, ARCH | UNIQ, [0, 40, 35, 0], 16, 45, 9, [0, 0], 960, 6), 40, 27), [(SPEAR, 2), NO, NO]),
+    Stats { aim: 85, ..vs(shoots(unit("Repeating Crossbow", 2, ARCH | UNIQ, [0, 40, 35, 0], 16, 45, 9, [0, 0], 960, 6), 40, 27), [(SPEAR, 2), NO, NO]) },
     Stats { range: 90, reload: 10, ..unit("Monk", 2, HOLY, [0, 0, 100, 0], 51, 30, 0, [0, 0], 700, 11) },
     unit("Sheep", 0, 0, [30, 0, 0, 0], 40, 10, 0, [0, 0], 700, 2),
     unit("Cattle", 2, 0, [60, 0, 0, 0], 75, 25, 0, [0, 0], 700, 2),
+    unit("Trade Cart", 1, 0, [0, 100, 50, 0], 45, 70, 0, [0, 0], 1000, 5),
+    // Special units of the later peoples, in the order of `CIVS`; their ships follow the others below.
+    vs(unit("Brother Knight", 2, INF | UNIQ, [80, 0, 40, 0], 17, 75, 11, [4, 2], 820, 5), [(BLD, 3), NO, NO]),
+    Stats { aim: 80, ..vs(shoots(unit("Jinete", 2, CAV | ARCH | UNIQ, [40, 0, 60, 0], 22, 60, 6, [0, 2], 1450, 6), 30, 22), [(ARCH, 4), NO, NO]) },
+    Stats { reload: 26, pack: 15, ..vs(unit("Reislaufer", 2, INF | SPEAR | UNIQ, [55, 25, 15, 0], 15, 60, 6, [1, 1], 1000, 5), [(CAV, 16), (CAMEL, -3), (BLD, 1)]) },
+    Stats { reload: 26, still: [30, 2, 2], ..vs(unit("Schiltron Spearman", 2, INF | SPEAR | UNIQ, [50, 30, 10, 0], 15, 60, 6, [0, 1], 940, 5), [(CAV, 16), (CAMEL, -3), (BLD, 1)]) },
+    Stats { reload: 19, ..vs(unit("Druzhina Rider", 2, CAV | MCAV | UNIQ, [70, 0, 70, 0], 21, 110, 9, [1, 4], 1330, 5), [(INF, 3), NO, NO]) },
+    Stats { reload: 19, lance: 70, ..unit("Winged Hussar", 2, CAV | MCAV | UNIQ, [70, 0, 65, 0], 20, 95, 9, [1, 2], 1480, 6) },
+    Stats { reload: 19, ..vs(unit("Black Rider", 2, CAV | MCAV | UNIQ, [70, 0, 55, 0], 18, 95, 8, [1, 2], 1450, 6), [(SIEGE, 10), (ARCH, 3), NO]) },
+    Stats { aim: 80, arrows: 2, ..vs(shoots(unit("War Wagon", 2, SIEGE | ARCH | UNIQ, [0, 110, 60, 0], 28, 120, 5, [1, 4], 700, 7), 45, 26), [(CAV, 2), NO, NO]) },
+    Stats { aim: 45, ..shoots(unit("Janissary", 2, ARCH | UNIQ, [50, 0, 50, 0], 20, 40, 14, [1, 0], 960, 7), 55, 34) },
+    Stats { reload: 24, ..vs(unit("War Elephant", 2, CAV | MCAV | UNIQ, [150, 0, 70, 0], 30, 270, 13, [1, 3], 900, 5), [(BLD, 15), NO, NO]) },
+    vs(unit("Khevsur", 2, INF | UNIQ, [60, 0, 30, 0], 13, 60, 9, [2, 2], 1020, 5), [(BLD, 2), NO, NO]),
+    Stats { aim: 80, ..vs(shoots(unit("Tuareg Raider", 2, CAV | ARCH | CAMEL | UNIQ, [45, 0, 55, 0], 21, 65, 5, [0, 1], 1450, 6), 30, 22), [(CAV, 6), (VILL, 2), NO]) },
+    Stats { reload: 19, ..vs(unit("Mandekalu Rider", 2, CAV | MCAV | UNIQ, [85, 0, 45, 0], 18, 100, 8, [1, 3], 1380, 6), [(ARCH, 3), NO, NO]) },
+    vs(unit("Chewa Warrior", 2, INF | UNIQ, [50, 0, 30, 0], 10, 48, 12, [0, 1], 1080, 5), [(BLD, 2), NO, NO]),
+    Stats { reload: 19, fury: 60, ..unit("Sowar", 2, CAV | MCAV | UNIQ, [65, 0, 70, 0], 20, 105, 9, [1, 1], 1380, 5) },
+    Stats { reload: 22, splash: 9, ..vs(unit("Urumi Fighter", 2, INF | UNIQ, [60, 0, 35, 0], 13, 52, 8, [0, 1], 1050, 5), [(BLD, 1), NO, NO]) },
+    Stats { aim: 75, through: 50, ..vs(shoots(unit("Ballista Elephant", 2, CAV | ARCH | UNIQ, [100, 0, 80, 0], 30, 180, 8, [0, 3], 850, 7), 50, 30), [(INF, 2), (BLD, 4), NO]) },
+    Stats { aim: 75, ..vs(shoots(unit("Bamboo Archer", 2, ARCH | UNIQ, [0, 45, 25, 0], 15, 42, 5, [0, 3], 960, 6), 45, 20), [(SPEAR, 2), NO, NO]) },
+    Stats { aim: 45, arrows: 8, ..Stats { min_range: 20, ..vs(shoots(unit("Hwacha", 2, SIEGE | UNIQ, [0, 120, 90, 0], 32, 55, 6, [0, 5], 650, 8), 60, 60), [(INF, 2), NO, NO]) } },
+    vs(unit("Jaguar Warrior", 2, INF | UNIQ, [60, 0, 30, 0], 13, 55, 9, [1, 1], 1040, 5), [(INF, 8), (BLD, 2), NO]),
+    Stats { aim: 75, ..vs(shoots(unit("Sling Guard", 2, ARCH | UNIQ, [35, 0, 35, 0], 15, 45, 5, [1, 2], 960, 6), 45, 21), [(INF, 3), NO, NO]) },
     unit("Fishing Ship", 0, SHIP, [0, 75, 0, 0], 40, 60, 0, [0, 4], 1260, 6),
-    vs(shoots(unit("War Galley", 1, SHIP, [0, 90, 30, 0], 45, 120, 6, [0, 6], 1430, 8), 50, 30), [(SHIP, 3), (BLD, 4), NO]),
+    Stats { aim: 80, ..vs(shoots(unit("War Galley", 1, SHIP, [0, 90, 30, 0], 45, 120, 6, [0, 6], 1430, 8), 50, 30), [(SHIP, 3), (BLD, 4), NO]) },
     Stats { range: 22, reload: 10, ..vs(unit("Fire Ship", 1, SHIP, [0, 75, 45, 0], 45, 110, 3, [0, 7], 1400, 6), [(SHIP, 7), (BLD, 1), NO]) },
     Stats { splash: 20, ..vs(unit("Demolition Ship", 1, SHIP, [0, 70, 50, 0], 31, 60, 110, [0, 3], 1600, 6), [(BLD, 110), NO, NO]) },
-    Stats { range: 60, atk: 5, pierce: true, arrows: 3, ..bld("Town Center", 2, 4, [0, 275, 0, 100], 150, 2400, [3, 5], 8) },
+    Stats { aim: 80, through: 50, ..vs(shoots(unit("Caravel", 2, SHIP | SAIL | UNIQ, [0, 100, 40, 0], 40, 125, 6, [0, 6], 1480, 9), 55, 30), [(SHIP, 3), (BLD, 4), NO]) },
+    Stats { aim: 70, arrows: 2, ..vs(shoots(unit("Galleass", 2, SHIP | SAIL | UNIQ, [0, 140, 75, 0], 55, 210, 8, [1, 7], 1150, 9), 60, 40), [(SHIP, 3), (BLD, 8), NO]) },
+    Stats { aim: 80, loot: 100, ..vs(shoots(unit("Dhow", 2, SHIP | SAIL | UNIQ, [0, 80, 25, 0], 32, 95, 5, [0, 5], 1750, 8), 45, 28), [(SHIP, 2), (BLD, 2), NO]) },
+    Stats { aim: 90, ..Stats { range: 60, atk: 5, pierce: true, arrows: 3, ..bld("Town Center", 2, 4, [0, 275, 0, 100], 150, 2400, [3, 5], 8) } },
     bld("House", 0, 2, [0, 25, 0, 0], 25, 550, [0, 7], 3),
     bld("Mill", 0, 2, [0, 100, 0, 0], 35, 600, [0, 7], 6),
     bld("Lumber Camp", 0, 2, [0, 100, 0, 0], 35, 600, [0, 7], 6),
@@ -152,11 +205,15 @@ pub static BASE: [Stats; KINDS] = [
     bld("Siege Workshop", 2, 3, [0, 200, 0, 0], 40, 1500, [1, 8], 6),
     bld("Blacksmith", 1, 3, [0, 150, 0, 0], 40, 1800, [1, 8], 6),
     bld("Market", 1, 3, [0, 175, 0, 0], 60, 1800, [1, 8], 6),
-    bld("Monastery", 2, 3, [0, 175, 0, 0], 40, 1800, [1, 8], 6),
+    // Shoots only once something gives it an attack.
+    Stats { aim: 85, ..Stats { range: 60, pierce: true, arrows: 2, ..bld("Monastery", 2, 3, [0, 175, 0, 0], 40, 1800, [1, 8], 6) } },
     bld("Pasture", 0, 3, [0, 140, 0, 0], 40, 700, [0, 7], 5),
     bld("Dock", 0, 3, [0, 150, 0, 0], 35, 1800, [0, 8], 6),
-    Stats { range: 80, atk: 5, pierce: true, bonus: [(SHIP, 5), NO, NO], ..bld("Watch Tower", 1, 1, [0, 50, 0, 125], 80, 1020, [1, 7], 10) },
-    Stats { range: 80, atk: 11, pierce: true, arrows: 4, ..bld("Castle", 2, 4, [0, 0, 0, 650], 200, 4800, [8, 11], 11) },
+    Stats { aim: 85, ..Stats { range: 80, atk: 5, pierce: true, bonus: [(SHIP, 5), NO, NO], ..bld("Watch Tower", 1, 1, [0, 50, 0, 125], 80, 1020, [1, 7], 10) } },
+    Stats { aim: 90, ..Stats { range: 80, atk: 11, pierce: true, arrows: 4, ..bld("Castle", 2, 4, [0, 0, 0, 650], 200, 4800, [8, 11], 11) } },
+    bld("Embassy", 1, 2, [0, 150, 100, 0], 50, 900, [1, 8], 4),
+    // Of no age, so that nobody can order one: it is given, see `World::flee`.
+    bld("Camp", 9, 2, [0, 50, 0, 0], 20, 700, [0, 7], 6),
     Stats { class: BLD | WALL, ..bld("Palisade Wall", 0, 1, [0, 3, 0, 0], 6, 250, [2, 5], 2) },
     Stats { class: BLD | WALL, ..bld("Stone Wall", 1, 1, [0, 0, 0, 5], 8, 1500, [8, 10], 2) },
     // Gates are longer than one tile; see gate.rs for their footprint.
@@ -165,14 +222,30 @@ pub static BASE: [Stats; KINDS] = [
 ];
 
 #[derive(Clone, Copy, Debug)]
-pub enum Who { Kind(Kind), Class(u16), Player }
+pub enum Who {
+    Kind(Kind), Class(u16), Player,
+    /// Whatever is trained in this building.
+    From(Kind),
+    /// Units that cost any of this resource.
+    Paid(usize),
+}
 
 #[derive(Clone, Copy, Debug)]
 pub enum What {
-    Hp, HpPct, Atk, ArmorM, ArmorP, Range, ReloadPct, SpeedPct, Los, CostPct, TimePct, Regen,
+    Hp, HpPct, Atk, ArmorM, ArmorP, Range, ReloadPct, SpeedPct, Los, CostPct, TimePct, Regen, Aim, Lead,
     Bonus(u16),
+    /// Percent of one resource in the price.
+    CostOf(usize),
+    /// Pierce armour while standing still, plunder, and what counts on home ground alone. `HomeHp` is for units or, with `Player`, for all.
+    StillArmorP, LootPct, HomeHit, HomeArmorM, HomeArmorP,
     // Player-wide:
-    GatherPct(usize), FarmPct, CarryPct, FarmFood, BuildPct, FishPct,
+    GatherPct(usize), FarmPct, CarryPct, FarmFood, BuildPct, FishPct, Loot, HomeHp, HomeAtk, HomeVill,
+    /// Percent of the price of technologies researched in a building.
+    TechPct(Kind),
+    // See `Eco`:
+    FarmFoodPct, FarmCarry, Terrace, Seam, Free, Fee, HomeShare, GuestHeal, GuestSpeed, Ambush, Parting, Ransom,
+    // Between allies, see `Eco`:
+    TradePct, Partner, Joint, JointLoot, Gift, Legion, Refuge, Hunt, Lodging,
 }
 use What::*;
 type Fx = (Who, What, i32);
@@ -187,6 +260,8 @@ pub struct Tech {
     pub icon: &'static str,
     pub desc: &'static str,
     pub fx: &'static [Fx],
+    /// Peoples who can have it, one bit each in the order of `CIVS`; `Civ::missing_tech` takes away more.
+    pub civs: u32,
 }
 
 const fn k(x: Kind) -> Who { Who::Kind(x) }
@@ -195,11 +270,24 @@ const P: Who = Who::Player;
 
 #[allow(clippy::too_many_arguments)]
 const fn t(name: &'static str, at: Kind, age: u8, req: i16, cost: Cost, time: i32, icon: &'static str, desc: &'static str, fx: &'static [Fx]) -> Tech {
-    Tech { name, at, age, req: if req < 0 { None } else { Some(req as u8) }, cost, time, icon, desc, fx }
+    Tech { name, at, age, req: if req < 0 { None } else { Some(req as u8) }, cost, time, icon, desc, fx, civs: u32::MAX }
 }
+/// For one people alone, by its place in `CIVS`.
+const fn only(civ: u8, t: Tech) -> Tech { Tech { civs: 1 << civ, ..t } }
+/// For everyone but the peoples in `civs`, one bit each.
+const fn except(civs: u32, t: Tech) -> Tech { Tech { civs: !civs, ..t } }
+const BRITONS: u32 = 1;
+const FRANKS: u32 = 2;
+const BYZANTINES: u32 = 4;
+const MONGOLS: u32 = 8;
+const VIKINGS: u32 = 16;
+const SARACENS: u32 = 32;
+const JAPANESE: u32 = 64;
+const CHINESE: u32 = 128;
 
 /// Technologies 0..3 are the age advances; the rest are ordinary. `req` is an index into this table.
-pub static TECHS: [Tech; 50] = [
+/// Players keep one bit for each in a u128, so 128 is the limit.
+pub static TECHS: [Tech; 99] = [
     t("Feudal Age", TownCenter, 0, -1, [500, 0, 0, 0], 130, "i_age", "Advance to the Feudal Age", &[]),
     t("Castle Age", TownCenter, 1, -1, [800, 0, 200, 0], 160, "i_age", "Advance to the Castle Age", &[]),
     t("Imperial Age", TownCenter, 2, -1, [1000, 0, 800, 0], 190, "i_age", "Advance to the Imperial Age", &[]),
@@ -219,9 +307,9 @@ pub static TECHS: [Tech; 50] = [
     t("Forging", Blacksmith, 1, -1, [150, 0, 0, 0], 50, "i_forge", "Infantry and cavalry +1 attack", &[(c(INF | MCAV), Atk, 1)]),
     t("Iron Casting", Blacksmith, 2, 14, [220, 0, 120, 0], 75, "i_forge", "Infantry and cavalry +1 attack", &[(c(INF | MCAV), Atk, 1)]),
     t("Blast Furnace", Blacksmith, 3, 15, [275, 0, 225, 0], 100, "i_forge", "Infantry and cavalry +2 attack", &[(c(INF | MCAV), Atk, 2)]),
-    t("Fletching", Blacksmith, 1, -1, [100, 0, 50, 0], 30, "i_fletch", "Archers, ships and towers +1 attack, +1 range", &[(c(ARCH), Atk, 1), (c(ARCH), Range, 10), (c(ARCH), Los, 1), (k(Galley), Atk, 1), (k(Galley), Range, 10), (k(Tower), Atk, 1), (k(Castle), Atk, 1), (k(TownCenter), Atk, 1)]),
-    t("Bodkin Arrow", Blacksmith, 2, 17, [200, 0, 100, 0], 35, "i_fletch", "Archers, ships and towers +1 attack, +1 range", &[(c(ARCH), Atk, 1), (c(ARCH), Range, 10), (c(ARCH), Los, 1), (k(Galley), Atk, 1), (k(Galley), Range, 10), (k(Tower), Atk, 1), (k(Castle), Atk, 1), (k(TownCenter), Atk, 1)]),
-    t("Bracer", Blacksmith, 3, 18, [300, 0, 200, 0], 40, "i_fletch", "Archers, ships and towers +1 attack, +1 range", &[(c(ARCH), Atk, 1), (c(ARCH), Range, 10), (c(ARCH), Los, 1), (k(Galley), Atk, 1), (k(Galley), Range, 10), (k(Tower), Atk, 1), (k(Castle), Atk, 1)]),
+    t("Fletching", Blacksmith, 1, -1, [100, 0, 50, 0], 30, "i_fletch", "Archers, ships and towers +1 attack, +1 range", &[(c(ARCH), Atk, 1), (c(ARCH), Range, 10), (c(ARCH), Los, 1), (k(Galley), Atk, 1), (k(Galley), Range, 10), (c(SAIL), Atk, 1), (c(SAIL), Range, 10), (k(Tower), Atk, 1), (k(Castle), Atk, 1), (k(TownCenter), Atk, 1)]),
+    t("Bodkin Arrow", Blacksmith, 2, 17, [200, 0, 100, 0], 35, "i_fletch", "Archers, ships and towers +1 attack, +1 range", &[(c(ARCH), Atk, 1), (c(ARCH), Range, 10), (c(ARCH), Los, 1), (k(Galley), Atk, 1), (k(Galley), Range, 10), (c(SAIL), Atk, 1), (c(SAIL), Range, 10), (k(Tower), Atk, 1), (k(Castle), Atk, 1), (k(TownCenter), Atk, 1)]),
+    t("Bracer", Blacksmith, 3, 18, [300, 0, 200, 0], 40, "i_fletch", "Archers, ships and towers +1 attack, +1 range", &[(c(ARCH), Atk, 1), (c(ARCH), Range, 10), (c(ARCH), Los, 1), (k(Galley), Atk, 1), (k(Galley), Range, 10), (c(SAIL), Atk, 1), (c(SAIL), Range, 10), (k(Tower), Atk, 1), (k(Castle), Atk, 1)]),
     t("Scale Mail", Blacksmith, 1, -1, [100, 0, 0, 0], 40, "i_infarmor", "Infantry +1/+1 armour", &[(c(INF), ArmorM, 1), (c(INF), ArmorP, 1)]),
     t("Chain Mail", Blacksmith, 2, 20, [200, 0, 100, 0], 55, "i_infarmor", "Infantry +1/+1 armour", &[(c(INF), ArmorM, 1), (c(INF), ArmorP, 1)]),
     t("Plate Mail", Blacksmith, 3, 21, [300, 0, 150, 0], 70, "i_infarmor", "Infantry +1/+2 armour", &[(c(INF), ArmorM, 1), (c(INF), ArmorP, 2)]),
@@ -232,15 +320,15 @@ pub static TECHS: [Tech; 50] = [
     t("Leather Armour", Blacksmith, 2, 26, [150, 0, 150, 0], 55, "i_archarmor", "Archers +1/+1 armour", &[(c(ARCH), ArmorM, 1), (c(ARCH), ArmorP, 1)]),
     t("Ring Armour", Blacksmith, 3, 27, [250, 0, 250, 0], 70, "i_archarmor", "Archers +1/+2 armour", &[(c(ARCH), ArmorM, 1), (c(ARCH), ArmorP, 2)]),
     // Unit lines
-    t("Man-at-Arms", Barracks, 1, -1, [100, 0, 40, 0], 40, "i_upgrade", "Militia +5 health, +2 attack", &[(k(Militia), Hp, 5), (k(Militia), Atk, 2)]),
-    t("Long Swordsman", Barracks, 2, 29, [200, 0, 65, 0], 45, "i_upgrade", "Swordsmen +15 health, +3 attack", &[(k(Militia), Hp, 15), (k(Militia), Atk, 3)]),
-    t("Champion", Barracks, 3, 30, [600, 0, 300, 0], 85, "i_upgrade", "Swordsmen +10 health, +4 attack, +1 armour", &[(k(Militia), Hp, 10), (k(Militia), Atk, 4), (k(Militia), ArmorM, 1)]),
+    t("Man-at-Arms", Barracks, 1, -1, [100, 0, 40, 0], 40, "i_upgrade", "Militia +5 health, +1 attack", &[(k(Militia), Hp, 5), (k(Militia), Atk, 1)]),
+    t("Long Swordsman", Barracks, 2, 29, [200, 0, 65, 0], 45, "i_upgrade", "Swordsmen +10 health, +2 attack", &[(k(Militia), Hp, 10), (k(Militia), Atk, 2)]),
+    t("Champion", Barracks, 3, 30, [600, 0, 300, 0], 85, "i_upgrade", "Swordsmen +10 health, +3 attack, +1 armour", &[(k(Militia), Hp, 10), (k(Militia), Atk, 3), (k(Militia), ArmorM, 1)]),
     t("Pikeman", Barracks, 2, -1, [215, 0, 90, 0], 45, "i_upgrade", "Spearmen +10 health, +1 attack, +7 against cavalry", &[(k(Spearman), Hp, 10), (k(Spearman), Atk, 1), (k(Spearman), Bonus(CAV), 7)]),
     t("Halberdier", Barracks, 3, 32, [300, 0, 600, 0], 50, "i_upgrade", "Spearmen +5 health, +2 attack, +10 against cavalry", &[(k(Spearman), Hp, 5), (k(Spearman), Atk, 2), (k(Spearman), Bonus(CAV), 10)]),
-    t("Crossbowman", ArcheryRange, 2, -1, [125, 0, 75, 0], 35, "i_upgrade", "Archers +5 health, +1 attack, +1 range", &[(k(Archer), Hp, 5), (k(Archer), Atk, 1), (k(Archer), Range, 10)]),
-    t("Arbalester", ArcheryRange, 3, 34, [350, 0, 300, 0], 50, "i_upgrade", "Archers +5 health, +1 attack", &[(k(Archer), Hp, 5), (k(Archer), Atk, 1)]),
-    t("Elite Skirmisher", ArcheryRange, 2, -1, [0, 230, 130, 0], 50, "i_upgrade", "Skirmishers +5 health, +1 attack, +1 range, +1 pierce armour", &[(k(Skirmisher), Hp, 5), (k(Skirmisher), Atk, 1), (k(Skirmisher), Range, 10), (k(Skirmisher), ArmorP, 1), (k(Skirmisher), Bonus(ARCH), 1)]),
-    t("Heavy Horse Archer", ArcheryRange, 3, -1, [900, 0, 500, 0], 50, "i_upgrade", "Horse archers +10 health, +1 attack, +1 armour", &[(k(HorseArcher), Hp, 10), (k(HorseArcher), Atk, 1), (k(HorseArcher), ArmorM, 1)]),
+    t("Crossbowman", ArcheryRange, 2, -1, [125, 0, 75, 0], 35, "i_upgrade", "Archers +5 health, +1 attack, +1 range, +5 accuracy", &[(k(Archer), Hp, 5), (k(Archer), Atk, 1), (k(Archer), Range, 10), (k(Archer), Aim, 5)]),
+    t("Arbalester", ArcheryRange, 3, 34, [350, 0, 300, 0], 50, "i_upgrade", "Archers +5 health, +1 attack, +5 accuracy", &[(k(Archer), Hp, 5), (k(Archer), Atk, 1), (k(Archer), Aim, 5)]),
+    t("Elite Skirmisher", ArcheryRange, 2, -1, [0, 230, 130, 0], 50, "i_upgrade", "Skirmishers +5 health, +1 attack, +1 range, +1 pierce armour, +5 accuracy", &[(k(Skirmisher), Aim, 5), (k(Skirmisher), Hp, 5), (k(Skirmisher), Atk, 1), (k(Skirmisher), Range, 10), (k(Skirmisher), ArmorP, 1), (k(Skirmisher), Bonus(ARCH), 1)]),
+    t("Heavy Horse Archer", ArcheryRange, 3, -1, [900, 0, 500, 0], 50, "i_upgrade", "Horse archers +10 health, +1 attack, +1 armour, +10 accuracy", &[(k(HorseArcher), Aim, 10), (k(HorseArcher), Hp, 10), (k(HorseArcher), Atk, 1), (k(HorseArcher), ArmorM, 1)]),
     t("Light Cavalry", Stable, 2, -1, [150, 0, 50, 0], 45, "i_upgrade", "Scouts +15 health, +3 attack", &[(k(Scout), Hp, 15), (k(Scout), Atk, 3)]),
     t("Cavalier", Stable, 3, -1, [300, 0, 300, 0], 100, "i_upgrade", "Knights +20 health, +2 attack", &[(k(Knight), Hp, 20), (k(Knight), Atk, 2)]),
     t("Paladin", Stable, 3, 39, [1300, 0, 750, 0], 170, "i_upgrade", "Knights +40 health, +2 attack, +1 pierce armour", &[(k(Knight), Hp, 40), (k(Knight), Atk, 2), (k(Knight), ArmorP, 1)]),
@@ -249,11 +337,67 @@ pub static TECHS: [Tech; 50] = [
     t("Elite Guard", Castle, 3, -1, [800, 0, 600, 0], 60, "i_upgrade", "Unique unit +15% health, +2 attack, +1/+1 armour", &[(c(UNIQ), HpPct, 15), (c(UNIQ), Atk, 2), (c(UNIQ), ArmorM, 1), (c(UNIQ), ArmorP, 1)]),
     t("Hoardings", Castle, 3, -1, [0, 400, 0, 400], 75, "i_military", "Buildings +20% health", &[(c(BLD), HpPct, 20)]),
     t("Careening", Dock, 2, -1, [250, 0, 150, 0], 50, "i_ship", "Ships +15% health, 10% faster", &[(c(SHIP), HpPct, 15), (c(SHIP), SpeedPct, 10)]),
-    t("War Fleet", Dock, 3, 45, [400, 0, 315, 0], 60, "i_ship", "Warships +2 attack, +1 pierce armour", &[(k(Galley), Atk, 2), (k(FireShip), Atk, 2), (c(SHIP), ArmorP, 1)]),
+    t("War Fleet", Dock, 3, 45, [400, 0, 315, 0], 60, "i_ship", "Warships +2 attack, +1 pierce armour", &[(k(Galley), Atk, 2), (k(FireShip), Atk, 2), (c(SAIL), Atk, 2), (c(SHIP), ArmorP, 1)]),
     t("Deep Mining", MiningCamp, 2, -1, [500, 300, 0, 0], 70, "i_pick", "Mining camps can sink a deep mine under seams that are still active, tripling them", &[]),
     t("Sanctity", Monastery, 2, -1, [0, 0, 120, 0], 60, "i_bell", "Monks +20 health", &[(k(Monk), Hp, 20)]),
     t("Fervor", Monastery, 2, -1, [0, 0, 140, 0], 50, "i_bell", "Monks move 15% faster", &[(k(Monk), SpeedPct, 15)]),
+    // Later steps of lines that stopped short
+    except(BRITONS | VIKINGS | JAPANESE, t("Hussar", Stable, 3, 38, [500, 0, 250, 0], 50, "i_upgrade", "Scouts +15 health, +2 attack", &[(k(Scout), Hp, 15), (k(Scout), Atk, 2)])),
+    except(BYZANTINES | SARACENS, t("Covered Ram", SiegeWorkshop, 3, -1, [400, 0, 300, 0], 60, "i_upgrade", "Rams +50 health, +40 against buildings", &[(k(Ram), Hp, 50), (k(Ram), Bonus(BLD), 40)])),
+    except(BRITONS | FRANKS | VIKINGS | JAPANESE, t("Heavy Mangonel", SiegeWorkshop, 3, -1, [600, 0, 450, 0], 75, "i_upgrade", "Mangonels +15 health, +10 attack", &[(k(Mangonel), Hp, 15), (k(Mangonel), Atk, 10)])),
+    except(MONGOLS | VIKINGS, t("Guard Tower", Tower, 2, -1, [200, 250, 0, 0], 40, "i_military", "Watch towers +2 attack, +30% health", &[(k(Tower), Atk, 2), (k(Tower), HpPct, 30)])),
+    except(MONGOLS, t("Builders' Guild", Market, 2, -1, [200, 150, 0, 0], 45, "i_build", "Villagers put up buildings a third faster", &[(P, BuildPct, 34)])),
+    except(MONGOLS | VIKINGS | CHINESE, t("Open-Air Sermons", Monastery, 3, 48, [0, 0, 250, 0], 55, "i_bell", "Monks convert from 2 tiles farther away", &[(k(Monk), Range, 20)])),
+    // One for each people, in the order of `CIVS`
+    only(0, t("Sunday Practice", Castle, 3, -1, [450, 350, 0, 0], 50, "i_fletch", "Longbowmen and archers shoot 10% faster", &[(k(Longbowman), ReloadPct, -10), (k(Archer), ReloadPct, -10)])),
+    only(1, t("Couched Lances", Castle, 3, -1, [500, 0, 350, 0], 50, "i_attack", "Knights and scouts +2 attack", &[(k(Knight), Atk, 2), (k(Scout), Atk, 2)])),
+    only(2, t("Theme Levies", Castle, 3, -1, [500, 350, 0, 0], 50, "i_infarmor", "Spearmen, skirmishers and camels +10 health", &[(k(Spearman), Hp, 10), (k(Skirmisher), Hp, 10), (k(Camel), Hp, 10)])),
+    only(3, t("Remounts", Castle, 3, -1, [450, 0, 350, 0], 50, "i_cavarmor", "Mangudai, horse archers and scouts +10 health, 5% faster", &[(k(Mangudai), Hp, 10), (k(Mangudai), SpeedPct, 5), (k(HorseArcher), Hp, 10), (k(HorseArcher), SpeedPct, 5), (k(Scout), Hp, 10), (k(Scout), SpeedPct, 5)])),
+    only(4, t("Shield Wall", Castle, 3, -1, [500, 300, 0, 0], 50, "i_hold", "Infantry +2 pierce armour", &[(c(INF), ArmorP, 2)])),
+    only(5, t("Furusiyya", Castle, 3, -1, [450, 0, 350, 0], 50, "i_attack", "Mamluks and camels +2 attack, +1 pierce armour", &[(k(Mameluke), Atk, 2), (k(Mameluke), ArmorP, 1), (k(Camel), Atk, 2), (k(Camel), ArmorP, 1)])),
+    only(6, t("Bizen Blades", Castle, 3, -1, [500, 0, 350, 0], 50, "i_forge", "Infantry +2 attack", &[(c(INF), Atk, 2)])),
+    only(7, t("Gunpowder Works", Castle, 3, -1, [500, 0, 400, 0], 50, "i_forge", "Repeating crossbows +1 attack, mangonels +10, demolition ships +25", &[(k(Repeater), Atk, 1), (k(Mangonel), Atk, 10), (k(DemoShip), Atk, 25)])),
+    // Aim
+    t("Archery Butts", ArcheryRange, 1, -1, [75, 100, 0, 0], 35, "i_fletch", "Archers of every kind +6 accuracy", &[(c(ARCH), Aim, 6)]),
+    t("Marksmanship", ArcheryRange, 3, 64, [300, 0, 250, 0], 60, "i_fletch", "Archers of every kind +8 accuracy", &[(c(ARCH), Aim, 8)]),
+    t("Ballistics", Blacksmith, 2, -1, [250, 175, 0, 0], 55, "i_fletch", "Archers, warships, towers and castles aim ahead of moving targets. Only a change of direction still dodges", &[(c(ARCH), Lead, 100), (k(Galley), Lead, 100), (c(SAIL), Lead, 100), (k(Tower), Lead, 100), (k(Castle), Lead, 100), (k(TownCenter), Lead, 100)]),
+    t("Plumb and Level", SiegeWorkshop, 3, -1, [0, 350, 300, 0], 55, "i_upgrade", "Mangonels and trebuchets +20 accuracy", &[(k(Mangonel), Aim, 20), (k(Trebuchet), Aim, 20)]),
+    t("Arrow Loops", Tower, 2, -1, [0, 150, 0, 100], 40, "i_military", "Towers, castles and town centers +10 accuracy", &[(k(Tower), Aim, 10), (k(Castle), Aim, 10), (k(TownCenter), Aim, 10)]),
+    t("Fighting Tops", Dock, 2, -1, [150, 150, 0, 0], 45, "i_ship", "Galleys and special ships +10 accuracy", &[(k(Galley), Aim, 10), (c(SAIL), Aim, 10)]),
+    // Plunder and home ground
+    t("Foraging Parties", Barracks, 1, -1, [100, 50, 0, 0], 40, "i_attack", "Plunder 5 more percent of the cost of what you kill and destroy", &[(P, Loot, 5)]),
+    t("Baggage Train", Market, 2, -1, [200, 0, 150, 0], 50, "i_attack", "Plunder 5 more percent of the cost of what you kill and destroy", &[(P, Loot, 5)]),
+    except(MONGOLS | VIKINGS, t("Village Watch", TownCenter, 1, -1, [100, 50, 0, 0], 40, "i_bell", "Villagers +3 attack on your own ground", &[(P, HomeVill, 3)])),
+    except(MONGOLS | VIKINGS | SARACENS, t("Home Guard", Castle, 2, -1, [300, 0, 200, 0], 50, "i_hold", "Your units +10% health and +10% attack on your own ground; allies there get half", &[(P, HomeHp, 10), (P, HomeAtk, 10)])),
+    // Between allies
+    t("Merchant Quarter", Market, 2, -1, [150, 200, 0, 0], 45, "i_sell", "Allied trade carts leave you 5 more percent of what they earn at your markets", &[(P, Partner, 5)]),
+    // One for each of the later peoples, in the order of `CIVS`; those of peoples strong early come an age sooner.
+    only(8, t("Border Forts", Castle, 3, -1, [450, 0, 350, 0], 50, "i_infarmor", "Your units +2 melee armour on your own ground", &[(c(MEN), HomeArmorM, 2)])),
+    only(9, t("Letters of Marque", Castle, 2, -1, [250, 0, 250, 0], 50, "i_attack", "Plunder 10 more percent of the cost of what you kill and destroy", &[(P, Loot, 10)])),
+    only(10, t("Trading Posts", Castle, 3, -1, [300, 0, 200, 0], 50, "i_sell", "Your markets take a fee of 10% instead of 15%, and 15 more percent of what allied trade carts earn there", &[(P, Fee, -5), (P, Partner, 15)])),
+    only(11, t("Bills of Exchange", Castle, 2, -1, [200, 0, 200, 0], 50, "i_sell", "Your markets take a fee of 7% instead of 15%", &[(P, Fee, -8)])),
+    only(12, t("Pay of the Cantons", Castle, 2, -1, [350, 0, 200, 0], 50, "i_upgrade", "Reislaufers train 20% faster and move 5% faster; troops you give to an ally keep 10% more health", &[(k(Reislaufer), TimePct, -20), (k(Reislaufer), SpeedPct, 5), (P, Gift, 10)])),
+    only(13, t("Hill Clans", Castle, 2, -1, [250, 100, 0, 0], 45, "i_bell", "Villagers +3 attack on your own ground", &[(P, HomeVill, 3)])),
+    only(14, t("Zasechnaya Line", Castle, 2, -1, [100, 250, 0, 0], 45, "i_hold", "Palisades and palisade gates +100% health", &[(k(Palisade), HpPct, 100), (k(PalisadeGate), HpPct, 100)])),
+    only(15, t("Pospolite Call", Castle, 3, -1, [450, 0, 250, 0], 50, "i_attack", "Knights train 30% faster", &[(k(Knight), TimePct, -30)])),
+    only(16, t("Border Riders", Castle, 2, -1, [300, 0, 150, 0], 45, "i_attack", "Scouts +2 attack against archers", &[(k(Scout), Bonus(ARCH), 2)])),
+    only(17, t("Wagon Fort", Castle, 3, -1, [0, 400, 300, 0], 50, "i_hold", "War Wagons +4 pierce armour while they stand still", &[(k(WarWagon), StillArmorP, 4)])),
+    only(18, t("Great Bombard", Castle, 3, -1, [0, 350, 350, 0], 50, "i_upgrade", "Trebuchets +25% damage to walls and gates", &[(k(Trebuchet), Bonus(WALL), 55)])),
+    only(19, t("Royal Road", Castle, 2, -1, [350, 0, 250, 0], 50, "i_cavarmor", "Trade carts move 25% faster, War Elephants 10%", &[(k(WarElephant), SpeedPct, 10), (k(TradeCart), SpeedPct, 25)])),
+    only(20, t("Mountain Towers", Castle, 2, -1, [0, 200, 0, 250], 45, "i_military", "Watch towers +2 range", &[(k(Tower), Range, 20), (k(Tower), Los, 2)])),
+    only(21, t("Desert Raids", Castle, 2, -1, [300, 0, 250, 0], 50, "i_attack", "Camels plunder twice as much", &[(c(CAMEL), LootPct, 100)])),
+    only(22, t("Salt and Gold", Castle, 2, -1, [250, 200, 0, 0], 50, "i_pick", "Gold mines last 30% longer", &[(P, Seam, 30)])),
+    only(23, t("Rock Churches", Castle, 2, -1, [200, 0, 200, 0], 45, "i_bell", "Monasteries shoot, and your units +1 pierce armour on your own ground", &[(c(MEN), HomeArmorP, 1), (k(Monastery), Atk, 5)])),
+    only(24, t("Monsoon Winds", Castle, 2, -1, [250, 200, 0, 0], 50, "i_ship", "Ships move 15% faster", &[(c(SHIP), SpeedPct, 15)])),
+    only(25, t("Last Charge", Castle, 3, -1, [500, 0, 350, 0], 50, "i_attack", "On your own ground whoever cuts down one of your units takes a last blow from it", &[(P, Parting, 100)])),
+    only(26, t("Naval Guilds", Castle, 2, -1, [250, 200, 0, 0], 45, "i_ship", "Warships +15% health", &[(k(Galley), HpPct, 15), (k(FireShip), HpPct, 15), (k(DemoShip), HpPct, 15)])),
+    only(27, t("Water Works", Castle, 3, -1, [300, 350, 0, 0], 50, "i_plough", "Farms hold 20% more food", &[(P, FarmFoodPct, 20)])),
+    only(28, t("Night Ambush", Castle, 2, -1, [250, 0, 200, 0], 45, "i_attack", "On your own ground your units +2 attack in the first blow of a fight", &[(P, Ambush, 2)])),
+    only(29, t("Beacon Chain", Castle, 3, -1, [0, 250, 0, 250], 50, "i_military", "Watch towers see 4 tiles farther and +2 attack", &[(k(Tower), Los, 4), (k(Tower), Atk, 2)])),
+    only(30, t("Flower Wars", Castle, 2, -1, [300, 0, 250, 0], 45, "i_attack", "Infantry plunders twice as much, and captured villagers bring plunder too", &[(c(INF), LootPct, 100), (P, Ransom, 100)])),
+    only(31, t("Terraces", Castle, 2, -1, [200, 250, 0, 0], 50, "i_plough", "Farms on hills hold 30% more food", &[(P, Terrace, 30)])),
 ];
+pub const ELITE: usize = 43;
 pub const DEEP_MINING: usize = 47;
 /// Sinking a deep mine at one camp.
 pub const DEEP_COST: Cost = [0, 350, 0, 100];
@@ -263,6 +407,8 @@ pub const DEEP_REACH: i32 = 6;
 pub const PALADIN: usize = 40;
 pub const HEAVY_CAMEL: usize = 41;
 pub const HEAVY_HORSE_ARCHER: usize = 37;
+pub const HUSSAR: usize = 50;
+pub const HEAVY_MANGONEL: usize = 52;
 
 pub struct Civ {
     pub name: &'static str,
@@ -277,64 +423,303 @@ pub struct Civ {
     pub villagers: i32,
     /// (first age it applies in, effect)
     pub fx: &'static [(u8, Fx)],
+    /// The same for every ally's units and work, but not its own. Two allies of one people count once.
+    pub allies: &'static [(u8, Fx)],
+    /// When it is strongest: 0 early, 1 in the middle, 2 late.
+    pub peak: u8,
+    /// How to play it, and what it does for allies, in one short sentence each.
+    pub play: &'static str,
+    pub team: &'static str,
 }
 
-pub static CIVS: [Civ; 8] = [
+pub static CIVS: [Civ; 32] = [
     Civ {
         name: "Britons", set: "west", unique: Longbowman, start: [0; 4], villagers: 3,
         history: "English law required longbow practice every Sunday; massed archers broke French knights at Crecy and Agincourt.",
-        bonuses: &["Foot archers +1 range in Castle Age, +1 in Imperial", "Archers cost 15% less; archers and skirmishers train 20% faster", "Town centers cost 35% less, food gathered 12% faster", "No camels or horse archers"],
+        bonuses: &["Foot archers +1 range in Castle Age, +1 in Imperial", "Archers cost 15% less; archers and skirmishers train 20% faster", "Town centers cost 35% less, food gathered 12% faster"],
         missing: &[Camel, HorseArcher], missing_tech: &[PALADIN],
-        fx: &[(2, (k(Archer), Range, 10)), (2, (k(Longbowman), Range, 10)), (3, (k(Archer), Range, 10)), (3, (k(Longbowman), Range, 10)), (0, (k(Archer), TimePct, -20)), (0, (k(Skirmisher), TimePct, -20)), (0, (k(TownCenter), CostPct, -35)), (0, (k(Archer), CostPct, -15)), (0, (P, GatherPct(FOOD), 12))],
+        fx: &[(2, (k(Archer), Range, 10)), (2, (k(Longbowman), Range, 10)), (3, (k(Archer), Range, 10)), (3, (k(Longbowman), Range, 10)), (0, (k(Archer), TimePct, -20)), (0, (k(Skirmisher), TimePct, -20)), (0, (k(TownCenter), CostPct, -35)), (0, (k(Archer), CostPct, -15)), (0, (P, GatherPct(FOOD), 12)), (0, (P, Partner, 5))],
+        allies: &[],
+        peak: 2, play: "Mass archers behind a line of spearmen and shoot from high ground.", team: "Its markets keep 15% instead of 10% of what allied trade carts earn there.",
     },
     Civ {
         name: "Franks", set: "west", unique: AxeThrower, start: [0; 4], villagers: 3,
         history: "Charlemagne's armoured horsemen and the stone keeps of feudal France set the pattern for European knighthood.",
-        bonuses: &["Cavalry +20% health", "Castles cost 25% less", "Farms cost 25% less, forage 15% faster", "No camels or horse archers"],
+        bonuses: &["Cavalry +20% health", "Castles cost 25% less", "Farms cost 25% less, forage 15% faster"],
         missing: &[Camel, HorseArcher], missing_tech: &[19, 28],
-        fx: &[(1, (k(Knight), HpPct, 20)), (1, (k(Scout), HpPct, 20)), (0, (k(Castle), CostPct, -25)), (0, (k(Farm), CostPct, -25)), (0, (P, GatherPct(FOOD), 15))],
+        fx: &[(1, (k(Knight), HpPct, 20)), (1, (k(Scout), HpPct, 20)), (0, (k(Castle), CostPct, -25)), (0, (k(Farm), CostPct, -25)), (0, (P, GatherPct(FOOD), 15)), (0, (P, Gift, 10))],
+        allies: &[],
+        peak: 1, play: "Eat well early, be first with knights and keep them busy.", team: "Troops it gives to an ally keep 10% more health.",
     },
     Civ {
         name: "Byzantines", set: "east", unique: Cataphract, start: [0; 4], villagers: 3,
         history: "The eastern Roman Empire outlasted its enemies for a thousand years behind the Theodosian Walls, with Greek fire at sea.",
-        bonuses: &["Buildings +10% health, +5% each age", "Spearmen, skirmishers and camels cost 12% less", "Fire ships attack 20% faster"],
+        bonuses: &["Buildings +10% health, +5% each age", "Spearmen, skirmishers and camels cost 12% less", "Fire ships attack 20% faster", "Units +10% health on home ground"],
         missing: &[], missing_tech: &[16, HEAVY_HORSE_ARCHER],
-        fx: &[(0, (c(BLD), HpPct, 10)), (1, (c(BLD), HpPct, 5)), (2, (c(BLD), HpPct, 5)), (3, (c(BLD), HpPct, 5)), (0, (k(Spearman), CostPct, -12)), (0, (k(Skirmisher), CostPct, -12)), (0, (k(Camel), CostPct, -12)), (0, (k(FireShip), ReloadPct, -20))],
+        fx: &[(0, (c(BLD), HpPct, 10)), (1, (c(BLD), HpPct, 5)), (2, (c(BLD), HpPct, 5)), (3, (c(BLD), HpPct, 5)), (0, (k(Spearman), CostPct, -12)), (0, (k(Skirmisher), CostPct, -12)), (0, (k(Camel), CostPct, -12)), (0, (k(FireShip), ReloadPct, -20)), (0, (P, HomeHp, 10))],
+        allies: &[],
+        peak: 2, play: "Hold out with cheap spearmen, skirmishers and strong buildings, then ride out with Cataphracts.", team: "Allies fighting on its ground get half of its extra health.",
     },
     Civ {
         name: "Mongols", set: "asia", unique: Mangudai, start: [0; 4], villagers: 3,
         history: "Steppe horse archers under Genghis Khan and his heirs conquered the largest land empire ever, with captured siege engineers.",
-        bonuses: &["Horse archers fire 20% faster", "Scouts +30% health", "Forage 30% faster", "Siege moves 30% faster"],
+        bonuses: &["Horse archers fire 20% faster", "Scouts +30% health", "Forage 30% faster", "Siege moves 30% faster", "Plunder 15% instead of 10%"],
         missing: &[], missing_tech: &[22, 28, PALADIN],
-        fx: &[(0, (k(HorseArcher), ReloadPct, -20)), (0, (k(Mangudai), ReloadPct, -20)), (1, (k(Scout), HpPct, 30)), (0, (P, GatherPct(FOOD), 30)), (0, (c(SIEGE), SpeedPct, 30))],
+        fx: &[(0, (k(HorseArcher), ReloadPct, -20)), (0, (k(Mangudai), ReloadPct, -20)), (1, (k(Scout), HpPct, 30)), (0, (P, GatherPct(FOOD), 30)), (0, (c(SIEGE), SpeedPct, 30)), (0, (P, Loot, 5)), (0, (P, JointLoot, 5))],
+        allies: &[],
+        peak: 0, play: "Take the berries fast, raid with scouts at once, then shoot and ride away.", team: "Buildings it brings down together with an ally yield 5 points more plunder.",
     },
     Civ {
         name: "Vikings", set: "west", unique: Berserk, start: [0; 4], villagers: 3,
         history: "Norse longships raided and traded from Newfoundland to Constantinople, and settled Normandy, Iceland and Kiev.",
-        bonuses: &["Warships cost 15% less", "Infantry +10% health in Feudal, +5% more each age", "Villagers carry 15% more", "No camels or horse archers"],
+        bonuses: &["Warships cost 15% less", "Infantry +10% health in Feudal, +5% more each age", "Villagers carry 15% more", "Plunder 15% instead of 10%"],
         missing: &[Camel, HorseArcher], missing_tech: &[25, PALADIN],
-        fx: &[(0, (k(Galley), CostPct, -15)), (0, (k(FireShip), CostPct, -15)), (0, (k(DemoShip), CostPct, -15)), (1, (c(INF), HpPct, 10)), (2, (c(INF), HpPct, 5)), (3, (c(INF), HpPct, 5)), (0, (P, CarryPct, 15))],
+        fx: &[(0, (k(Galley), CostPct, -15)), (0, (k(FireShip), CostPct, -15)), (0, (k(DemoShip), CostPct, -15)), (1, (c(INF), HpPct, 10)), (2, (c(INF), HpPct, 5)), (3, (c(INF), HpPct, 5)), (0, (P, CarryPct, 15)), (0, (P, Loot, 5)), (0, (P, TradePct, 10))],
+        allies: &[],
+        peak: 1, play: "Press with tough infantry, rule the water and live off plunder.", team: "Its trade carts earn 10% more.",
     },
     Civ {
         name: "Saracens", set: "east", unique: Mameluke, start: [0; 4], villagers: 3,
         history: "Saladin retook Jerusalem, and Mamluk slave-soldiers later stopped the Mongols at Ain Jalut.",
         bonuses: &["Camels +25% health", "Gold mined 15% faster, wood cut 14% faster", "Galleys attack 20% faster", "Archers +2 attack against buildings"],
         missing: &[], missing_tech: &[PALADIN, 33],
-        fx: &[(0, (k(Camel), HpPct, 25)), (0, (k(Mameluke), HpPct, 10)), (0, (P, GatherPct(GOLD), 15)), (0, (P, GatherPct(WOOD), 14)), (0, (k(Galley), ReloadPct, -17)), (0, (k(Archer), Bonus(BLD), 2))],
+        fx: &[(0, (k(Camel), HpPct, 25)), (0, (k(Mameluke), HpPct, 10)), (0, (P, GatherPct(GOLD), 15)), (0, (P, GatherPct(WOOD), 14)), (0, (k(Galley), ReloadPct, -17)), (0, (k(Archer), Bonus(BLD), 2)), (0, (P, Legion, 5))],
+        allies: &[],
+        peak: 1, play: "Turn quick gold into camels and Mamluks, and hunt cavalry.", team: "An embassy trains 15 of the ally's special unit instead of 10.",
     },
     Civ {
         name: "Japanese", set: "asia", unique: Samurai, start: [0; 4], villagers: 3,
         history: "Provincial warrior houses fought for the shogunate, and twice threw the Mongol fleets back into the sea.",
         bonuses: &["Infantry attack 3% faster in Feudal, 6% from Castle Age", "Fishing ships +50% health, work 15% faster", "Mills, lumber and mining camps cost 15% less"],
         missing: &[Camel], missing_tech: &[25, PALADIN],
-        fx: &[(1, (c(INF), ReloadPct, -3)), (2, (c(INF), ReloadPct, -3)), (0, (k(FishingShip), HpPct, 50)), (0, (P, FishPct, 15)), (0, (k(Mill), CostPct, -15)), (0, (k(LumberCamp), CostPct, -15)), (0, (k(MiningCamp), CostPct, -15))],
+        fx: &[(1, (c(INF), ReloadPct, -3)), (2, (c(INF), ReloadPct, -3)), (0, (k(FishingShip), HpPct, 50)), (0, (P, FishPct, 15)), (0, (k(Mill), CostPct, -15)), (0, (k(LumberCamp), CostPct, -15)), (0, (k(MiningCamp), CostPct, -15)), (0, (P, Refuge, 10))],
+        allies: &[],
+        peak: 0, play: "Attack early with swordsmen and spend what cheap camps save on more of them.", team: "Driven from its last town, it finds room for 30 people with an ally instead of 20.",
     },
     Civ {
         name: "Chinese", set: "asia", unique: Repeater, start: [-100, -50, 0, 0], villagers: 5,
         history: "Song and Ming China led the world in population, printing and gunpowder, and fielded repeating crossbows by the thousand.",
         bonuses: &["Start with 2 extra villagers, but fewer resources", "Farms hold 45 more food", "Demolition ships +50% health", "Trebuchets cost 15% less"],
         missing: &[], missing_tech: &[PALADIN, HEAVY_HORSE_ARCHER, 16],
-        fx: &[(0, (P, FarmFood, 45)), (0, (k(DemoShip), HpPct, 50)), (0, (k(Trebuchet), CostPct, -15))],
+        fx: &[(0, (P, FarmFood, 45)), (0, (k(DemoShip), HpPct, 50)), (0, (k(Trebuchet), CostPct, -15)), (0, (P, Joint, 5))],
+        allies: &[],
+        peak: 2, play: "Put the extra villagers to work at once and answer whatever the enemy builds.", team: "Joint sieges it takes part in hit 20% harder instead of 15%, for everybody.",
+    },
+    Civ {
+        name: "Germans", set: "west", unique: BrotherKnight, start: [0; 4], villagers: 3,
+        history: "Knightly orders and free cities covered the Empire with castles, from the Rhine to the Baltic coast.",
+        bonuses: &["Town centers and watch towers +15% health", "Farms worked 10% faster"],
+        missing: &[Camel, HorseArcher], missing_tech: &[35, HUSSAR],
+        fx: &[(0, (k(TownCenter), HpPct, 15)), (0, (k(Tower), HpPct, 15)), (0, (P, FarmPct, 10))],
+        allies: &[(0, (k(Castle), HpPct, 10))],
+        peak: 2, play: "Farm in peace behind towers and castles, then walk forward with Brother Knights and rams.", team: "Allies' castles have 10% more health.",
+    },
+    Civ {
+        name: "Spaniards", set: "west", unique: Jinete, start: [0; 4], villagers: 3,
+        history: "Light riders with javelins fought along the frontier for centuries before the galleons sailed for the Indies.",
+        bonuses: &["Plunder 15% instead of 10%", "Blacksmith technologies cost 20% less"],
+        missing: &[Camel, HorseArcher], missing_tech: &[35, HEAVY_MANGONEL],
+        fx: &[(0, (P, Loot, 5)), (0, (P, TechPct(Blacksmith), -20))],
+        allies: &[(0, (P, Loot, 3))],
+        peak: 1, play: "Raid in the Castle Age with Jinetes and let the plunder pay for the next attack.", team: "Allies plunder 3 more percent.",
+    },
+    Civ {
+        name: "Portuguese", set: "west", unique: Caravel, start: [0; 4], villagers: 3,
+        history: "Caravels felt their way down the coast of Africa and joined Lisbon to India by sea.",
+        bonuses: &["Ships cost 10% less gold", "Gold mined 10% faster", "Archers cost 10% less gold"],
+        missing: &[Camel, HorseArcher], missing_tech: &[PALADIN, 33],
+        fx: &[(0, (c(SHIP), CostOf(GOLD), -10)), (0, (P, GatherPct(GOLD), 10)), (0, (k(Archer), CostOf(GOLD), -10))],
+        allies: &[(0, (k(Market), Los, 4))],
+        peak: 2, play: "Hold the water with Caravels in a line, trade, and pay for a late army in gold.", team: "Allies' markets see 4 tiles farther.",
+    },
+    Civ {
+        name: "Venetians", set: "west", unique: Galleass, start: [0, 0, 50, 0], villagers: 3,
+        history: "A republic of merchants on the lagoon built a warship a day in its Arsenal and lent money to kings.",
+        bonuses: &["Start with 50 more gold", "Gold mined 8% faster", "Archers train 15% faster"],
+        missing: &[Camel, HorseArcher], missing_tech: &[PALADIN, 25],
+        fx: &[(0, (P, GatherPct(GOLD), 8)), (0, (k(Archer), TimePct, -15))],
+        allies: &[(0, (P, Fee, -5)), (0, (P, TradePct, 20))],
+        peak: 1, play: "Turn gold into whatever is needed at the market and guard the coast with Galleasses.", team: "Allies' trade carts earn 20% more; their markets take a fee 5 points lower.",
+    },
+    Civ {
+        name: "Swiss", set: "west", unique: Reislaufer, start: [0; 4], villagers: 3,
+        history: "Squares of pikemen from the mountain cantons beat dukes and emperors, then fought for whoever paid.",
+        bonuses: &["Infantry trains 15% faster", "Spearmen +10% health"],
+        missing: &[Camel, HorseArcher], missing_tech: &[PALADIN, 19, 28],
+        fx: &[(0, (c(INF), TimePct, -15)), (1, (k(Spearman), HpPct, 10)), (0, (P, Lodging, 120))],
+        allies: &[],
+        peak: 1, play: "Keep pikemen shoulder to shoulder: together they are fast enough to catch archers.", team: "Troops it gives to an ally need no housing for 2 minutes.",
+    },
+    Civ {
+        name: "Scots", set: "west", unique: Schiltron, start: [0; 4], villagers: 3,
+        history: "Rings of long spears stood against heavy cavalry at Stirling Bridge and Bannockburn.",
+        bonuses: &["Infantry +10% health on home ground", "Spearmen cost 10% less", "Allies on its ground get its home bonuses in full"],
+        missing: &[Camel, HorseArcher], missing_tech: &[PALADIN, 28, 42],
+        fx: &[(0, (c(INF), HomeHp, 10)), (0, (k(Spearman), CostPct, -10)), (0, (P, HomeShare, 50))],
+        allies: &[],
+        peak: 0, play: "Claim the hills early with spears, stand still and let the enemy run into them.", team: "Allies on its ground get its home bonuses in full, not half.",
+    },
+    Civ {
+        name: "Rus", set: "north", unique: Druzhina, start: [0; 4], villagers: 3,
+        history: "Princes and their sworn riders ruled the river towns, and felled whole forests to stop riders from the steppe.",
+        bonuses: &["Wood cut 12% faster", "Barracks and stables cost 20% less"],
+        missing: &[Camel], missing_tech: &[35, 31],
+        fx: &[(0, (P, GatherPct(WOOD), 12)), (0, (k(Barracks), CostPct, -20)), (0, (k(Stable), CostPct, -20))],
+        allies: &[(0, (k(Palisade), CostPct, -50)), (0, (k(PalisadeGate), CostPct, -50))],
+        peak: 0, play: "Spend quick wood on early buildings and palisades, and ride at archers with the Druzhina.", team: "Allies' palisades and palisade gates cost half or less.",
+    },
+    Civ {
+        name: "Poles", set: "north", unique: WingedHussar, start: [0; 4], villagers: 3,
+        history: "Hussars with wings on their backs broke armies many times their number at Kircholm, and relieved Vienna.",
+        bonuses: &["Cavalry +1 attack on home ground", "Stable technologies cost 20% less", "Food gathered 8% faster"],
+        missing: &[Camel], missing_tech: &[35, 28],
+        fx: &[(1, (c(MCAV), HomeHit, 1)), (0, (P, TechPct(Stable), -20)), (0, (P, GatherPct(FOOD), 8)), (0, (P, Hunt, 1))],
+        allies: &[(0, (P, Hunt, 1))],
+        peak: 2, play: "Save for a large cavalry army and always give Winged Hussars room to charge.", team: "Cavalry of two allies that strikes the same unit hits 15% harder, as in a joint siege.",
+    },
+    Civ {
+        name: "Hungarians", set: "north", unique: BlackRider, start: [0; 4], villagers: 3,
+        history: "Riders from the steppe settled on the Danube; King Matthias later paid a standing Black Army.",
+        bonuses: &["Scouts cost 15% less", "Cavalry trains 10% faster", "Food gathered 8% faster"],
+        missing: &[Camel], missing_tech: &[33, 31],
+        fx: &[(0, (k(Scout), CostPct, -15)), (0, (c(MCAV), TimePct, -10)), (0, (P, GatherPct(FOOD), 8))],
+        allies: &[(0, (k(Scout), Los, 2))],
+        peak: 0, play: "Be everywhere at once with cheap scouts, then hunt archers and siege with Black Riders.", team: "Allies' scouts see 2 tiles farther.",
+    },
+    Civ {
+        name: "Bohemians", set: "north", unique: WarWagon, start: [0; 4], villagers: 3,
+        history: "Hussite farmers chained their wagons into forts and shot the crusades to pieces from behind the boards.",
+        bonuses: &["Siege Workshop technologies cost 30% less", "Stone mined 15% faster", "Skirmishers +5% health"],
+        missing: &[Camel, HorseArcher], missing_tech: &[PALADIN, 16],
+        fx: &[(0, (P, TechPct(SiegeWorkshop), -30)), (0, (P, GatherPct(STONE), 15)), (1, (k(Skirmisher), HpPct, 5))],
+        allies: &[(0, (c(SIEGE), HpPct, 5))],
+        peak: 2, play: "Roll War Wagons forward, halt them in a line behind pikes and let the enemy come.", team: "Allies' siege has 5% more health.",
+    },
+    Civ {
+        name: "Ottomans", set: "east", unique: Janissary, start: [0; 4], villagers: 3,
+        history: "Janissaries with firearms and the largest cannon of the age brought down the walls of Constantinople.",
+        bonuses: &["Units that cost gold train 10% faster", "Gold mined 8% faster"],
+        missing: &[], missing_tech: &[PALADIN, 33, 36],
+        fx: &[(0, (Who::Paid(GOLD), TimePct, -10)), (0, (P, GatherPct(GOLD), 8))],
+        allies: &[(0, (P, Joint, 5))],
+        peak: 2, play: "Shoot from close by with Janissaries behind camels, and bring trebuchets for the walls.", team: "Allies hit 5 points harder in joint sieges, and so does everybody beside them.",
+    },
+    Civ {
+        name: "Persians", set: "east", unique: WarElephant, start: [50, 50, 0, 0], villagers: 3,
+        history: "Shahs rode to war with armoured elephants and tied their lands together with royal roads.",
+        bonuses: &["Start with 50 more food and wood", "Villagers train 5% faster"],
+        missing: &[], missing_tech: &[19, 28, HEAVY_MANGONEL],
+        fx: &[(0, (k(Villager), TimePct, -5))],
+        allies: &[(0, (P, TradePct, 10))],
+        peak: 1, play: "Grow quickly, then push with War Elephants and keep spearmen and monks away from them.", team: "Allies' trade carts earn 10% more.",
+    },
+    Civ {
+        name: "Georgians", set: "east", unique: Khevsur, start: [0; 4], villagers: 3,
+        history: "Mountain clans lived in stone towers above the passes; Queen Tamar made their kingdom the strongest of the Caucasus.",
+        bonuses: &["Units +8% health on home ground", "Stone mined 15% faster", "Militia cost 8% less"],
+        missing: &[HorseArcher], missing_tech: &[PALADIN, 35],
+        fx: &[(0, (P, HomeHp, 8)), (0, (P, GatherPct(STONE), 15)), (0, (k(Militia), CostPct, -8)), (0, (P, GuestHeal, 2))],
+        allies: &[],
+        peak: 0, play: "Put towers on the way to the enemy and fight beside them with Khevsurs.", team: "Allies' units heal slowly on its ground.",
+    },
+    Civ {
+        name: "Berbers", set: "africa", unique: Tuareg, start: [0; 4], villagers: 3,
+        history: "Camel riders of the desert crossed the strait into Spain and lived by the caravans they led or robbed.",
+        bonuses: &["Camels move 10% faster", "Units from stables cost 8% less"],
+        missing: &[], missing_tech: &[PALADIN, 22, HEAVY_MANGONEL],
+        fx: &[(0, (c(CAMEL), SpeedPct, 10)), (0, (Who::From(Stable), CostPct, -8))],
+        allies: &[(0, (Who::From(Stable), TimePct, -10))],
+        peak: 1, play: "Strike lonely villagers and camps with camels, and be gone before spearmen arrive.", team: "Allies' stables train 10% faster.",
+    },
+    Civ {
+        name: "Malians", set: "africa", unique: Mandekalu, start: [0; 4], villagers: 3,
+        history: "The gold of Mali was so plentiful that Mansa Musa's journey to Mecca upset prices in Cairo for years.",
+        bonuses: &["Gold mined 10% faster", "Infantry +1 pierce armour from the Castle Age"],
+        missing: &[HorseArcher], missing_tech: &[PALADIN, 16, 35],
+        fx: &[(0, (P, GatherPct(GOLD), 10)), (2, (c(INF), ArmorP, 1))],
+        allies: &[(0, (P, TradePct, 15))],
+        peak: 1, play: "Mine early, field Mandekalu Riders for little gold and run down archers.", team: "Allies' trade carts earn 15% more.",
+    },
+    Civ {
+        name: "Ethiopians", set: "africa", unique: Chewa, start: [0; 4], villagers: 3,
+        history: "Kings of the highlands had churches cut out of the living rock and kept warriors of the Chewa on the borders.",
+        bonuses: &["The first Feudal technology is free", "Archers shoot 10% faster"],
+        missing: &[HorseArcher], missing_tech: &[PALADIN, 25, 16],
+        fx: &[(0, (P, Free, 1)), (0, (k(Archer), ReloadPct, -10))],
+        allies: &[(0, (k(Monk), HpPct, 10))],
+        peak: 0, play: "Take a free upgrade into an early fight; Chewa Warriors hit hard but must reach the enemy.", team: "Allies' monks have 10% more health.",
+    },
+    Civ {
+        name: "Swahili", set: "africa", unique: Dhow, start: [0; 4], villagers: 3,
+        history: "Towns of coral stone from Mogadishu to Kilwa traded gold and ivory across the ocean with the monsoon.",
+        bonuses: &["Docks cost 25% less", "Archers and skirmishers cost 8% less", "Fishing ships work 10% faster"],
+        missing: &[HorseArcher], missing_tech: &[PALADIN, 16],
+        fx: &[(0, (k(Dock), CostPct, -25)), (0, (k(Archer), CostPct, -8)), (0, (k(Skirmisher), CostPct, -8)), (0, (P, FishPct, 10))],
+        allies: &[],
+        peak: 1, play: "Fish from early docks and raid the coast with Dhows; on dry maps mass cheap archers.", team: "Fast Dhows guard the coast and fishing grounds of allies.",
+    },
+    Civ {
+        name: "Rajputs", set: "india", unique: Sowar, start: [0; 4], villagers: 3,
+        history: "Clans of the hill forts of Rajasthan chose a last ride out of the gates over surrender.",
+        bonuses: &["Knights +1 armour on home ground", "Camels +10% health", "Farms cost 20% less"],
+        missing: &[HorseArcher], missing_tech: &[PALADIN, 35],
+        fx: &[(2, (k(Knight), HomeArmorM, 1)), (2, (k(Knight), HomeArmorP, 1)), (2, (k(Camel), HpPct, 10)), (0, (k(Farm), CostPct, -20))],
+        allies: &[(0, (P, Refuge, 10))],
+        peak: 2, play: "Hold your own ground with riders; wounded Sowars hit hardest, so do not pull them back.", team: "An ally driven from its last town finds room for 10 more people.",
+    },
+    Civ {
+        name: "Cholas", set: "india", unique: Urumi, start: [0; 4], villagers: 3,
+        history: "Chola fleets sailed from the Kaveri to Sumatra, the longest reach of any navy of their time.",
+        bonuses: &["Galleys and fire ships attack 10% faster", "Infantry costs 8% less"],
+        missing: &[Camel], missing_tech: &[PALADIN, 25, 35],
+        fx: &[(0, (k(Galley), ReloadPct, -10)), (0, (k(FireShip), ReloadPct, -10)), (0, (c(INF), CostPct, -8))],
+        allies: &[(0, (Who::From(Dock), TimePct, -10))],
+        peak: 0, play: "Take the sea first; on land send Urumi Fighters into the thick of a crowd.", team: "Allies' docks work 10% faster.",
+    },
+    Civ {
+        name: "Khmer", set: "india", unique: BallistaElephant, start: [0; 4], villagers: 3,
+        history: "Canals and reservoirs around Angkor fed the largest city of its day.",
+        bonuses: &["Farmers carry 25% more", "Siege engines move 10% faster", "Mills cost 25% less"],
+        missing: &[Camel], missing_tech: &[PALADIN, 22],
+        fx: &[(0, (P, FarmCarry, 25)), (0, (c(SIEGE), SpeedPct, 10)), (0, (k(Mill), CostPct, -25))],
+        allies: &[(0, (P, FarmFood, 20))],
+        peak: 2, play: "Live off wide fields, then line up Ballista Elephants so that each bolt passes through several.", team: "Allies' farms hold 20 more food.",
+    },
+    Civ {
+        name: "Vietnamese", set: "asia", unique: BambooArcher, start: [0; 4], villagers: 3,
+        history: "Fighters of the Red River lured invaders into swamps and onto hidden stakes, and outlasted three Mongol wars.",
+        bonuses: &["Archers +10% health on home ground", "Archery Range technologies cost 25% less", "Wood cut 6% faster"],
+        missing: &[Camel], missing_tech: &[PALADIN, 16, 25],
+        fx: &[(0, (c(ARCH), HomeHp, 10)), (0, (P, TechPct(ArcheryRange), -25)), (0, (P, GatherPct(WOOD), 6)), (0, (P, GuestSpeed, 5))],
+        allies: &[],
+        peak: 0, play: "Draw the enemy onto your own ground and shoot there; Bamboo Archers shrug off arrows.", team: "Allies on its ground move 5% faster.",
+    },
+    Civ {
+        name: "Koreans", set: "asia", unique: Hwacha, start: [0; 4], villagers: 3,
+        history: "Beacon fires on the hills carried an alarm to the capital in hours, and carts of rockets waited behind the walls.",
+        bonuses: &["Watch towers cost 25% less", "Stone mined 20% faster", "Mangonels +10 accuracy"],
+        missing: &[Camel], missing_tech: &[PALADIN, 25],
+        fx: &[(0, (k(Tower), CostPct, -25)), (0, (P, GatherPct(STONE), 20)), (2, (k(Mangonel), Aim, 10))],
+        allies: &[(0, (k(Tower), Los, 1))],
+        peak: 2, play: "Cover your land with towers and hold until Hwachas can rake whoever comes close.", team: "Allies' watch towers see 1 tile farther.",
+    },
+    Civ {
+        name: "Aztecs", set: "america", unique: Jaguar, start: [0, 0, 50, 0], villagers: 3,
+        history: "Warriors rose in rank by the captives they brought home to the city on the lake.",
+        bonuses: &["Infantry trains 10% faster and moves 6% faster", "Spearmen +5 attack against cavalry", "Start with 50 more gold"],
+        missing: &[Stable, Scout, Knight, Camel, HorseArcher], missing_tech: &[16, 23, 24, 25],
+        fx: &[(0, (c(INF), TimePct, -10)), (0, (c(INF), SpeedPct, 6)), (1, (k(Spearman), Bonus(CAV), 5))],
+        allies: &[(0, (P, JointLoot, 5))],
+        peak: 0, play: "Attack early on foot, carry villagers off, and meet horses with spearmen.", team: "Allies plunder 5 more points from what falls in a joint siege.",
+    },
+    Civ {
+        name: "Incas", set: "america", unique: SlingGuard, start: [0; 4], villagers: 3,
+        history: "Runners, storehouses and terraced fields held an empire together along the spine of the Andes.",
+        bonuses: &["Villagers +2 armour on home ground", "Spearmen and skirmishers cost 12% less", "Food gathered 8% faster"],
+        missing: &[Stable, Scout, Knight, Camel, HorseArcher], missing_tech: &[19, 23, 24, 25],
+        fx: &[(0, (k(Villager), HomeArmorM, 2)), (0, (k(Villager), HomeArmorP, 2)), (0, (k(Spearman), CostPct, -12)), (0, (k(Skirmisher), CostPct, -12)), (0, (P, GatherPct(FOOD), 8))],
+        allies: &[(0, (k(Embassy), CostPct, -100))],
+        peak: 1, play: "Farm the hills and shoot from them; cheap spearmen keep horses off the Sling Guard.", team: "Allies' embassies cost nothing.",
     },
 ];
 
@@ -347,13 +732,64 @@ pub struct Eco {
     pub carry: i32,
     pub farm_food: i32,
     pub build: i32,
+    /// Percent of the cost of a kill that is carried off.
+    pub loot: i32,
+    /// On the player's own ground: percent more health and attack for units, and attack points for villagers.
+    pub home_hp: i32,
+    pub home_atk: i32,
+    pub home_vill: i32,
+    /// Percent of all this that counts for allies on that ground.
+    pub home_share: i32,
+    /// For allies on that ground alone: health regained per 5 game seconds, and percent faster walking.
+    pub guest_heal: i32,
+    pub guest_speed: i32,
+    /// On that ground: attack points in the first blow of a fight, and percent of a last blow for whoever cuts one of them down.
+    pub ambush: i32,
+    pub parting: i32,
+    /// Percent more: food on farms that lie high, what farmers carry, gold out of the same mine.
+    pub terrace: i32,
+    pub farm_carry: i32,
+    pub seam: i32,
+    /// Percent the market keeps of every trade.
+    pub fee: i32,
+    /// Percent of the usual plunder that a captured villager brings.
+    pub ransom: i32,
+    /// Technologies of the Feudal Age that cost nothing, 0 or 1, and percent on the price of those of each building.
+    pub free: i32,
+    pub techs: [i32; KINDS],
+    /// Percent of the usual gold this player's trade carts bring home, and percent of an allied cart's gold its partner here gets on top.
+    pub trade: i32,
+    pub partner: i32,
+    /// Percent more damage to buildings under attack by an ally as well, and points of plunder added when they fall.
+    pub joint: i32,
+    pub joint_loot: i32,
+    /// Percent more health of troops given away.
+    pub gift: i32,
+    /// Special units of an ally each embassy allows at a time.
+    pub legion: i32,
+    /// People a player without a town can keep in an ally's.
+    pub refuge: i32,
+    /// Whether cavalry of several allies has the joint bonus against units too, and game seconds troops given away need no housing.
+    pub hunt: i32,
+    pub lodging: i32,
 }
 
+/// Most a handicap can add, in percent.
+pub const BOOST: u8 = 100;
+
 /// A player's current numbers: base table, then civ, then researched upgrades. Flat changes apply before percentages.
-pub fn derive(civ: usize, age: u8, done: u64) -> ([Stats; KINDS], Eco) {
+/// `boost` is the handicap: percent faster work and training, and half as much more health and attack.
+pub fn derive(civ: usize, age: u8, done: u128, boost: u8) -> ([Stats; KINDS], Eco) { derive_among(civ, &[], age, done, boost) }
+
+/// The same beside allies of these peoples.
+pub fn derive_among(civ: usize, allies: &[usize], age: u8, done: u128, boost: u8) -> ([Stats; KINDS], Eco) {
     let mut s = BASE;
-    let mut e = Eco { gather: [100; 4], farm: 100, fish: 100, carry: 100, farm_food: 175, build: 100 };
-    let mut fx: Vec<Fx> = CIVS[civ].fx.iter().filter(|f| f.0 <= age).map(|f| f.1).collect();
+    // The table keeps the proportions between units; at this zoom everybody has to step out a little to feel alive.
+    for (i, st) in s.iter_mut().enumerate() { st.speed = st.speed * if ALL[i].is_military() && !ALL[i].is_ship() { 12 } else { 11 } / 10 }
+    let mut e = Eco { gather: [100; 4], farm: 100, fish: 100, carry: 100, farm_food: 175, build: 100, loot: 10, home_hp: 0, home_atk: 0, home_vill: 0,
+        home_share: 50, guest_heal: 0, guest_speed: 0, ambush: 0, parting: 0, terrace: 0, farm_carry: 0, seam: 0, fee: 15, ransom: 0, free: 0, techs: [100; KINDS],
+        trade: 100, partner: 10, joint: 15, joint_loot: 0, gift: 0, legion: 10, refuge: 20, hunt: 0, lodging: 0 };
+    let mut fx: Vec<Fx> = CIVS[civ].fx.iter().chain(allies.iter().flat_map(|&a| CIVS[a].allies)).filter(|f| f.0 <= age).map(|f| f.1).collect();
     for (i, t) in TECHS.iter().enumerate() {
         if done >> i & 1 == 1 {
             fx.extend_from_slice(t.fx);
@@ -367,7 +803,7 @@ pub fn derive(civ: usize, age: u8, done: u64) -> ([Stats; KINDS], Eco) {
     for pass in 0..2 {
         for &(who, what, n) in &fx {
             for (i, st) in s.iter_mut().enumerate() {
-                let hit = match who { Who::Kind(x) => x as usize == i, Who::Class(m) => st.class & m != 0, Who::Player => false };
+                let hit = match who { Who::Kind(x) => x as usize == i, Who::Class(m) => st.class & m != 0, Who::Player => false, Who::From(b) => trains(b).contains(&ALL[i]), Who::Paid(r) => BASE[i].cost[r] > 0 && !ALL[i].is_building() };
                 if !hit { continue }
                 match (pass, what) {
                     (0, Hp) => st.hp += n,
@@ -377,10 +813,19 @@ pub fn derive(civ: usize, age: u8, done: u64) -> ([Stats; KINDS], Eco) {
                     (0, Range) => st.range += n,
                     (0, Los) => st.los += n,
                     (0, Regen) => st.regen += n,
+                    (0, Aim) => st.aim = (st.aim + n).min(100),
+                    (0, Lead) => st.lead = (st.lead + n).min(100),
                     (0, Bonus(cl)) => match st.bonus.iter_mut().find(|b| b.0 == cl) {
                         Some(b) => b.1 += n,
                         None => if let Some(b) = st.bonus.iter_mut().find(|b| b.0 == 0) { *b = (cl, n) },
                     },
+                    (0, StillArmorP) => st.still[2] += n,
+                    (0, LootPct) => st.loot += n,
+                    (0, HomeHp) => st.home[0] += n,
+                    (0, HomeHit) => st.home[1] += n,
+                    (0, HomeArmorM) => st.home[2] += n,
+                    (0, HomeArmorP) => st.home[3] += n,
+                    (1, CostOf(r)) => pct(&mut st.cost[r], n),
                     (1, HpPct) => pct(&mut st.hp, n),
                     (1, ReloadPct) => pct(&mut st.reload, n),
                     (1, SpeedPct) => pct(&mut st.speed, n),
@@ -389,6 +834,7 @@ pub fn derive(civ: usize, age: u8, done: u64) -> ([Stats; KINDS], Eco) {
                     _ => {}
                 }
             }
+            if let (1, Who::Player, FarmFoodPct) = (pass, who, what) { pct(&mut e.farm_food, n) }
             if let (0, Who::Player) = (pass, who) {
                 match what {
                     GatherPct(r) => e.gather[r] += n,
@@ -397,10 +843,44 @@ pub fn derive(civ: usize, age: u8, done: u64) -> ([Stats; KINDS], Eco) {
                     CarryPct => e.carry += n,
                     FarmFood => e.farm_food += n,
                     BuildPct => e.build += n,
+                    Loot => e.loot += n,
+                    HomeHp => e.home_hp += n,
+                    HomeAtk => e.home_atk += n,
+                    HomeVill => e.home_vill += n,
+                    HomeShare => e.home_share += n,
+                    GuestHeal => e.guest_heal += n,
+                    GuestSpeed => e.guest_speed += n,
+                    Ambush => e.ambush += n,
+                    Parting => e.parting += n,
+                    Terrace => e.terrace += n,
+                    FarmCarry => e.farm_carry += n,
+                    Seam => e.seam += n,
+                    Fee => e.fee += n,
+                    Ransom => e.ransom += n,
+                    Free => e.free += n,
+                    TechPct(b) => e.techs[b as usize] += n,
+                    TradePct => e.trade += n,
+                    Partner => e.partner += n,
+                    Joint => e.joint += n,
+                    JointLoot => e.joint_loot += n,
+                    Gift => e.gift += n,
+                    Legion => e.legion += n,
+                    Refuge => e.refuge += n,
+                    Hunt => e.hunt += n,
+                    Lodging => e.lodging += n,
                     _ => {}
                 }
             }
         }
+    }
+    let b = boost.min(BOOST) as i32;
+    if b > 0 {
+        for st in &mut s {
+            pct(&mut st.hp, b / 2);
+            pct(&mut st.atk, b / 2);
+            st.time = (st.time * 100 / (100 + b)).max(1);
+        }
+        e.gather.iter_mut().chain([&mut e.farm, &mut e.fish, &mut e.build]).for_each(|v| pct(v, b));
     }
     (s, e)
 }
@@ -409,20 +889,37 @@ pub fn derive(civ: usize, age: u8, done: u64) -> ([Stats; KINDS], Eco) {
 pub fn trains(b: Kind) -> &'static [Kind] {
     match b {
         TownCenter => &[Villager],
+        Market => &[TradeCart],
+        Camp => &[Villager, Scout],
         Barracks => &[Militia, Spearman],
         ArcheryRange => &[Archer, Skirmisher, HorseArcher],
         Stable => &[Scout, Knight, Camel],
         SiegeWorkshop => &[Ram, Mangonel],
-        Castle => &[Longbowman, AxeThrower, Cataphract, Mangudai, Berserk, Mameluke, Samurai, Repeater, Trebuchet],
+        Castle => &[Longbowman, AxeThrower, Cataphract, Mangudai, Berserk, Mameluke, Samurai, Repeater,
+            BrotherKnight, Jinete, Reislaufer, Schiltron, Druzhina, WingedHussar, BlackRider, WarWagon, Janissary, WarElephant, Khevsur,
+            Tuareg, Mandekalu, Chewa, Sowar, Urumi, BallistaElephant, BambooArcher, Hwacha, Jaguar, SlingGuard,
+            Trebuchet],
         Monastery => &[Monk],
         Pasture => &[Sheep, Cow],
-        Dock => &[FishingShip, Galley, FireShip, DemoShip],
+        Dock => &[FishingShip, Galley, FireShip, DemoShip, Caravel, Galleass, Dhow],
         _ => &[],
     }
 }
 
 pub fn civ_has(civ: usize, k: Kind) -> bool {
     !CIVS[civ].missing.contains(&k) && (BASE[k as usize].class & UNIQ == 0 || CIVS[civ].unique == k)
+}
+
+/// The unit whose line a technology continues, if it is about one.
+pub fn line(i: usize) -> Option<Kind> {
+    match TECHS[i].fx.first() { Some((Who::Kind(k), ..)) => Some(*k), _ => None }
+}
+/// Whether a people can ever research this. Upgrades for units it never gets are pointless.
+pub fn civ_tech(civ: usize, i: usize) -> bool {
+    TECHS[i].civs >> civ & 1 == 1 && !CIVS[civ].missing_tech.contains(&i) && line(i).is_none_or(|k| civ_has(civ, k))
+}
+pub fn tech_name(civ: usize, i: usize) -> String {
+    if i == ELITE { format!("Elite {}", CIVS[civ].unique.name()) } else { TECHS[i].name.into() }
 }
 
 /// Food an animal yields. It costs food to breed, so the profit is the difference.
@@ -434,7 +931,9 @@ pub const HERD: i32 = 6;
 pub fn influence(k: Kind) -> i32 {
     match k {
         Castle => 15, TownCenter => 13, Tower => 9, Barracks | ArcheryRange | Stable | SiegeWorkshop | Dock => 8,
-        Market | Monastery | Blacksmith => 6, House | Farm => 4, Palisade | Wall | Gate | PalisadeGate => 2, _ => 5,
+        Market | Monastery | Blacksmith => 6, House | Farm => 4, Palisade | Wall | Gate | PalisadeGate => 2,
+        // Guests on somebody else's land.
+        Embassy | Camp => 0, _ => 5,
     }
 }
 

@@ -99,6 +99,12 @@ def work(kind, b):
         hit = P(b, **st, pel=g(0, 0, .86), lean=24., nod=12., hR=g(.40, -.08, -.02), hL=hold, wdir=g(.93, .20, -.25), wup=g(-.25, 0, -.97))
         up = P(b, **st, pel=g(-.02, 0, .88), lean=13., nod=10., hR=g(.17, -.27, .28), hL=hold + g(.0, 0, .04), wdir=g(-.20, .0, .98), wup=g(.98, 0, .20))
         return loop((0, hit), (.14, P(hit, hR=g(.38, -.09, .03))), (.45, up), (.78, up), (.93, P(up, hR=g(.36, -.18, .16), wdir=g(.62, .1, .78), wup=g(.78, 0, -.62))))
+    if kind == "sow":
+        bag = g(.19, .25, -.13)
+        dip = P(b, **st, pel=g(0, 0, .92), lean=10., twist=16., nod=12., hR=g(.24, .13, -.10), hL=bag)
+        cast = P(b, **st, pel=g(.05, 0, .91), lean=9., twist=-6., nod=4., hR=g(.50, -.16, .06), hL=bag, draw=.15)
+        wide = P(cast, twist=-30., look=14., hR=g(.30, -.50, .10), draw=.8)
+        return loop((0, cast), (.13, P(cast, twist=-18., hR=g(.44, -.36, .10), draw=.45)), (.27, wide), (.38, P(wide, draw=1.)), (.41, P(wide, draw=0., hR=g(.24, -.44, .0))), (.55, dip), (.87, dip), (.95, P(mix(dip, cast, .6), draw=0.)))
     # Kneeling to pick, or to cut up an animal.
     k = P(b, pel=g(-.10, 0, .52), fR=g(-.42, -.13, .06), pR=55., fL=g(.18, .13, 0), kz=.35, lean=38., nod=6.)
     return loop((0, P(k, hR=g(.44, -.10, -.30), hL=g(.30, .12, -.24))), (.30, P(k, lean=20., nod=-2., hR=g(.20, -.10, .04), hL=g(.42, .12, -.26))), (.60, P(k, lean=44., hR=g(.46, -.20, -.30), hL=g(.22, .10, .02))), (.80, P(k, lean=33., look=10., hR=g(.42, -.04, -.26), hL=g(.34, .12, -.22))))
@@ -177,7 +183,7 @@ def soldier(name):
 def person_mesh(tag, wear, p, more={}):
     m = Mesh(); m.begin(tag); person(m, p, {**wear, **more}); return m
 
-JOBS = {"chop": axe, "mine": pickaxe, "farm": hoe, "build": hammer, "forage": None}
+JOBS = {"chop": axe, "mine": pickaxe, "farm": hoe, "build": hammer, "forage": None, "sow": seedbag}
 def villager(name):
     w, fem, poor = WEAR[name], name.endswith("_f"), name.startswith("captive")
     b = P(FREE, lean=11. if poor else 4., nod=10. if poor else 0.)
@@ -188,6 +194,7 @@ def villager(name):
     if poor: del carry["wood"], carry["food"]    # whatever they carry goes into a sack
     for c, (load, q, arms) in carry.items(): out.append((c, [person_mesh(name, w, p, dict(load=[load])) for p in cycle(8, lambda t: walk(t, q, **{**step, "swing": .5}, arms=arms))]))
     for j, tool in JOBS.items():
+        if poor and j == "sow": continue       # the textures have no room for it
         f = work(j, b)
         out.append((j, [person_mesh(name, w, f(t), dict(tool=tool)) for t in WORK]))
     out.append(("die", [person_mesh(name, w, p) for p in fall(b, fem)]))

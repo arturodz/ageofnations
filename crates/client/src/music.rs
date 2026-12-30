@@ -1,8 +1,10 @@
-//! The soundtrack: original pieces written below as notes, performed by a small synthesiser.
-//! Each civilization plays them in its own mode and on its own lead instrument.
+//! The soundtrack: five songs for every part of the world, in `assets/music`. Where one is missing, a small
+//! synthesiser performs the pieces written below as notes, in the civilization's own mode and on its own lead instrument.
 use crate::sound::wav;
 use macroquad::audio::*;
-use std::sync::mpsc::{channel, Receiver};
+use sim::CIVS;
+use std::{f32::consts::PI, path::Path, sync::mpsc::{channel, Receiver}};
+use symphonia::core::{formats::{probe::Hint, TrackType}, io::MediaSourceStream};
 
 /// What the music should express. From `Battle` on, a change interrupts the current song.
 #[derive(Clone, Copy, PartialEq, PartialOrd, Debug)]
@@ -68,7 +70,7 @@ fn song(m: Mood) -> Song {
 
 /// Semitones of the seven degrees and the lead instrument, in the order of `sim::CIVS`.
 /// Five-note traditions repeat a pitch, so every melody fits every mode.
-const MODES: [([i32; 7], Voice); 8] = [
+const MODES: [([i32; 7], Voice); sim::CIVS.len()] = [
     ([0, 2, 4, 5, 7, 9, 10], Flute),
     ([0, 2, 3, 5, 7, 9, 10], Lute),
     ([0, 1, 4, 5, 7, 8, 11], Choir),
@@ -77,6 +79,30 @@ const MODES: [([i32; 7], Voice); 8] = [
     ([0, 1, 4, 5, 7, 8, 10], Lute),
     ([0, 1, 5, 5, 7, 8, 8], Flute),
     ([0, 2, 4, 4, 7, 9, 9], Lute),
+    ([0, 2, 4, 5, 7, 9, 11], Horn),   // Germans
+    ([0, 1, 4, 5, 7, 8, 10], Flute),
+    ([0, 2, 3, 5, 7, 8, 11], Lute),
+    ([0, 2, 4, 5, 7, 9, 11], Lute),
+    ([0, 2, 4, 6, 7, 9, 10], Horn),
+    ([0, 2, 4, 5, 7, 9, 10], Bow),
+    ([0, 2, 3, 5, 7, 8, 10], Choir),  // Rus
+    ([0, 2, 4, 6, 7, 9, 11], Bow),
+    ([0, 2, 3, 6, 7, 8, 11], Bow),
+    ([0, 2, 4, 5, 7, 9, 11], Flute),
+    ([0, 1, 4, 5, 7, 8, 10], Horn),   // Ottomans
+    ([0, 1, 4, 5, 7, 8, 11], Lute),
+    ([0, 2, 3, 5, 7, 9, 10], Choir),
+    ([0, 1, 3, 5, 7, 8, 10], Lute),   // Berbers
+    ([0, 2, 4, 4, 7, 9, 9], Lute),
+    ([0, 0, 4, 5, 7, 7, 11], Lute),
+    ([0, 2, 4, 4, 7, 9, 9], Choir),
+    ([0, 2, 4, 5, 7, 9, 10], Lute),   // Rajputs
+    ([0, 1, 4, 5, 7, 8, 11], Flute),
+    ([0, 2, 3, 5, 7, 9, 10], Flute),
+    ([0, 2, 5, 5, 7, 9, 9], Lute),    // Vietnamese
+    ([0, 2, 5, 5, 7, 9, 9], Bow),
+    ([0, 3, 3, 5, 7, 10, 10], Horn),  // Aztecs
+    ([0, 3, 3, 5, 7, 10, 10], Flute),
 ];
 
 const RATE: usize = 22050;
@@ -165,7 +191,7 @@ impl Band {
 /// Performs one song as interleaved stereo at `RATE`.
 fn perform(mood: Mood, civ: usize) -> Vec<f32> {
     let s = song(mood);
-    let (mode, own) = MODES[civ % 8];
+    let (mode, own) = MODES[civ];
     let lead = s.lead.unwrap_or(own);
     let step = (60.0 / s.steps_per_minute * RATE as f32) as usize;
     let parsed = s.melody.map(notes);
@@ -204,8 +230,78 @@ fn perform(mood: Mood, civ: usize) -> Vec<f32> {
     b.l.iter().zip(&b.r).flat_map(|(l, r)| [(l * g).tanh(), (r * g).tanh()]).collect()
 }
 
+fn name(mood: Mood, civ: usize) -> String {
+    let kind = match mood {
+        Mood::Menu => return "menu".into(),
+        Mood::Dawn | Mood::Sea => "peace",
+        Mood::Village | Mood::Realm => "rise",
+        Mood::Empire | Mood::March => "power",
+        Mood::Battle => "war",
+        Mood::Siege => "siege",
+    };
+    format!("{}_{kind}", CIVS[civ].set)
+}
+
+/// A recorded song as interleaved stereo with its rate, if there is one.
+fn decode(path: &Path) -> Option<(Vec<f32>, usize)> {
+    let src = MediaSourceStream::new(Box::new(std::fs::File::open(path).ok()?), Default::default());
+    let mut file = symphonia::default::get_probe().probe(Hint::new().with_extension("mp3"), src, Default::default(), Default::default()).ok()?;
+    let track = file.default_track(TrackType::Audio)?;
+    let id = track.id;
+    let mut decoder = symphonia::default::get_codecs().make_audio_decoder(track.codec_params.as_ref()?.audio()?, &Default::default()).ok()?;
+    let (mut out, mut part, mut rate) = (vec![], vec![], 0);
+    while let Ok(Some(p)) = file.next_packet() {
+        if p.track_id != id { continue }
+        // A damaged moment is skipped, the rest still plays.
+        let Ok(x) = decoder.decode(&p) else { continue };
+        if x.spec().channels().count() != 2 { return None }
+        rate = x.spec().rate() as usize;
+        x.copy_to_vec_interleaved(&mut part);
+        out.extend_from_slice(&part);
+    }
+    (out.len() > rate * 2).then_some((out, rate))
+}
+
+/// Brings a recording to 44.1 kHz and to the loudness of the others, without the silence at both ends.
+fn master((x, rate): (Vec<f32>, usize)) -> Vec<f32> {
+    const TAPS: isize = 16;
+    let loud = |f: &[f32]| f[0].abs().max(f[1].abs()) > 0.004;
+    let from = x.chunks_exact(2).position(loud).unwrap_or(0);
+    let to = x.chunks_exact(2).rposition(loud).unwrap_or(0) + 1;
+    let x = &x[from * 2..to.max(from + 1) * 2];
+    let (n, out) = (x.len() / 2, 2 * RATE);
+    let rms = (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+    let gain = 0.13 / rms.max(1e-6);
+    // One set of weights for each position between two samples that ever comes up.
+    let steps = out / gcd(out, rate);
+    let weights: Vec<[f32; 2 * TAPS as usize]> = (0..steps).map(|p| {
+        let frac = (p * rate % out) as f32 / out as f32;
+        let w: [f32; 2 * TAPS as usize] = std::array::from_fn(|i| {
+            let d = (i as isize - TAPS + 1) as f32 - frac;
+            let cut = (out as f32 / rate as f32).min(1.0) * 0.96;
+            let sinc = if d.abs() < 1e-4 { cut } else { (PI * d * cut).sin() / (PI * d) };
+            sinc * (0.5 + 0.5 * (PI * d / (TAPS + 1) as f32).cos())
+        });
+        let sum: f32 = w.iter().sum();
+        w.map(|v| v / sum)
+    }).collect();
+    (0..n * out / rate).flat_map(|i| {
+        let at = (i * rate / out) as isize - TAPS + 1;
+        let w = &weights[i % steps];
+        let mut s = [0.0; 2];
+        for (j, w) in w.iter().enumerate() {
+            let k = (at + j as isize).clamp(0, n as isize - 1) as usize * 2;
+            s[0] += x[k] * w;
+            s[1] += x[k + 1] * w;
+        }
+        s.map(|v| (v * gain).tanh())
+    }).collect()
+}
+fn gcd(a: usize, b: usize) -> usize { if b == 0 { a } else { gcd(b, a % b) } }
+
 /// A song as a 44.1 kHz file. The audio library's own conversion from other rates is harsh, so it is done here.
 pub fn record(mood: Mood, civ: usize) -> Vec<u8> {
+    if let Some(song) = decode(&crate::art::asset_dir().join("music").join(name(mood, civ) + ".mp3")) { return wav(&master(song), 2 * RATE as u32, 2) }
     let x = perform(mood, civ);
     let n = x.len();
     let out: Vec<f32> = (0..n / 2).flat_map(|i| {
@@ -219,8 +315,8 @@ pub fn title(m: Mood) -> &'static str { song(m).title }
 
 type Key = (Mood, usize);
 
-/// Plays one song at a time and crossfades between them. Songs are performed on a background thread when needed
-/// and dropped once silent, because each takes about 30 MB while loaded.
+/// Plays one song at a time and crossfades between them. Songs are read or performed on a background thread when needed
+/// and dropped once silent, because each takes about 40 MB while loaded.
 #[derive(Default)]
 pub struct Music { on: Vec<(Key, Sound, f32)>, job: Option<(Key, Receiver<Vec<u8>>)>, hold: f64 }
 
@@ -232,6 +328,8 @@ impl Music {
         let now = macroquad::time::get_time();
         let want = (mood, civ);
         let current = self.on.last().map(|s| s.0);
+        // Moods that share a song let it play on.
+        let want = current.filter(|c| name(c.0, c.1) == name(mood, civ)).unwrap_or(want);
         let free = current.is_none_or(|c| now >= self.hold || mood >= Mood::Battle && c.0 < Mood::Battle || (mood == Mood::Menu) != (c.0 == Mood::Menu));
         if current != Some(want) && free {
             if let Some(i) = self.on.iter().position(|s| s.0 == want) {
@@ -275,7 +373,7 @@ fn songs_are_complete_and_well_formed() {
             for (i, bar) in s.melody[k].split('|').enumerate() { assert_eq!(notes(bar.trim_start_matches('-')).1 + bar.len() - bar.trim_start_matches('-').len(), s.bar, "{m:?} section {k} bar {i}") }
         }
         assert_eq!((s.arp.len(), s.drums.len()), (s.bar, s.bar), "{m:?}");
-        let x = perform(m, m as usize % 8);
+        let x = perform(m, m as usize * 3);
         let secs = x.len() / 2 / RATE;
         assert!((45..160).contains(&secs), "{m:?} lasts {secs} s");
         let rms = (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
@@ -283,4 +381,26 @@ fn songs_are_complete_and_well_formed() {
         assert!((x[0] - x[x.len() - 2]).abs() < 0.2, "{m:?} clicks when it loops");
     }
     for (mode, _) in MODES { assert!(mode.windows(2).all(|w| w[0] <= w[1]) && mode[6] < 12) }
+}
+
+#[test]
+fn every_part_of_the_world_has_a_song_for_every_mood() {
+    let dir = crate::art::asset_dir().join("music");
+    for (civ, m) in (0..CIVS.len()).flat_map(|c| MOODS.map(|m| (c, m))) { assert!(dir.join(name(m, civ) + ".mp3").exists(), "{}", name(m, civ)) }
+    let (x, rate) = decode(&dir.join("menu.mp3")).unwrap();
+    let secs = x.len() / 2 / rate;
+    let out = master((x, rate));
+    assert!(out.len() / 2 / (2 * RATE) >= secs - 8);
+    let rms = (out.iter().map(|v| v * v).sum::<f32>() / out.len() as f32).sqrt();
+    assert!((0.09..0.15).contains(&rms), "{rms}");
+}
+
+/// A tone keeps its pitch and strength when its rate is changed.
+#[test]
+fn a_tone_survives_the_change_of_rate() {
+    let tone = |rate: usize| (0..rate).flat_map(|i| [(i as f32 / rate as f32 * 1000.0 * 2.0 * PI).sin() * 0.2; 2]).collect::<Vec<f32>>();
+    let (x, y) = (master((tone(48000), 48000)), master((tone(2 * RATE), 2 * RATE)));
+    assert!((x.len() as i64 - y.len() as i64).abs() < 20);
+    let crossings = |x: &[f32]| x.chunks_exact(2).zip(x[2..].chunks_exact(2)).filter(|(a, b)| a[0] < 0.0 && b[0] >= 0.0).count() as i64;
+    assert!((crossings(&x) - crossings(&y)).abs() <= 1 && (crossings(&x) - 1000).abs() <= 2);
 }

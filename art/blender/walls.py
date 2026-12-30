@@ -15,9 +15,12 @@ SPAN = {"x": 3 - 2 * POST, "y": 3 - 2 * POST, "h": 4 * CHORD - 2 * POST, "v": 4 
 TURN = {"x": 0, "y": -90, "h": 45, "v": -45}   # degrees that lay a piece modelled along x in its direction
 
 # Plain colours only tell the painter what is what. The first group is the body of a wall, whose brightness is matched later.
-BODY = dict(west=(.40, .38, .34), east=(.60, .48, .32), asia=(.20, .20, .21), log=(.27, .18, .11))
+BODY = dict(west=(.40, .38, .34), east=(.60, .48, .32), asia=(.20, .20, .21), log=(.27, .18, .11),
+            north=(.33, .32, .30), africa=(.46, .30, .18), india=(.45, .30, .23), america=(.31, .30, .27))
 COL = dict(BODY, band=(.40, .19, .11), walk=(.27, .25, .22), beam=(.16, .10, .06), cut=(.55, .42, .25), rope=(.50, .38, .2),
-           shingle=(.24, .18, .13), tile=(.12, .125, .135), dome=(.20, .29, .27), dark=(.02, .018, .016), iron=(.08, .08, .09), cloth=(.9, 0, .9))
+           shingle=(.24, .18, .13), tile=(.12, .125, .135), dome=(.20, .29, .27), dark=(.02, .018, .016), iron=(.08, .08, .09), cloth=(.9, 0, .9),
+           straw=(.46, .37, .19), plaster=(.74, .68, .56), carved=(.36, .24, .18), brass=(.5, .34, .1))
+CAPS = dict(asia="tile", north="shingle", america="straw")   # what whole towers wear as a roof
 MAT, PASS = {}, {}
 def mat(c):
     if c not in MAT:
@@ -88,7 +91,15 @@ def teeth(p, st, x0, x1, y0, y1, z, n, along, skip=()):
         if i in skip: continue
         a = (x0 if along else y0) + step * (i + 0.2)
         b = a + step * 0.6
-        p.box(*((a, b, y0, y1) if along else (x0, x1, a, b)), z, z + 0.13, st, 0.008)
+        q = (a, b, y0, y1) if along else (x0, x1, a, b)
+        x, y, h = (q[0] + q[1]) / 2, (q[2] + q[3]) / 2, step * 0.3
+        if st == "africa": p.cone(x, y, z - 0.01, z + 0.12, 0.085, 0.055, st, 8, 22.5); p.cone(x, y, z + 0.12, z + 0.2, 0.055, 0.012, st, 8, 22.5)
+        elif st == "india":
+            p.box(*q, z, z + 0.09, st)
+            for u, v in (0.66, 0.09), (0.33, 0.13): p.box(*((x - h * u, x + h * u, y0, y1) if along else (x0, x1, y - h * u, y + h * u)), z + v, z + v + 0.04, st)
+        elif st == "america": p.box(*q, z, z + 0.07, st); p.box(*((x - h * 0.5, x + h * 0.5, y0, y1) if along else (x0, x1, y - h * 0.5, y + h * 0.5)), z + 0.07, z + 0.14, st)
+        elif st == "north": p.box(*q, z, z + 0.15, "beam", 0.008)
+        else: p.box(*q, z, z + 0.13, st, 0.008)
 
 
 EDGE = 0.09                         # thickness of a parapet
@@ -106,9 +117,22 @@ def curtain(p, st, x0, x1, n, hurt=False, top=0.95, z0=0.0):
     for y in (-HALF, HALF - EDGE):
         if not hurt: teeth(p, st, x0, x1, y, y + EDGE, top + 0.07, n, True)
     if hurt: p.rubble(12, x0 + 0.08, x1 - 0.08, -HALF - 0.1, st)
+    elif z0 == 0: trim(p, st, x0, x1)
 
 
-def band(p, x0, x1, z): p.box(x0 - 0.004, x1 + 0.004, -HALF - 0.008, HALF + 0.008, z, z + 0.06, "band")
+def band(p, x0, x1, z, c="band"): p.box(x0 - 0.004, x1 + 0.004, -HALF - 0.008, HALF + 0.008, z, z + 0.06, c)
+
+
+def trim(p, st, x0, x1, size=1):
+    """What runs along a whole wall or arch: a carved ledge, a plastered edge, a log rail or rows of beam ends."""
+    if st == "india": band(p, x0, x1, 0.82, "carved")
+    if st == "america": band(p, x0, x1, 0.89, "plaster")
+    if st == "north": p.box(x0 - 0.004, x1 + 0.004, -HALF - 0.02, HALF + 0.02, 0.88, 0.945, "beam")
+    if st == "africa":
+        n = round((x1 - x0) / size * 3)
+        for i in range(n):
+            x = x0 + (i + 0.5) * (x1 - x0) / n
+            for z in (0.4, 0.68): p.box(x - 0.022, x + 0.022, -HALF - 0.09, HALF + 0.09, z, z + 0.045, "beam")
 
 
 def slit(p, z, half):
@@ -129,6 +153,11 @@ def tower(p, st, top, half, hurt=0.0, open_=True):
     else: p.box(-out, out, -out, out, top - 0.1, top + 0.06, st)
     if st == "east":
         for z in (0.36,) if hurt else (0.36, 0.7): p.box(-half - 0.008, half + 0.008, -half - 0.008, half + 0.008, top * z, top * z + 0.06, "band")
+    if st == "india": p.box(-half - 0.015, half + 0.015, -half - 0.015, half + 0.015, top * 0.52, top * 0.52 + 0.05, "carved")
+    if st == "america" and not hurt: p.box(-out - 0.01, out + 0.01, -out - 0.01, out + 0.01, top - 0.02, top + 0.03, "plaster")
+    if st == "africa":
+        for z in (top * 0.3, top * 0.5):
+            for u in (-half * 0.7, half * 0.7): p.box(u - 0.022, u + 0.022, -half - 0.1, half + 0.1, z, z + 0.045, "beam"); p.box(-half - 0.1, half + 0.1, u - 0.022, u + 0.022, z, z + 0.045, "beam")
     slit(p, top * 0.62 - 0.24, half)
     if hurt: p.rubble(16, -half, half, -half - 0.1, st)
     if hurt or not open_: return out
@@ -202,9 +231,9 @@ def build(style, part, hurt):
     elif kind == "post":
         if timber: bundle(p, 1.22, 0.24, hurt)
         else:
-            tiled = style == "asia" and not hurt
+            tiled = style in CAPS and not hurt
             out = tower(p, style, 1.42, 0.30, hurt, not tiled)
-            if tiled: roof(p, 1.48, out + 0.06, 0.34, "tile", 0.14)
+            if tiled: roof(p, 1.48, out + 0.06, 0.34 if style == "asia" else 0.5, CAPS[style], 0.14)
     elif kind == "pier":
         if timber:
             bundle(p, 1.5, 0.27, hurt)
@@ -214,13 +243,17 @@ def build(style, part, hurt):
                 p.box(-0.012, 0.012, -0.012, 0.012, z - 0.05, z + 0.32, "beam")
                 p.box(0.01, 0.27, -0.008, 0.008, z + 0.14, z + 0.31, "cloth")
         else:
-            tiled = style == "asia" and not hurt
+            tiled = style in CAPS and not hurt
             out = tower(p, style, 1.95, POST, hurt, not tiled)
             banner(p, POST, 1.92, turn)
-            if tiled: roof(p, 2.01, out + 0.10, 0.46, "tile", 0.2)
+            if tiled: roof(p, 2.01, out + 0.10, 0.46 if style == "asia" else 0.62, CAPS[style], 0.2)
             if style == "east" and not hurt:
                 p.cone(0, 0, 2.01, 2.2, 0.25, 0.25, "east", sides=8, turn=22.5)
                 p.ball(0, 0, 2.2, 0.25, 0.2, "dome")
+            if style == "india" and not hurt:
+                for x in (-0.16, 0.16):
+                    for y in (-0.16, 0.16): p.box(x - 0.03, x + 0.03, y - 0.03, y + 0.03, 2.01, 2.24, "carved")
+                p.box(-0.25, 0.25, -0.25, 0.25, 2.24, 2.28, "carved"); p.ball(0, 0, 2.27, 0.2, 0.19, style); p.cone(0, 0, 2.44, 2.58, 0.035, 0.006, "brass", 8)
     elif kind == "arch":
         L = SPAN[way] / 2 + 0.03
         if timber:
@@ -235,7 +268,7 @@ def build(style, part, hurt):
             for s in (-1, 1):
                 for i in range(60):
                     a, b = s * (L - 0.7 * i / 60), s * (L - 0.7 * (i + 1) / 60)
-                    p.box(min(a, b), max(a, b), -HALF, HALF, 1.38 - 0.5 * (1 - math.sqrt(1 - (1 - (i + 0.5) / 60) ** 2)), 1.38, style)
+                    p.box(min(a, b), max(a, b), -HALF, HALF, 1.38 - 0.5 * (1 - (i // 10 + 0.5) / 6 if style in ("india", "america") else 1 - math.sqrt(1 - (1 - (i + 0.5) / 60) ** 2)), 1.38, style)
     else:
         # The door square on: a portcullis, or a gate of stakes. The game slants it to fit and slides it up.
         L, H = 1.0, 1.4
@@ -292,11 +325,11 @@ s.world.use_nodes = True
 s.world.node_tree.nodes["Background"].inputs[0].default_value = (0.8, 0.88, 1.0, 1)
 s.world.node_tree.nodes["Background"].inputs[1].default_value = 0.8
 
-for style in ("west", "east", "asia", "wood"):
+for style in ("west", "east", "asia", "wood", "north", "africa", "india", "america"):
     for part in ("run_x", "run_y", "run_h", "run_v", "post_s", "post_d", "pier_s", "pier_d", "arch_x", "arch_y", "arch_h", "arch_v", "door"):
         for hurt in (0.0, 0.5) if part[:3] in ("run", "pos", "pie") else (0.0,):
             name = f"{style}_{part}" + ("_hurt" if hurt else "")
-            if ONLY not in name: continue
+            if not name.startswith(ONLY): continue
             p, turn = build(style, part, hurt)
             for o in p.obs: o.matrix_world = Matrix.Rotation(math.radians(turn), 4, "Z") @ o.matrix_world
             shoot(name, p, turn)

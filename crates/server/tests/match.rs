@@ -4,20 +4,23 @@ use server::Server;
 use sim::*;
 use std::{net::UdpSocket, time::{Duration, Instant}};
 
-fn serve() -> String {
+fn serve() -> String { serve_with(Duration::from_secs(180)) }
+fn serve_with(longest_pause: Duration) -> String {
     let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
     let addr = sock.local_addr().unwrap().to_string();
-    std::thread::spawn(|| Server::new(sock, None).run());
+    let mut s = Server::new(sock, None);
+    s.longest_pause = longest_pause;
+    std::thread::spawn(|| s.run());
     addr
 }
 
-struct Peer { net: Client, world: Option<World>, at: usize, hashes: Vec<(u32, u64)>, rng: Rng }
+struct Peer { net: Client, world: Option<World>, at: usize, hashes: Vec<(u32, u64)>, hid: bool, rng: Rng }
 
 impl Peer {
     fn new(addr: &str, secret: u64, chaos: Chaos) -> Peer {
         let mut net = Client::connect(addr, secret, &format!("p{secret}")).unwrap();
         net.chaos = chaos;
-        Peer { net, world: None, at: 0, hashes: vec![], rng: Rng::new(secret) }
+        Peer { net, world: None, at: 0, hashes: vec![], hid: false, rng: Rng::new(secret) }
     }
     fn update(&mut self) {
         self.net.poll();
@@ -27,13 +30,25 @@ impl Peer {
             let mut cmds = vec![];
             while let Some(e) = self.net.entries.get(self.at).filter(|e| e.0 == w.tick) { cmds.push((e.1, e.2.clone())); self.at += 1 }
             w.step(&cmds);
+            self.hid |= w.iter().any(|e| e.inside != 0);
             if w.tick % 20 == 0 { self.net.hash = (w.tick, w.hash()); self.hashes.push(self.net.hash) }
         }
         let me = self.net.room.as_ref().unwrap().me;
         if self.rng.below(60) == 0 {
             let ids: Vec<u32> = w.iter().filter(|e| e.owner == me && !e.kind.is_building()).map(|e| e.id).collect();
             let lim = w.map.n * FP;
-            let act = Act::Move { x: self.rng.below(lim), y: self.rng.below(lim), fx: 0, fy: 0, attack: false, width: 0 };
+            let (x, y) = (self.rng.below(lim), self.rng.below(lim));
+            let tc = w.iter().find(|e| e.owner == me && e.kind == Kind::TownCenter).map_or(0, |e| e.id);
+            let act = match self.rng.below(13) {
+                12 => Act::Scatter,
+                0 | 1 => Act::Enter(tc),
+                2 => Act::Patrol { x, y, side: 5000 },
+                3 => Act::Stance([Stance::Aggressive, Stance::Defensive, Stance::Hold, Stance::Passive][self.rng.below(4) as usize]),
+                4 => Act::Form([Shape::Line, Shape::Box, Shape::Loose][self.rng.below(3) as usize]),
+                n @ 5..=7 => return self.net.command(Command::Bell(n < 7)),
+                8 => return self.net.command(Command::Release { at: tc, who: 0 }),
+                _ => Act::Move { x, y, fx: 0, fy: 0, attack: false, width: 0 },
+            };
             self.net.command(Command::Order { ids, act, queued: false });
         }
     }
@@ -54,6 +69,78 @@ fn agree(a: &Peer, b: &Peer, least: usize) {
     for h in &a.hashes { if let Some(g) = b.hashes.iter().find(|g| g.0 == h.0) { assert_eq!(h.1, g.1, "drifted apart at tick {}", h.0) } }
 }
 
+/// Two players in a match that is under way.
+fn pair(addr: &str, chaos: Chaos) -> (Peer, Peer) {
+    let (mut a, mut b) = (Peer::new(addr, 11, chaos), Peer::new(addr, 22, chaos));
+    a.net.ask(LobbyReq::Create { map: MapKind::Plains, pop: 200 });
+    until(&mut [&mut a, &mut b], 5, |p| p[0].net.room.is_some());
+    b.net.ask(LobbyReq::Join(a.net.room.as_ref().unwrap().code.clone()));
+    until(&mut [&mut a, &mut b], 5, |p| p[0].net.room.as_ref().unwrap().seats.len() == 2 && p[1].net.room.is_some());
+    a.net.ask(LobbyReq::Start);
+    until(&mut [&mut a, &mut b], 20, |p| p.iter().all(|p| p.hashes.len() >= 5));
+    (a, b)
+}
+fn pause(p: &Peer) -> Option<Pause> { p.net.room.as_ref().and_then(|r| r.pause) }
+
+#[test]
+fn a_pause_stops_everyone_and_nobody_is_lost_in_it() {
+    let addr = serve();
+    let bad = Chaos { loss_pct: 10, dup_pct: 5, lag_ms: 40, jitter_ms: 40 };
+    let (mut a, mut b) = pair(&addr, bad);
+    a.net.ask(LobbyReq::Pause(true));
+    until(&mut [&mut a, &mut b], 5, |p| p.iter().all(|p| pause(p).is_some_and(|x| x.seat == 0 && !x.resuming)));
+    let began = Instant::now();
+    b.net.ask(LobbyReq::Pause(false));
+    until(&mut [&mut a, &mut b], 4, |p| p[1].net.error.contains("moment"));
+    until(&mut [&mut a, &mut b], 5, |p| p[0].net.turns == p[1].net.turns);
+    let at = a.net.turns;
+
+    // Orders and chat go through while the match stands still.
+    b.net.command(Command::AutoReseed(false));
+    b.net.ask(LobbyReq::Chat { text: "phone".into(), allies: false });
+    until(&mut [&mut a, &mut b], 5, |p| p.iter().all(|p| p.net.entries.contains(&(at, 1, Command::AutoReseed(false))) && p.net.room.as_ref().unwrap().chat.len() == 1));
+
+    // B's program dies and starts again; the pause lasts longer than it takes to be thought offline.
+    std::mem::forget(std::mem::replace(&mut b, Peer::new(&addr, 22, bad)));
+    until(&mut [&mut a], 10, |p| p[0].net.online == 1);
+    until(&mut [&mut a, &mut b], 10, |p| p[1].world.as_ref().is_some_and(|w| w.tick == at) && p[0].net.online == 3);
+    let t = Instant::now();
+    until(&mut [&mut a, &mut b], 5, |p| { assert!(p.iter().all(|p| p.net.connected() && p.net.turns == at && pause(p).is_some())); t.elapsed() > Duration::from_secs(1) });
+    assert!(began.elapsed() > Duration::from_secs(5));
+
+    // By now anyone may end it, after a count of three.
+    b.net.ask(LobbyReq::Pause(false));
+    until(&mut [&mut a, &mut b], 5, |p| p.iter().all(|p| pause(p).is_some_and(|x| x.resuming)));
+    assert_eq!((a.net.turns, b.net.turns), (at, at));
+    until(&mut [&mut a, &mut b], 10, |p| p.iter().all(|p| p.net.turns > at + 100 && pause(p).is_none()));
+    // Turns are spread out again instead of being run as they come.
+    assert!(a.net.playout.delay_ms() > 20.0 && a.net.playout.delay_ms() < 200.0, "{}", a.net.playout.delay_ms());
+    agree(&a, &b, 10);
+    assert!(a.hashes.iter().any(|h| h.0 > at) && !a.net.desync && !b.net.desync);
+}
+
+#[test]
+fn pauses_run_out_and_end_by_themselves() {
+    let (mut a, mut b) = pair(&serve_with(Duration::from_secs(1)), Chaos::default());
+    for left in [2, 1, 0] {
+        let t = Instant::now();
+        a.net.ask(LobbyReq::Pause(true));
+        until(&mut [&mut a, &mut b], 2, |p| p.iter().all(|p| pause(p).is_some()));
+        until(&mut [&mut a, &mut b], 6, |p| p.iter().all(|p| pause(p).is_none()));
+        assert!(t.elapsed() > Duration::from_millis(3900) && a.net.room.as_ref().unwrap().pauses == left);
+    }
+    a.net.ask(LobbyReq::Pause(true));
+    until(&mut [&mut a, &mut b], 2, |p| p[0].net.error.contains("no pauses"));
+    assert!(pause(&b).is_none());
+    // The other player still has his; whoever resigns has none.
+    b.net.ask(LobbyReq::Pause(true));
+    until(&mut [&mut a, &mut b], 2, |p| pause(p[0]).is_some_and(|x| x.seat == 1));
+    b.net.command(Command::Resign);
+    until(&mut [&mut a, &mut b], 10, |p| p[1].net.room.as_ref().unwrap().pauses == 0 && p.iter().all(|p| p.world.as_ref().unwrap().over.is_some()));
+    agree(&a, &b, 5);
+    assert!(!a.net.desync && !b.net.desync);
+}
+
 #[test]
 fn stays_in_step_on_a_bad_network_and_survives_reconnecting() {
     let addr = serve();
@@ -67,6 +154,9 @@ fn stays_in_step_on_a_bad_network_and_survives_reconnecting() {
     a.net.ask(LobbyReq::Start);
     until(&mut [&mut a, &mut b], 20, |p| p.iter().all(|p| p.hashes.len() >= 5));
 
+    a.net.ask(LobbyReq::Chat { text: "hold on".into(), allies: false });
+    a.net.ask(LobbyReq::Signal { x: 30, y: 40 });
+
     // B's program dies without a goodbye, then starts again from nothing.
     let at = b.net.turns;
     std::mem::forget(std::mem::replace(&mut b, Peer::new(&addr, 22, bad)));
@@ -75,7 +165,11 @@ fn stays_in_step_on_a_bad_network_and_survives_reconnecting() {
     assert!(b.hashes[0].0 == 20, "the rejoined player replays from the start");
     let n = b.net.entries.iter().filter(|e| e.1 == 1).count();
     until(&mut [&mut a, &mut b], 20, |p| p[1].net.entries.iter().filter(|e| e.1 == 1).count() > n + 2);
+    b.net.ask(LobbyReq::Chat { text: "back".into(), allies: false });
+    let said = |p: &Peer, t: &str| p.net.room.as_ref().unwrap().chat.iter().any(|l| l.what == Talk::Text(t.into()));
+    until(&mut [&mut a, &mut b], 10, |p| p.iter().all(|p| said(p, "hold on") && said(p, "back")));
     agree(&a, &b, 8);
+    assert!(a.hid && b.hid, "somebody took shelter");
     assert!(!a.net.desync && !b.net.desync);
 }
 
@@ -137,4 +231,42 @@ fn a_new_address_barely_interrupts_a_match() {
     let t = Instant::now();
     until(&mut [&mut a], 10, |p| p[0].net.turns > at + 20);
     assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+}
+
+#[test]
+fn chat_and_signals_reach_only_those_they_are_for_and_never_the_match() {
+    let addr = serve();
+    let bad = Chaos { loss_pct: 10, dup_pct: 10, lag_ms: 10, jitter_ms: 30 };
+    let mut p: Vec<Peer> = (41..44).map(|s| Peer::new(&addr, s, bad)).collect();
+    p[0].net.ask(LobbyReq::Create { map: MapKind::Plains, pop: 200 });
+    fn all(p: &mut [Peer], done: impl FnMut(&[&mut Peer]) -> bool) { until(&mut p.iter_mut().collect::<Vec<_>>(), 20, done) }
+    all(&mut p, |p| p[0].net.room.is_some());
+    let code = p[0].net.room.as_ref().unwrap().code.clone();
+    for q in &mut p[1..] { q.net.ask(LobbyReq::Join(code.clone())) }
+    all(&mut p, |p| p[0].net.room.as_ref().unwrap().seats.len() == 3 && p[1].net.room.is_some() && p[2].net.room.is_some());
+    // The order of joining is up to the network; teams are set by seat.
+    p.sort_by_key(|p| p.net.room.as_ref().unwrap().me);
+    for (seat, team) in [(0, 0), (1, 0), (2, 1)] { p[0].net.ask(LobbyReq::SeatTeam { seat, team }) }
+    p[0].net.ask(LobbyReq::Chat { text: "in the lobby".into(), allies: true });
+    all(&mut p, |p| p[2].net.room.as_ref().unwrap().chat.len() == 1);
+    p[0].net.ask(LobbyReq::Start);
+    all(&mut p, |p| p.iter().all(|p| p.net.turns > 5));
+
+    p[0].net.ask(LobbyReq::Chat { text: "  to\n all\u{7} ".into(), allies: false });
+    p[0].net.ask(LobbyReq::Chat { text: "secret".into(), allies: true });
+    p[0].net.ask(LobbyReq::Signal { x: 30, y: 40 });
+    p[0].net.ask(LobbyReq::Signal { x: 60_000, y: 40 });
+    let heard = |p: &Peer| -> Vec<(u8, bool, Talk)> { p.net.room.as_ref().unwrap().chat.iter().map(|l| (l.seat, l.allies, l.what.clone())).collect() };
+    all(&mut p, |p| heard(p[0]).len() == 3 && heard(p[1]).len() == 3 && !heard(p[2]).is_empty());
+    let everything = [(0, false, Talk::Text("to all".into())), (0, true, Talk::Text("secret".into())), (0, true, Talk::Signal(30, 40))];
+    assert_eq!((heard(&p[1]), heard(&p[2])), (everything.to_vec(), everything[..1].to_vec()));
+
+    // A flood stops after a few lines, and the speaker is told.
+    for i in 0..30 { p[2].net.ask(LobbyReq::Chat { text: format!("spam {i}"), allies: false }) }
+    all(&mut p, |p| !p[2].net.error.is_empty());
+    assert!(heard(&p[0]).iter().filter(|l| l.0 == 2).count() <= 8);
+    // An old signal is not shown to someone who comes back.
+    all(&mut p, |p| heard(p[1]).iter().all(|l| matches!(l.2, Talk::Text(_))));
+    assert!(p[0].net.entries.iter().all(|e| matches!(e.2, Command::Order { .. } | Command::Bell(_) | Command::Release { .. })), "talk never enters the log");
+    agree(&p[0], &p[2], 1);
 }

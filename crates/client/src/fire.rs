@@ -3,7 +3,7 @@ use crate::art::*;
 use macroquad::prelude::*;
 
 /// Smoke everywhere on the map drifts this way, in screen units per unit risen.
-const WIND: f32 = 0.42;
+pub const WIND: f32 = 0.42;
 
 /// Modes 4 and 5 of the sprite shader and the scorching of walls. `t` is read from the effects sheet.
 pub const BURN: &str = "
@@ -66,7 +66,7 @@ pub fn hearths(img: &Image, f: Frame) -> Vec<Hearth> {
     out
 }
 
-fn roll(id: u32, i: usize, seed: u32) -> f32 {
+pub fn roll(id: u32, i: usize, seed: u32) -> f32 {
     let h = (id ^ (i as u32).wrapping_mul(0x9E37_79B1) ^ seed.wrapping_mul(0x85EB_CA77)).wrapping_mul(0x2C1B_3C6D);
     ((h ^ h >> 13).wrapping_mul(0x297A_2D39) >> 12 & 4095) as f32 / 4096.0
 }
@@ -89,10 +89,16 @@ pub fn flame(art: &mut Art, at: Vec2, kind: usize, tall: f32, flip: bool, t: f64
     art.push(p, uv, c, [vec4(f.fract(), 4.0, to.x, to.y); 4]);
 }
 /// A puff of smoke or dust; `thin` 0 is dense, 1 gone.
-fn puff(art: &mut Art, at: Vec2, r: f32, i: usize, turn: f32, thin: f32, c: Color) {
+pub fn puff(art: &mut Art, at: Vec2, r: f32, i: usize, turn: f32, thin: f32, c: Color) { turned(art, at, r, 48 + i % 8, turn, thin, c) }
+/// Loose pieces on the effects sheet: a stone, a broken plank, a lump of masonry.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Piece { Stone, Plank, Block }
+pub fn piece(art: &mut Art, which: Piece, at: Vec2, r: f32, turn: f32, c: Color) { turned(art, at, r, 58 + which as usize, turn, 0.0, c) }
+#[allow(clippy::too_many_arguments)]
+fn turned(art: &mut Art, at: Vec2, r: f32, i: usize, turn: f32, thin: f32, c: Color) {
     let (s, k) = turn.sin_cos();
     let p = [vec2(-r, -r), vec2(r, -r), vec2(r, r), vec2(-r, r)].map(|q| at + vec2(q.x * k - q.y * s, q.x * s + q.y * k));
-    art.push(p, cell(48 + i % 8), c, [vec4(thin, 5.0, 0.0, 0.0); 4]);
+    art.push(p, cell(i), c, [vec4(thin, 5.0, 0.0, 0.0); 4]);
 }
 
 /// Flames of a building drawn with its ground point at `foot`. `size` is its width in tiles.
@@ -173,19 +179,37 @@ pub fn smoke(art: &mut Art, id: u32, spr: Spr, foot: Vec2, k: f32, size: f32, ha
 }
 
 /// Seconds a building takes to come down, and how long its rubble lies.
-pub const FALL: f32 = 0.9;
+pub const FALL: f32 = 1.7;
 pub const RUBBLE: f64 = 24.0;
 
+/// How far down a falling building is at the place `x`, 0 to 1 across it, `age` seconds after its last blow. It shudders, sags
+/// where it was weakest, and comes down piece after piece; a `slim` one (0 to 1), a tower, comes down more in one piece, one side first.
+pub fn fallen(id: u32, x: f32, age: f32, slim: f32) -> f32 {
+    // Neighbours are far apart in turn, so that no building comes down in one piece.
+    let at = |i: usize| ((i * 2 + id as usize % 5) % 5) as f32 / 5.0 + 0.2 * roll(id, i, 35);
+    let (i, f) = ((x * 4.0).min(3.99) as usize, (x * 4.0).fract());
+    let weak = at(i) + (at(i + 1) - at(i)) * f * f * (3.0 - 2.0 * f);
+    let begins = 0.18 + 0.75 * (weak * (1.0 - slim) * (1.0 - slim) + slim * (0.3 + 0.18 * if id % 2 == 0 { x } else { 1.0 - x }));
+    let k = ((age - begins) / (FALL - 0.93)).clamp(0.0, 1.0);
+    (0.04 * (age / 0.3).min(1.0) * weak * (1.0 - slim)).max(k * k)
+}
 /// Dust of a falling building, then thin smoke from the ruin. `age` in seconds, `at` the middle of its ground.
 pub fn ruin(art: &mut Art, id: u32, at: Vec2, half: f32, z: f32, age: f32, time: f64, light: f32) {
-    if age < 4.0 {
-        let n = if art.low() { 10 } else { 26 };
+    if age < 6.0 {
+        let n = if art.low() { 12 } else { 34 };
         for i in 0..n {
-            let (a, r1, r2) = ((age / (2.4 + 1.6 * roll(id, i, 31))).min(1.0), roll(id, i, 32), roll(id, i, 33));
+            // One cloud goes up with every piece that comes down; every third rolls outwards along the ground.
+            let since = age - FALL * 0.75 * i as f32 / n as f32;
+            if since <= 0.0 { continue }
+            let (a, r1, r2, rolls) = ((since / (2.6 + 1.6 * roll(id, i, 31))).min(1.0), roll(id, i, 32), roll(id, i, 33), i % 3 == 0);
             let turn = r1 * std::f32::consts::TAU;
-            let out = half * (0.10 + 0.55 * r2 + 0.70 * a.powf(0.45));
-            let p = at + vec2(turn.cos() * out + a * half * 0.35, turn.sin() * out * 0.5 - half * (0.12 + 0.75 * r2) * a.sqrt());
-            puff(art, p, half * (0.38 + 0.50 * a) * (0.7 + 0.6 * r2), i, r1 * 5.0, a * 0.45, Color::new(0.66 * light, 0.58 * light, 0.47 * light, (age * 7.0).min(1.0) * (1.0 - a) * 0.85));
+            let out = half * if rolls { 0.55 + 1.15 * a.powf(0.4) } else { 0.10 + 0.55 * r2 + 0.45 * a.powf(0.45) };
+            let up = if rolls { 0.10 + 0.12 * a } else { (0.12 + 0.85 * r2) * a.sqrt() };
+            let p = at + vec2(turn.cos() * out + a * a * half * 0.9, turn.sin() * out * 0.5 - half * up);
+            let r = half * (0.34 + 0.50 * a) * (0.7 + 0.6 * r2) * if rolls { 0.8 } else { 1.0 };
+            let c = Color::new(0.80 * light, 0.72 * light, 0.60 * light, (since * 6.0).min(1.0) * (1.0 - a) * 0.75);
+            if i % 2 == 0 { art.puff(p, r * 1.2, r, Color { r: c.r * 0.82, g: c.g * 0.82, b: c.b * 0.80, a: c.a * 0.7 }, 1.0) }
+            puff(art, p, r, i, r1 * 5.0 + a * (r2 - 0.5), a * 0.45, c);
         }
     }
     let left = 1.0 - (age / (RUBBLE as f32 * 0.8)).min(1.0);
@@ -217,11 +241,7 @@ pub fn blast(art: &mut Art, id: u32, at: Vec2, z: f32, age: f32, time: f64, ligh
 pub fn heap(id: u32, size: f32) -> Vec<(&'static str, Vec2, f32, bool)> {
     // One picture serves two by two tiles; larger ruins take several.
     let r = (size / 2.0 - 1.0).max(0.0);
-    let mut out: Vec<_> = if r == 0.0 { vec![("rubble", Vec2::ZERO, size / 2.0, false)] } else { [(-r, -r), (r, -r), (-r, r), (r, r)].map(|(x, y)| ("rubble", vec2(x, y), 1.0, false)).into() };
-    out.extend((0..(size * size) as usize).map(|i| {
-        let at = vec2(roll(id, i, 41), roll(id, i, 42)) - 0.5;
-        (["rock0", "branch", "pebbles", "log"][(roll(id, i, 45) * 4.0) as usize], at * size * 0.96, 0.6 + 0.3 * roll(id, i, 43), roll(id, i, 44) < 0.5)
-    }));
+    let mut out: Vec<(&str, Vec2, f32, bool)> = if r == 0.0 { vec![("rubble", Vec2::ZERO, size / 2.0, false)] } else { [(-r, -r), (r, -r), (-r, r), (r, r)].map(|(x, y)| ("rubble", vec2(x, y), 1.0, roll(id, (x + 2.0 * y + 9.0) as usize, 44) < 0.5)).into() };
     out.sort_by(|a, b| (a.1.x + a.1.y).total_cmp(&(b.1.x + b.1.y)));
     out
 }
@@ -233,6 +253,15 @@ mod tests {
     fn fire_grows_with_damage() {
         assert_eq!((harm(100, 100), blaze(harm(60, 100))), (0.0, 0.0));
         assert!(harm(60, 100) > 0.12 && blaze(harm(40, 100)) > 0.0 && blaze(harm(8, 100)) == 1.0);
+    }
+    #[test]
+    fn a_building_comes_down_piece_by_piece_but_all_the_way() {
+        for id in 0..50 {
+            let at = |age: f32| -> Vec<f32> { (0..=8).map(|i| fallen(id, i as f32 / 8.0, age, 0.0)).collect() };
+            assert!(at(0.15).iter().all(|k| *k < 0.06) && at(FALL).iter().all(|k| *k > 0.999));
+            let mid = at(0.9);
+            assert!(mid.iter().fold(0.0f32, |a, b| a.max(*b)) - mid.iter().fold(1.0f32, |a, b| a.min(*b)) > 0.05, "{mid:?}");
+        }
     }
     #[test]
     fn rubble_stays_on_its_ground() {

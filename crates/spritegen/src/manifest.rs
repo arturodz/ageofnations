@@ -104,9 +104,10 @@ pub fn all() -> Vec<Art> {
             ("tree3", 88, "narrow dark spruce"), ("tree4", 100, "birch, white trunk, thin hanging twigs"), ("tree5", 116, "field maple, dull yellow-green"),
             ("tree6", 100, "spruce, broader, lower branches drooping"), ("tree7", 92, "slim ash tree, light crown"), ("tree8", 84, "young beech, bushy to the ground"),
         ]), "Vegetation is matte, never glossy or bright."),
+        // Rocks are made by art/kit/rocks.py; only the bushes of this sheet are used.
         real(items("ores", 3, 2, "Natural resources lying in the wild, each a low wide group with an irregular foot half sunk in earth and weeds:", &[
-            ("gold", 136, "low outcrop of dark grey-brown rock split open by broad bands and thick lumps of yellow natural gold that cover about a third of the visible surface, so that it reads as gold at a glance; metal rich but not glowing"), ("gold1", 136, "another such gold-bearing outcrop, different shape, again with a third of the surface in thick yellow gold"),
-            ("stone", 136, "low outcrop of pale grey limestone with loose broken blocks"), ("stone1", 136, "another such pale limestone outcrop, different shape"),
+            ("", 136, "low outcrop of dark grey-brown rock split open by broad bands and thick lumps of yellow natural gold that cover about a third of the visible surface, so that it reads as gold at a glance; metal rich but not glowing"), ("", 136, "another such gold-bearing outcrop, different shape, again with a third of the surface in thick yellow gold"),
+            ("", 136, "low outcrop of pale grey limestone with loose broken blocks"), ("", 136, "another such pale limestone outcrop, different shape"),
             ("berries", 116, "wild bramble bush, dark green, with many clearly visible small red berries"), ("berries1", 108, "another such berry bush, rounder"),
         ]), "Rocks are weathered, with lichen and rounded edges, not faceted."),
         // Land plants have a sheet of their own ("weeds"); an empty name is left out of the atlas.
@@ -125,9 +126,9 @@ pub fn all() -> Vec<Art> {
             ("wheat3", 58, "nearly ripe wheat, soft straw-beige ears with some green leaves"), ("wheat4", 60, "ripe wheat, pale straw-coloured, loosely bent by wind"), ("wheat5", 54, "cut stubble, short pale straw stalks with a little green regrowth"),
         ]), "Sparse uneven stalks, grey-green and straw colours, each clump ragged at the foot."),
         real(items("debris", 3, 3, "Small natural landscape details, each a single object with no soil patch:", &[
-            ("pebbles", 44, "a few scattered small grey pebbles"), ("rock0", 56, "single mossy grey boulder"), ("rock1", 92, "low jagged natural rock outcrop, weathered grey-brown"),
+            ("", 44, "a few scattered small grey pebbles"), ("", 56, "single mossy grey boulder"), ("", 92, "low jagged natural rock outcrop, weathered grey-brown"),
             ("log", 88, "fallen mossy tree log"), ("branch", 60, "dry fallen branch"), ("snag", 70, "dead leafless small tree"),
-            ("crag0", 150, "steep natural cliff outcrop of layered grey-brown rock with grass on top"), ("crag1", 120, "broken cliff rocks with tufts of grass between"), ("driftwood", 64, "bleached driftwood"),
+            ("crag0", 150, "steep natural cliff outcrop of layered grey-brown rock with grass on top"), ("", 120, "broken cliff rocks with tufts of grass between"), ("driftwood", 64, "bleached driftwood"),
         ]), "Matte, weathered, half sunk in the ground."),
         real(items("clutter", 3, 3, "Small medieval village props, each a single object with no ground:", &[
             ("barrels", 48, "three wooden barrels"), ("crates", 50, "stack of wooden crates and sacks"), ("haystack", 58, "round haystack with a pitchfork"),
@@ -152,7 +153,7 @@ pub fn all() -> Vec<Art> {
     ];
     // Made by art/kit/paint_walls.py.
     let mut names: Vec<String> = ["palisade", "palisade_gate"].map(String::from).into();
-    for set in ["west", "east", "asia", "wood"] {
+    for set in ["west", "east", "asia", "north", "africa", "india", "america", "wood"] {
         if set != "wood" { names.extend(["wall", "gate"].map(|n| format!("{set}_{n}"))) }
         for part in ["wall_x", "wall_y", "wall_h", "wall_v", "post_s", "post_d", "pier_s", "pier_d"] { names.extend([format!("{set}_{part}"), format!("{set}_{part}_hurt")]) }
         names.extend(["wallb_x", "wallb_y", "wallb_h", "wallb_v", "arm_e", "arm_w", "arm_s", "arm_n", "arch_x", "arch_y", "arch_h", "arch_v", "door"].map(|n| format!("{set}_{n}")));

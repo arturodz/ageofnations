@@ -1,5 +1,5 @@
 """Paints fire, smoke, noise and foam into assets/effects.png: 1024 x 1024 in cells of 128.
-Rows 0-5: three flames of 16 looping frames. Row 6: eight puffs of smoke. Row 7: tiling noise, then tiling foam.
+Rows 0-5: three flames of 16 looping frames. Row 6: eight puffs of smoke. Row 7: tiling noise, tiling foam, a stone, a broken plank, broken masonry.
 Run from the repository root:  Blender -b -P art/blender/effects.py   (Blender is only needed for its numpy and image writer)"""
 import bpy, os
 import numpy as np
@@ -154,6 +154,37 @@ warp = (fbm(CELL, 3, 4, rng) * 14).astype(int)
 yy, xx = np.mgrid[0:CELL, 0:CELL]
 lace = np.clip(lace[(yy + warp) % CELL, (xx + warp.T) % CELL] * (0.55 + 0.9 * n1), 0, 1)
 put(57, np.stack([lace, n2, n1, np.ones_like(lace)], -1))
+
+# A stone: a ball cut by random planes, lit from the upper left.
+rng = np.random.default_rng(9)
+y, x = np.mgrid[0:CELL, 0:CELL] / (CELL / 2) - 1
+normals = rng.normal(0, 1, (26, 3))
+normals /= np.linalg.norm(normals, axis=1)[:, None]
+normals = normals[normals[:, 2] > 0.05]
+depth = np.stack([(d - n[0] * x - n[1] * y) / n[2] for n, d in zip(normals, rng.uniform(0.66, 0.80, len(normals)))])
+near, z = depth.argmin(0), depth.min(0)
+light = np.clip(normals[near] @ np.array([-0.55, -0.60, 0.58]), 0, 1)
+corner = np.sort(rng.uniform(0, 2 * np.pi, 9))
+inside = np.clip((np.min([r - np.cos(t) * x - np.sin(t) * y for t, r in zip(corner, rng.uniform(0.58, 0.72, 9))], 0)) * 50, 0, 1) * np.clip((0.80 - np.hypot(x, y)) * 40, 0, 1)
+grain = resize(fbm(64, 4, 8, rng), CELL, CELL)
+tone = (0.34 + 0.56 * light) * (0.78 + 0.40 * grain) * inside
+put(58, np.stack([tone * 1.02, tone, tone * 0.95, inside], -1))
+
+# A plank torn off at both ends, its edge in shade; and two courses of masonry with mortar on them.
+def solid(tone, inside, tint):
+    tone = tone * inside
+    return np.stack([tone * t for t in tint] + [inside], -1)
+row = fbm(CELL, 4, 4, rng)
+torn = 0.78 - 0.28 * row[:, 5][:, None]
+along = resize(fbm(CELL, 4, 16, rng)[:, :12], CELL, CELL)
+inside = np.clip((0.15 - np.abs(y + 0.02 * np.sin(x * 3))) * 60, 0, 1) * np.clip((torn - np.abs(x + 0.05)) * 30, 0, 1)
+put(59, solid((0.42 + 0.40 * along) * np.where(y > 0.07, 0.48, 1.0), inside, (1.0, 0.78, 0.55)))
+lump = 0.50 + 0.20 * fbm(CELL, 3, 4, rng)
+course = np.floor((y + 0.5) / 0.34)
+joint = np.minimum(np.abs((y + 0.5) % 0.34), np.abs((x + 0.27 * course) % 0.54))
+inside = np.clip((lump - np.maximum(np.abs(x) * 0.86, np.abs(y) * 1.1)) * 40, 0, 1)
+stones = np.where(joint < 0.035, 0.40, 0.56 + 0.16 * np.sin(course * 5 + np.floor((x + 0.27 * course) / 0.54) * 3))
+put(60, solid((stones + 0.22 * grain) * (1.10 - 0.55 * np.clip(x + y * 0.8, 0, 1)), inside, (1.0, 0.96, 0.88)))
 
 img = bpy.data.images.new("effects", 1024, 1024, alpha=True)
 img.alpha_mode = 'STRAIGHT'

@@ -1,5 +1,5 @@
 """Paints over the plain walls of art/blender/walls.py and cuts them into the pieces the game joins (art/raw/walls).
-  uv run --with pillow --with numpy python -I art/kit/paint_walls.py STEP [STYLE...]      STYLE: west east asia wood
+  uv run --with pillow --with numpy python -I art/kit/paint_walls.py STEP [STYLE...]      STYLE: west east asia wood north africa india america
   blocks  render the plain blocks      paint  have Codex paint over them, four pictures per style (finished ones are kept)
   cut     lay the paintings on the blocks, match brightness, cut, write art/raw/walls      all  the three in turn
 Runs of wall are painted in one go. Every tile cut from them begins and ends with the same strip of masonry, so that any
@@ -11,7 +11,7 @@ from PIL import Image, ImageFilter
 H = os.path.dirname(os.path.abspath(__file__)); W = f'{H}/work/walls'; OUT = f'{H}/../raw/walls'; SKY = (169, 212, 255); PW, PH = 1536, 1024
 BL = os.environ.get('BLENDER', 'blender')
 S, AX, AY = 3, 165, 290                                   # pictures of the blocks: pixels per atlas pixel, ground point
-STYLES = sys.argv[2:] or ['west', 'east', 'asia', 'wood']
+STYLES = sys.argv[2:] or ['west', 'east', 'asia', 'wood', 'north', 'africa', 'india', 'america']
 LOOK = [l for l in open(f'{H}/look.txt').read().split('\n') if l.strip()][0]
 SHEETS = dict(runs=[['run_x', 'run_y', 'run_v'], ['run_h']], posts=[['post_s', 'post_s_hurt', 'post_d', 'post_d_hurt'], ['pier_s', 'pier_s_hurt', 'pier_d', 'pier_d_hurt']],
               hurt=[['run_x_hurt', 'run_y_hurt'], ['run_h_hurt', 'run_v_hurt']], arches=[['arch_x', 'arch_y'], ['arch_h', 'arch_v', 'door']])
@@ -22,10 +22,14 @@ IS = dict(runs='four long straight stretches of the same wall, one running down 
 WALL = dict(west='Northern European castle wall around 1200: irregular rubble of grey and warm grey-tan limestone in rough courses with recessed lime mortar, about 10 courses from foot to top, battlements of the same rubble with lighter flat capstones, a little moss and dark damp near the foot. The walk on top and the tower floors are worn flagstones. The gate is a portcullis of dark old oak and iron.',
             east='Byzantine city wall: weathered ashlar blocks of dusty honey-grey limestone, about 10 courses from foot to top, with one thin band of two flat red-brown brick courses exactly where the red band is drawn, battlements of the same stone with thin flat capstones, faint stains. Low domes are weathered grey-green lead. The walk on top is worn flagstones. The gate is a portcullis of dark old oak and iron.',
             asia='Old Chinese fortress wall of large flat grey bricks with thin pale mortar, about 14 even courses from foot to top, battlements of the same brick with lighter capstones, slight stains and lichen near the foot. The walk on top is worn brick paving. The gate is a portcullis of dark old timber and iron.',
+            north='Fortress wall of a northern forest land: big rounded grey field boulders packed with small stones and mortar, about 6 courses from foot to top, a rail and battlements of dark weathered squared oak logs where the brown blocks are drawn, a little moss near the foot. The walk on top is grey planks. The gate is a grid of dark old oak beams.',
+            africa='West African city wall of smooth hand-plastered mud brick, dull dusty grey-brown earth, sun-bleached, low saturation, never orange, fine cracks and faint rain streaks, rounded edges, battlements of soft rounded clay cones, two rows of short dark palm-wood beam ends standing out exactly where they are drawn. The walk on top is packed clay. The gate is a grid of dark old timber.',
+            india='Indian hill-fort wall of large smooth close-jointed blocks of muted rose-brown sandstone with grey weathering, never yellow, about 9 even courses from foot to top, one carved stone ledge with a fine moulding exactly where the darker band is drawn, battlements like stepped pointed leaves. The walk on top is worn flagstones. The gate is a grid of dark old teak and iron.',
+            america='Andean fortress wall of huge many-cornered blocks of cool grey stone fitted without mortar, joints deep and tight, about 5 uneven courses from foot to top, one flat band of white lime plaster exactly where the pale band is drawn, stepped battlements of the same grey stone. The walk on top is grey flagstones. The gate is a grid of dark old timber tied with rope, no iron.',
             wood='Timber palisade of an early settlement: debarked grey-brown weathered logs with split grain, knots and bark remnants, pale freshly cut points, tied with rope to rough rails, dark damp at the foot. Every log stays exactly where it is drawn. Small roofs are grey-brown wooden shingles. The gate is made of the same stakes.')
 
 TONE = dict(west=((148, 131, 110), (98, 90, 77), (150, 134, 113)), east=((160, 136, 109), (98, 86, 73), (160, 138, 112)))     # sunlit, shaded, flat: the approved picture's
-ROOF = dict(west=('', ''), east=('', ''), wood=('', ''), asia=(' There are no roofs, no tiles, no eaves and no timber on this wall: bare brick up to the battlements.', ' The roofs of the whole towers are dark grey half-round clay tiles with simple ridges and dark timber eaves.'))
+ROOF = dict(west=('', ''), east=('', ''), wood=('', ''), africa=('', ''), india=('', ' The small domes are ribbed sandstone with a brass tip.'), **{k: (' There are no roofs on this wall: bare stone up to the battlements.', f' The roofs of the whole towers are {v}.') for k, v in dict(north='steep and covered with small overlapping silver-grey wooden shingles', america='steep thick shaggy straw thatch').items()}, asia=(' There are no roofs, no tiles, no eaves and no timber on this wall: bare brick up to the battlements.', ' The roofs of the whole towers are dark grey half-round clay tiles with simple ridges and dark timber eaves.'))
 def name(st, n): return f'{W}/{st}_{n}'
 def load(p): return np.asarray(Image.open(p).convert('RGBA')).astype(float)
 def layout(st, sheet):

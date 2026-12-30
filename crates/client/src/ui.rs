@@ -23,6 +23,25 @@ pub struct Ui {
     pub clicked_something: bool,
 }
 
+/// Splits text into lines no wider than `width`, inside a word where nothing else helps.
+pub fn wrap(art: &Art, text: &str, size: f32, width: f32) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in text.split(' ') {
+        let cur = lines.last_mut().unwrap();
+        if !cur.is_empty() && art.width(&format!("{cur} {word}"), size, false) > width { lines.push(String::new()) }
+        let cur = lines.last_mut().unwrap();
+        if !cur.is_empty() { cur.push(' ') }
+        cur.push_str(word);
+        while art.width(lines.last().unwrap(), size, false) > width {
+            let (cur, mut rest) = (lines.last_mut().unwrap(), vec![]);
+            while cur.chars().count() > 1 && art.width(cur, size, false) > width { rest.extend(cur.pop()) }
+            if rest.is_empty() { break }
+            lines.push(rest.into_iter().rev().collect());
+        }
+    }
+    lines
+}
+
 impl Ui {
     pub fn new(user_scale: f32) -> Ui {
         Ui { mouse: Vec2::ZERO, click: false, s: 1.0, user_scale, hot: vec![], old_hot: vec![], tip: vec![], focus: 0, clicked_something: false }
@@ -89,7 +108,10 @@ impl Ui {
         art.frame_rect(r, 1.5, if on { GOLD_C } else { EDGE });
         let size = (r.h * 0.5).min(20.0 * self.s);
         let blink = on && get_time().fract() < 0.55;
-        art.text(&format!("{text}{}", if blink { "|" } else { "" }), r.x + 8.0 * self.s, r.y + r.h / 2.0 + size * 0.32, size, INK, false);
+        // The end of a long text is where the writing goes on.
+        let mut seen = text.as_str();
+        while art.width(seen, size, false) > r.w - 20.0 * self.s { let mut c = seen.chars(); c.next(); seen = c.as_str() }
+        art.text(&format!("{seen}{}", if blink { "|" } else { "" }), r.x + 8.0 * self.s, r.y + r.h / 2.0 + size * 0.32, size, INK, false);
         entered
     }
 
@@ -111,7 +133,7 @@ impl Ui {
             }
             lines.push((cur, *c));
         }
-        let w = lines.iter().map(|l| art.width(&l.0, size, false)).fold(0.0, f32::max) + 20.0 * self.s;
+        let w = lines.iter().enumerate().map(|(i, l)| art.width(&l.0, size, i == 0)).fold(0.0, f32::max) + 20.0 * self.s;
         let h = lines.len() as f32 * size * 1.22 + 14.0 * self.s;
         let x = (self.mouse.x + 14.0).min(screen_width() - w - 4.0).max(4.0);
         let y = if self.mouse.y - h - 10.0 > 0.0 { self.mouse.y - h - 10.0 } else { (self.mouse.y + 24.0).min(screen_height() - h) };

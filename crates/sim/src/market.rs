@@ -24,9 +24,9 @@ impl Market {
     pub fn new(players: i32) -> Self {
         Market { stock: [RESERVE * players; 4], price: FAIR, used: [0; 4], demand: [0; 4], history: vec![FAIR] }
     }
-    /// Gold to buy one lot, and gold received for selling one.
-    pub fn buy_cost(&self, r: usize) -> i32 { (self.price[r] * 115 / 100).max(2) }
-    pub fn sell_gain(&self, r: usize) -> i32 { (self.price[r] * 85 / 100).max(1) }
+    /// Gold to buy one lot, and gold received for selling one, with the player's `Eco::fee`.
+    pub fn buy_cost(&self, r: usize, fee: i32) -> i32 { (self.price[r] * (100 + fee) / 100).max(2) }
+    pub fn sell_gain(&self, r: usize, fee: i32) -> i32 { (self.price[r] * (100 - fee) / 100).max(1) }
 }
 
 impl World {
@@ -34,7 +34,7 @@ impl World {
 
     pub(crate) fn buy(&mut self, p: u8, r: usize) {
         if r > STONE || r == GOLD || !self.can_trade(p) || self.market.stock[r] < LOT { return }
-        let cost = self.market.buy_cost(r);
+        let cost = self.market.buy_cost(r, self.players[p as usize].eco.fee);
         let res = &mut self.players[p as usize].res;
         if res[GOLD] < cost { return }
         res[GOLD] -= cost;
@@ -45,7 +45,7 @@ impl World {
 
     pub(crate) fn sell(&mut self, p: u8, r: usize) {
         if r > STONE || r == GOLD || !self.can_trade(p) { return }
-        let gain = self.market.sell_gain(r);
+        let gain = self.market.sell_gain(r, self.players[p as usize].eco.fee);
         let res = &mut self.players[p as usize].res;
         if res[r] < LOT { return }
         res[r] -= LOT;

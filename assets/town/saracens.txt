@@ -1,0 +1,2 @@
+saracens_monastery 2 2 339 301 169.5 212.24171
+saracens_monastery 2 2 268 136 134 68 3

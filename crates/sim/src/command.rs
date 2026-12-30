@@ -1,5 +1,5 @@
 //! Everything a player can ask for, and the checks that make asking safe.
-use crate::{data::*, map::*, units::body, world::*};
+use crate::{data::*, garrison::admits, map::*, units::body, world::*};
 use serde::{Deserialize, Serialize};
 
 /// Stockpile index, FOOD..=STONE.
@@ -13,10 +13,18 @@ pub enum Act {
     Target(u32),
     Gather(u32),
     Stop,
-    /// Stand ground: fight what comes in reach but never chase.
-    Hold,
+    /// How to treat enemies nobody named. Holding ground also stops the unit where it is.
+    Stance(Stance),
     /// Melee soldiers take villagers captive instead of killing them.
     Capture(bool),
+    /// Go inside one of the player's own buildings.
+    Enter(u32),
+    /// Go back and forth between here and a point, fighting whatever turns up; `side` shifts the whole beat, for one block of a huge army.
+    Patrol { x: i32, y: i32, side: i32 },
+    /// The shape a group keeps from now on.
+    Form(Shape),
+    /// Everybody runs away from the middle of the group, out from under whatever is coming down on it.
+    Scatter,
 }
 
 /// Strategic guidance for a computer player, issued by the LLM layer. Percent weights; 0 means "decide yourself".
@@ -54,10 +62,16 @@ pub enum Command {
     Ask(Res),
     Direct { player: u8, plan: Directive },
     Resign,
+    /// Gives troops to an ally for good.
+    Donate { ids: Vec<u32>, to: u8 },
     /// A gate in a chosen direction; `Place` picks the one that suits the wall already there.
     Gate { ids: Vec<u32>, kind: Kind, dir: u8, x: i32, y: i32, queued: bool },
     /// Keeps gates shut for everyone, or lets them open for friends again.
     Lock { ids: Vec<u32>, on: bool },
+    /// Lets one unit out of a building, or everybody if `who` is 0.
+    Release { at: u32, who: u32 },
+    /// Calls villagers into shelter, or sends them back to work.
+    Bell(bool),
 }
 
 pub const MAX_IDS: usize = 200;
@@ -84,7 +98,7 @@ impl World {
                 for _ in 0..n.min(15) {
                     let Some(e) = self.own_building(p, at) else { return };
                     let pl = &self.players[p as usize];
-                    if kind.is_building() || !trains(e.kind).contains(&kind) || !civ_has(pl.civ, kind) || pl.stats[kind as usize].age > pl.age || e.prod.len() >= 15 { return }
+                    if kind.is_building() || !trains(e.kind).contains(&kind) || !self.may_train(p, kind) || pl.stats[kind as usize].age > pl.age || e.prod.len() >= 15 { return }
                     let cost = pl.stats[kind as usize].cost;
                     if !self.pay(p, cost) { return }
                     self.get_mut(at).unwrap().prod.push_back(Item::Unit(kind));
@@ -92,7 +106,8 @@ impl World {
             }
             Command::Research { at, tech } => {
                 let Some(e) = self.own_building(p, at) else { return };
-                if (tech as usize) < TECHS.len() && TECHS[tech as usize].at == e.kind && e.prod.len() < 15 && self.can_research(p, tech as usize) && self.pay(p, TECHS[tech as usize].cost) {
+                if (tech as usize) < TECHS.len() && TECHS[tech as usize].at == e.kind && e.prod.len() < 15 && self.can_research(p, tech as usize) && self.pay(p, self.players[p as usize].price(tech as usize)) {
+                    if self.players[p as usize].price(tech as usize) == [0; 4] { self.players[p as usize].gift = Some(tech) }
                     self.players[p as usize].pending |= 1 << tech;
                     self.get_mut(at).unwrap().prod.push_back(Item::Tech(tech));
                 }
@@ -159,6 +174,7 @@ impl World {
                 if let Some(ai) = self.players.get_mut(player as usize).and_then(|q| q.ai.as_mut()) { ai.plan = plan }
             }
             Command::Resign => self.defeat(p),
+            Command::Donate { ids, to } => self.donate(p, &self.mine(p, &ids), to),
             Command::Gate { ids, kind, dir, x, y, queued } => {
                 let who = self.villagers(p, &ids);
                 if !who.is_empty() {
@@ -166,6 +182,8 @@ impl World {
                 }
             }
             Command::Lock { ids, on } => { let ids = self.mine(p, &ids); self.lock(&ids, on) }
+            Command::Release { at, who } => if self.own_building(p, at).is_some() { self.release(at, who) },
+            Command::Bell(on) => self.ring(p, on),
         }
     }
 
@@ -176,7 +194,7 @@ impl World {
         v
     }
     fn villagers(&self, p: u8, ids: &[u32]) -> Vec<u32> {
-        self.mine(p, ids).into_iter().filter(|&id| self.get(id).unwrap().kind == Kind::Villager).collect()
+        self.mine(p, ids).into_iter().filter(|&id| { let e = self.get(id).unwrap(); e.kind == Kind::Villager && e.inside == 0 }).collect()
     }
     fn own_building(&self, p: u8, id: u32) -> Option<&Ent> {
         self.get(id).filter(|e| e.owner == p && e.kind.is_building() && e.done)
@@ -185,19 +203,17 @@ impl World {
     pub fn can_research(&self, p: u8, i: usize) -> bool {
         let (pl, t) = (&self.players[p as usize], &TECHS[i]);
         let taken = pl.done | pl.pending;
-        if taken >> i & 1 == 1 || CIVS[pl.civ].missing_tech.contains(&i) { return false }
+        if taken >> i & 1 == 1 || !civ_tech(pl.civ, i) { return false }
         if t.req.is_some_and(|r| pl.done >> r & 1 == 0) { return false }
         if i < 3 { return pl.age as usize == i && self.age_buildings(p) >= 2 }
-        // Upgrades for units this civ never gets are pointless.
-        let line = t.fx.first().and_then(|f| if let Who::Kind(k) = f.0 { Some(k) } else { None });
-        pl.age >= t.age && line.is_none_or(|k| civ_has(pl.civ, k))
+        pl.age >= t.age
     }
 
     /// Progress towards the next age: distinct buildings of the current age, castles counting double.
     pub fn age_buildings(&self, p: u8) -> i32 {
         let age = self.players[p as usize].age;
         ALL[Kind::TownCenter as usize..].iter().map(|&k| {
-            let useful = BASE[k as usize].age == age && !matches!(k, Kind::TownCenter | Kind::House | Kind::Farm) && !k.is_wall();
+            let useful = BASE[k as usize].age == age && !matches!(k, Kind::TownCenter | Kind::House | Kind::Farm | Kind::Embassy) && !k.is_wall();
             if useful && self.count(p, k) > 0 { if k == Kind::Castle { 2 } else { 1 } } else { 0 }
         }).sum()
     }
@@ -233,13 +249,23 @@ impl World {
         true
     }
 
-    fn refund(&mut self, p: u8, item: Item) {
+    pub(crate) fn refund(&mut self, p: u8, item: Item) {
         let cost = match item {
             Item::Unit(k) => self.players[p as usize].stats[k as usize].cost,
-            Item::Tech(t) => { self.players[p as usize].pending &= !(1 << t); TECHS[t as usize].cost }
+            Item::Tech(t) => {
+                let pl = &mut self.players[p as usize];
+                pl.pending &= !(1 << t);
+                if pl.gift == Some(t) { pl.gift = None; [0; 4] } else { pl.full_price(t as usize) }
+            }
             Item::DeepMine => DEEP_COST,
         };
         for r in 0..4 { self.players[p as usize].res[r] += cost[r] }
+    }
+
+    /// Whether a player has to reach a later age for this. Whoever has lost the last town center may found a new one at any time.
+    pub fn early(&self, p: u8, k: Kind) -> bool {
+        let pl = &self.players[p as usize];
+        pl.stats[k as usize].age > pl.age && !(k == Kind::TownCenter && self.count(p, k) == 0)
     }
 
     /// Whether a building fits with its top corner at tile (x, y).
@@ -247,9 +273,10 @@ impl World {
         if kind.is_gate() { return self.fit_gate(p, kind, x, y).is_some() }
         let pl = &self.players[p as usize];
         let size = BASE[kind as usize].size;
-        if !kind.is_building() || pl.stats[kind as usize].age > pl.age || !civ_has(pl.civ, kind) { return false }
+        if !kind.is_building() || self.early(p, kind) || !civ_has(pl.civ, kind) { return false }
         // Before adding the size: an order from the network may hold any number.
         if x.max(y) >= self.map.n { return false }
+        if kind == Kind::Embassy && self.host(p, x, y).is_none() { return false }
         let (mut water, mut land) = (0, 0);
         for ty in y..y + size {
             for tx in x..x + size {
@@ -267,7 +294,10 @@ impl World {
     fn place(&mut self, p: u8, kind: Kind, x: i32, y: i32) -> Option<u32> {
         if kind.is_gate() { return self.fit_gate(p, kind, x, y).and_then(|d| self.place_gate(p, kind, d, x, y)) }
         if !self.can_place(p, kind, x, y) || !self.pay(p, self.players[p as usize].stats[kind as usize].cost) { return None }
-        Some(self.add_building(p, kind, x, y, false))
+        let host = if kind == Kind::Embassy { self.host(p, x, y) } else { None };
+        let id = self.add_building(p, kind, x, y, false);
+        self.get_mut(id).unwrap().host = host.map_or(0, |q| q + 1);
+        Some(id)
     }
 
     fn send_builders(&mut self, who: &[u32], sites: &[u32], queued: bool) {
@@ -286,21 +316,60 @@ impl World {
             if e.queue.len() < 64 { e.queue.push_back(o) }
             return;
         }
-        if !queued { e.queue.clear() }
+        if !queued { e.forget() }
         e.start(o);
-        e.hold = false;
     }
 
     fn order(&mut self, p: u8, ids: &[u32], act: Act, queued: bool) {
-        let units: Vec<u32> = ids.iter().copied().filter(|&i| { let e = self.get(i).unwrap(); !e.kind.is_building() && !e.carcass() }).collect();
+        let units: Vec<u32> = ids.iter().copied().filter(|&i| { let e = self.get(i).unwrap(); !e.kind.is_building() && !e.carcass() && e.inside == 0 }).collect();
         match act {
             Act::Move { x, y, fx, fy, attack, width } => self.march(&units, x, y, fx, fy, attack, width, queued),
-            Act::Stop | Act::Hold => {
+            Act::Stop | Act::Stance(_) => {
                 for id in units {
                     let e = self.get_mut(id).unwrap();
-                    e.queue.clear();
-                    e.start(Order::Idle);
-                    e.hold = act == Act::Hold;
+                    if let Act::Stance(s) = act { e.stance = s }
+                    if matches!(act, Act::Stop | Act::Stance(Stance::Hold)) { e.forget(); e.start(Order::Idle) }
+                }
+            }
+            Act::Enter(b) => {
+                let Some(kind) = self.own_building(p, b).map(|b| b.kind) else { return };
+                for id in units {
+                    let e = self.get(id).unwrap();
+                    if admits(kind, e.kind) && e.captive == 0 { self.give(id, Order::Enter(b), queued) }
+                }
+            }
+            Act::Patrol { x, y, side } => {
+                let Some((ax, ay)) = self.middle(&units) else { return };
+                let lim = self.map.n * FP - 1;
+                let (x, y) = (x.clamp(0, lim), y.clamp(0, lim));
+                let (fx, fy, side) = ((x - ax) as i64, (y - ay) as i64, side.clamp(-lim, lim) as i64);
+                let len = dist(x - ax, y - ay).max(1) as i64;
+                let (ox, oy) = ((-fy * side / len) as i32, (fx * side / len) as i32);
+                let (x, y, ax, ay) = ((x + ox).clamp(0, lim), (y + oy).clamp(0, lim), (ax + ox).clamp(0, lim), (ay + oy).clamp(0, lim));
+                self.march(&units, x, y, x - ax, y - ay, true, 0, false);
+                self.march(&units, ax, ay, ax - x, ay - y, true, 0, true);
+                for id in units { self.get_mut(id).unwrap().patrol = true }
+            }
+            Act::Form(shape) => {
+                for &id in &units { self.get_mut(id).unwrap().shape = shape }
+                // A group with nothing to do takes up the new shape where it stands.
+                if units.len() > 1 && units.iter().all(|&i| { let e = self.get(i).unwrap(); e.order == Order::Idle && e.target == 0 }) {
+                    let ((x, y), f) = (self.middle(&units).unwrap(), self.get(units[0]).unwrap().face);
+                    self.march(&units, x, y, f.0, f.1, false, 0, false);
+                }
+            }
+            Act::Scatter => {
+                let Some((cx, cy)) = self.middle(&units) else { return };
+                let lim = self.map.n * FP - 1;
+                for (i, id) in units.into_iter().enumerate() {
+                    let e = self.get(id).unwrap();
+                    let (dx, dy, d) = (e.x - cx, e.y - cy, dist(e.x - cx, e.y - cy));
+                    // Nobody is left standing in the middle.
+                    let (dx, dy) = if d > FP / 4 { (dx * 1024 / d, dy * 1024 / d) } else { (cos32(i as i32 * 5 % 32), sin32(i as i32 * 5 % 32)) };
+                    let far = FP * 3 / 2 + d / 2;
+                    let (x, y) = ((e.x + dx * far / 1024).clamp(0, lim), (e.y + dy * far / 1024).clamp(0, lim));
+                    let (x, y) = if self.map.open(self.map.tile_at(x, y), self.dom(e)) { (x, y) } else { self.nearest_open(e.x, e.y, self.dom(e)) };
+                    self.give(id, Order::Go { x, y, gx: x, gy: y, face: (0, 0), cap: 0, attack: false }, queued);
                 }
             }
             Act::Capture(on) => {
@@ -312,8 +381,12 @@ impl World {
                 let r = self.map.res[t];
                 let crew: Vec<u32> = units.into_iter().filter(|&i| self.get(i).unwrap().kind == if r == R_FISH { Kind::FishingShip } else { Kind::Villager }).collect();
                 let Some(&first) = crew.first() else { return };
-                let tiles = self.share(t, r, crew.len(), self.dom(self.get(first).unwrap()));
-                for (id, t) in crew.into_iter().zip(tiles) { self.give(id, Order::Gather { t: t as u32, r }, queued) }
+                let mut places = self.places(t, r, 4, self.dom(self.get(first).unwrap()), first, crew.len());
+                places.resize(crew.len(), (t, 0));
+                for (id, (t, post)) in crew.into_iter().zip(places) {
+                    self.give(id, Order::Gather { t: t as u32, r }, queued);
+                    if !queued { self.get_mut(id).unwrap().post = post as u32 }
+                }
             }
             Act::Target(id) => {
                 let Some(t) = self.get(id) else { return };
@@ -333,6 +406,8 @@ impl World {
                         else { self.give(u, Order::Build(id), queued) }
                     } else if k == Kind::FishingShip && kind == Kind::Dock && owner == p {
                         self.give(u, Order::DropOff(id), queued);
+                    } else if let Some(o) = self.trade(self.get(u).unwrap(), id) {
+                        self.give(u, o, queued);
                     } else {
                         escorts.push(u);
                     }
@@ -342,16 +417,21 @@ impl World {
         }
     }
 
+    fn middle(&self, ids: &[u32]) -> Option<(i32, i32)> {
+        let n = ids.len() as i64;
+        let (x, y) = ids.iter().filter_map(|&i| self.get(i)).fold((0, 0), |a, e| (a.0 + e.x as i64, a.1 + e.y as i64));
+        (n > 0).then(|| ((x / n) as i32, (y / n) as i32))
+    }
+
     /// Lays a group out in ranks: melee in front, then ranged, then siege, all facing the same way.
     #[allow(clippy::too_many_arguments)]
     fn march(&mut self, ids: &[u32], x: i32, y: i32, fx: i32, fy: i32, attack: bool, width: i32, queued: bool) {
-        if ids.is_empty() { return }
+        let Some((sx, sy)) = self.middle(ids) else { return };
         let lim = self.map.n * FP - 1;
         let (x, y) = (x.clamp(0, lim), y.clamp(0, lim));
         let n = ids.len() as i64;
-        let (sx, sy) = ids.iter().map(|&i| self.get(i).unwrap()).fold((0i64, 0i64), |a, e| (a.0 + e.x as i64, a.1 + e.y as i64));
         let set = fx != 0 || fy != 0;
-        let (mut fx, mut fy) = if set { (fx.clamp(-1 << 20, 1 << 20), fy.clamp(-1 << 20, 1 << 20)) } else { (x - (sx / n) as i32, y - (sy / n) as i32) };
+        let (mut fx, mut fy) = if set { (fx.clamp(-1 << 20, 1 << 20), fy.clamp(-1 << 20, 1 << 20)) } else { (x - sx, y - sy) };
         let len = dist(fx, fy).max(1);
         (fx, fy) = (((fx as i64 * 1024) / len as i64) as i32, ((fy as i64 * 1024) / len as i64) as i32);
         if fx == 0 && fy == 0 { fx = 1024 }
@@ -364,12 +444,13 @@ impl World {
         }).collect();
         line.sort_unstable();
         let cap = if line.len() > 1 { line.iter().map(|l| l.2).min().unwrap() } else { 0 };
+        let shape = self.get(ids[0]).unwrap().shape;
         let mut slots = vec![];
         let mut depth = 0;
         for rank in line.chunk_by(|a, b| a.0 == b.0) {
             let room = rank.iter().map(|l| body(self.get(l.1).unwrap().kind)).max().unwrap();
-            let gap = if self.get(rank[0].1).unwrap().kind.is_ship() { FP * 2 } else { room * 2 + FP / 8 };
-            let across = if width > gap { (width / gap + 1).clamp(1, 60) } else { (isqrt(n * 3) + 1).max(1) };
+            let gap = if self.get(rank[0].1).unwrap().kind.is_ship() { FP * 2 } else { room * 2 + FP / 8 } * if shape == Shape::Loose { 2 } else { 1 };
+            let across = if width > gap { (width / gap + 1).clamp(1, 60) } else if shape == Shape::Box { isqrt(n - 1) + 1 } else { (isqrt(n * 3) + 1).max(1) };
             for row in rank.chunks(across as usize) {
                 if !slots.is_empty() { depth += gap }
                 for (col, l) in row.iter().enumerate() { slots.push((l.1, (col as i32 * 2 - (row.len() as i32 - 1)) * gap / 2, depth)) }
@@ -390,7 +471,7 @@ impl World {
 /// Which stockpile resources a building accepts.
 pub fn takes(k: Kind, r: usize) -> bool {
     match k {
-        Kind::TownCenter => true,
+        Kind::TownCenter | Kind::Camp => true,
         Kind::Mill | Kind::Dock => r == FOOD,
         Kind::LumberCamp => r == WOOD,
         Kind::MiningCamp => r == GOLD || r == STONE,

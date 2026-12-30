@@ -61,20 +61,20 @@ void main() {
     }
 }";
 
-fn grey(name: &str, channel: usize) -> Texture2D {
-    let img = Image::from_file_with_format(&std::fs::read(asset_dir().join(name)).expect(name), None).expect(name);
-    let bytes: Vec<u8> = img.bytes.iter().skip(channel).step_by(4).copied().collect();
-    let params = TextureParams { format: TextureFormat::Alpha, width: img.width as u32, height: img.height as u32, min_filter: Filter::Linear, mag_filter: Filter::Linear, ..Default::default() };
-    Texture2D::from_miniquad_texture(unsafe { get_internal_gl() }.quad_context.new_texture_from_data_and_format(&bytes, params))
+fn grey(bytes: &[u8], size: Vec2) -> Texture2D {
+    let params = TextureParams { format: TextureFormat::Alpha, width: size.x as u32, height: size.y as u32, min_filter: Filter::Linear, mag_filter: Filter::Linear, ..Default::default() };
+    Texture2D::from_miniquad_texture(unsafe { get_internal_gl() }.quad_context.new_texture_from_data_and_format(bytes, params))
 }
 
 /// Heights, and light and wear of the plots, one byte each.
 pub struct Ground { pub height: Texture2D, pub shade: Texture2D, pub worn: Texture2D, size: Vec2 }
 impl Ground {
-    pub fn load() -> Ground {
-        let shade = grey("plot.png", 0);
-        Ground { height: grey("height.png", 0), size: vec2(shade.width(), shade.height()), shade, worn: grey("plot.png", 1) }
+    /// `high` is the size of the picture of heights, `size` that of the plots.
+    pub fn of(height: &[u8], high: Vec2, shade: &[u8], worn: &[u8], size: Vec2) -> Ground {
+        Ground { height: grey(height, high), shade: grey(shade, size), worn: grey(worn, size), size }
     }
+    /// Macroquad does not look after textures of this kind.
+    pub fn free(self) { for t in [self.height, self.shade, self.worn] { unsafe { get_internal_gl() }.quad_context.delete_texture(t.raw_miniquad_id()) } }
 }
 
 /// From atlas pixels right of and below a place on level ground to tiles on the map.

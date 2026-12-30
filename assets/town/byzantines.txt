@@ -1,0 +1,2 @@
+byzantines_monastery 2 2 353 322 177.93256 234.07487
+byzantines_monastery 2 2 268 136 134 68 3

@@ -3,7 +3,7 @@ import sys, os, json, importlib
 H=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,H)
 import kit; from kit import *
 job,name,sheet=sys.argv[sys.argv.index('--')+1:]
-mod=importlib.import_module(name); W=f'{H}/work/{sheet}'; os.makedirs(W,exist_ok=True); s=bpy.context.scene; cell=1254 if len(mod.SHEETS[sheet])==1 else 627
+mod=importlib.import_module(name); W=f'{H}/work/{sheet}'; os.makedirs(W,exist_ok=True); s=bpy.context.scene; n=len(mod.SHEETS[sheet]); cell=1254//(1 if n==1 else 2 if n<5 else 3)
 def shot(p): s.render.filepath=p; bpy.ops.render.render(write_still=True)
 def plain(k):                       # everything white, or its height above ground as brightness (4 tiles = 1)
     m=bpy.data.materials.new('h'); m.use_nodes=True; t=m.node_tree; o=t.nodes['Material Output']; e=t.nodes.new('ShaderNodeEmission'); g=t.nodes.new('ShaderNodeNewGeometry'); x=t.nodes.new('ShaderNodeSeparateXYZ'); d=t.nodes.new('ShaderNodeMath'); d.operation='DIVIDE'; d.inputs[1].default_value=4

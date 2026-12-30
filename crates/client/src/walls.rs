@@ -19,6 +19,9 @@ const REACH: f32 = 0.32;
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Way { X, Y, Level, Down }
 
+/// The kit of palisades. After it comes one for each people.
+const TIMBER: usize = 0;
+
 /// The sprites of one style of wall.
 struct Kit { wall: [Spr; 4], hurt: [Spr; 4], alt: [Spr; 4], arm: [Spr; 4], post: [[Spr; 2]; 2], pier: [[Spr; 2]; 2], arch: [Spr; 4], door: Spr }
 
@@ -166,8 +169,7 @@ pub struct Walls {
 }
 
 fn kit(w: &World, owner: u8, kind: Kind) -> usize {
-    if matches!(kind, Kind::Palisade | Kind::PalisadeGate) { return 3 }
-    ["west", "east", "asia"].iter().position(|s| *s == CIVS[w.players[owner as usize].civ].set).unwrap_or(0)
+    if matches!(kind, Kind::Palisade | Kind::PalisadeGate) { TIMBER } else { 1 + w.players[owner as usize].civ }
 }
 fn sites_of(w: &World, e: &Ent, out: &mut Vec<Site>) {
     let site = Site { x: e.x / FP, y: e.y / FP, id: e.id, kit: kit(w, e.owner, e.kind), owner: e.owner, gate: None, tower: e.kind == Kind::Tower };
@@ -178,7 +180,7 @@ impl Walls {
     /// Takes in every wall and tower the player knows of.
     pub fn update<'a>(&mut self, art: &Art, w: &World, known: impl Iterator<Item = &'a Ent>, dt: f32) {
         if self.kits.is_empty() {
-            self.kits = ["west", "east", "asia", "wood"].iter().map(|s| {
+            self.kits = std::iter::once("wood").chain(CIVS.iter().map(style)).map(|s| {
                 let g = |n: &str| art.get(&format!("{s}_{n}"));
                 let four = |a: &str, b: &str| ["x", "y", "h", "v"].map(|w| g(&format!("{a}_{w}{b}")));
                 let two = |a: &str| ["s", "d"].map(|w| ["", "_hurt"].map(|h| g(&format!("{a}_{w}{h}"))));
@@ -211,7 +213,7 @@ impl Walls {
         let p = &self.pieces[i];
         let Some(e) = w.get(p.id) else { return };
         let built = p.built(e);
-        let timber = p.kit == 3;
+        let timber = p.kit == TIMBER;
         let (low, high, half) = match p.part {
             Part::Wall(_) | Part::Arm(_) => (0.0, if timber { 78.0 } else { 88.0 }, if timber { 0.07 } else { 0.19 }),
             Part::Post(_) => (0.0, if timber { 102.0 } else { 126.0 }, 0.33),
@@ -231,7 +233,7 @@ impl Walls {
     /// Contact shade, into the shadow buffer.
     pub fn touch(&self, art: &mut Art, g: &Ground, i: usize, light: f32) {
         let p = &self.pieces[i];
-        let half = match p.part { Part::Arch(..) => return, Part::Wall(_) | Part::Arm(_) => if p.kit == 3 { 0.07 } else { 0.19 }, _ => 0.35 };
+        let half = match p.part { Part::Arch(..) => return, Part::Wall(_) | Part::Arm(_) => if p.kit == TIMBER { 0.07 } else { 0.19 }, _ => 0.35 };
         art.soft(p.around(half + 0.2).map(|p| g.on(p)), 6.0, 0.35, light);
     }
 
@@ -289,7 +291,7 @@ impl Walls {
         // An unfinished piece is a lower one: its lower part is still to come, so it is cut off along the foot. A square
         // post has two sides to the front.
         let down = (1.0 - built) * (-t - 24.0).max(40.0);
-        let timber = p.kit == 3;
+        let timber = p.kit == TIMBER;
         let front = match way { Some(Way::X | Way::Y) => if timber { 7.0 } else { 15.0 }, Some(Way::Level) => if timber { 5.0 } else { 11.0 }, _ => b };
         let split = built < 1.0 && matches!(p.part, Part::Post(false) | Part::Pier(false));
         // A stretch that runs toward the viewer shows its end, where the foot turns back up.
@@ -324,7 +326,7 @@ impl Walls {
         let f = art.frame(spr);
         let (mut u0, mut u1) = (part as f32 / 4.0, (part + 1) as f32 / 4.0);
         let (mut a, mut b, mut up) = (p.a.lerp(p.b, u0), p.a.lerp(p.b, u1), open * 0.90);
-        if p.kit == 3 {
+        if p.kit == TIMBER {
             let half = (p.b - p.a) / 2.0;
             let mut back = half.perp();
             if back.x + back.y > 0.01 || (way == Way::Down && back.x > 0.0) { back = -back }

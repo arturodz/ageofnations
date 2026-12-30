@@ -38,6 +38,8 @@ pub struct Client {
     /// Turns below this are complete.
     pub turns: u32,
     pub playout: Playout,
+    /// There was a pause since the last turn arrived.
+    held: bool,
     pub hash: (u32, u64),
     pub winner: Option<u8>,
     pub online: u8,
@@ -66,7 +68,7 @@ impl Client {
         Ok(Client {
             sock, server: addr, secret, session: random(), name: name.chars().take(20).collect(), cookie: 0, token: 0, start: now, last_send: None, last_heard: now,
             reqs: VecDeque::new(), next_req: 1, seen: 0, room: None, rating: 1000, waiting: 0, error: String::new(), cmds: VecDeque::new(), next_cmd: 1,
-            entries: vec![], turns: 0, playout: Playout::default(), hash: (0, 0), winner: None, online: 0, desync: false, rtt_ms: 0.0,
+            entries: vec![], turns: 0, playout: Playout::default(), held: false, hash: (0, 0), winner: None, online: 0, desync: false, rtt_ms: 0.0,
             traffic: (0, 0), chaos: Chaos::default(), dice: secret | 1, held_in: vec![], held_out: vec![],
         })
     }
@@ -104,9 +106,11 @@ impl Client {
             self.last_send = Some(now);
             // An unanswered session may have been dropped by a server restart; greet again.
             if self.last_heard.elapsed() > Duration::from_secs(4) { self.token = 0 }
-            let b = encode(&self.outgoing());
-            self.traffic.0 += b.len() as u64;
-            for due in self.trouble() { self.held_out.push((due, b.clone())) }
+            for m in self.outgoing() {
+                let b = encode(&m);
+                self.traffic.0 += b.len() as u64;
+                for due in self.trouble() { self.held_out.push((due, b.clone())) }
+            }
         }
         // Asked again, or a packet made just above would wait for the next frame.
         let now = Instant::now();
@@ -115,14 +119,17 @@ impl Client {
         for (_, b) in due { let _ = self.sock.send_to(&b, self.server); }
     }
 
-    fn outgoing(&self) -> ToServer {
-        if self.token == 0 { return ToServer::Hello { version: VERSION, cookie: self.cookie, secret: self.secret, session: self.session, name: self.name.clone() } }
-        if self.in_game() && self.reqs.is_empty() {
+    fn outgoing(&self) -> Vec<ToServer> {
+        if self.token == 0 { return vec![ToServer::Hello { version: VERSION, cookie: self.cookie, secret: self.secret, session: self.session, name: self.name.clone() }] }
+        let mut out = vec![];
+        if self.in_game() {
             let mut size = 60;
             let cmds = self.cmds.iter().take_while(|c| { size += encode(*c).len(); size < PACKET }).cloned().collect();
-            return ToServer::Play { token: self.token, entries: self.entries.len() as u32, turn: self.turns, cmds, clock: self.ms() as u32, hash: self.hash, winner: self.winner };
+            out.push(ToServer::Play { token: self.token, entries: self.entries.len() as u32, turn: self.turns, cmds, clock: self.ms() as u32, hash: self.hash, winner: self.winner });
         }
-        ToServer::Lobby { token: self.token, reqs: self.reqs.iter().take(4).cloned().collect() }
+        // Beside the commands during a match: a chat message must not hold them up.
+        if out.is_empty() || !self.reqs.is_empty() { out.push(ToServer::Lobby { token: self.token, reqs: self.reqs.iter().take(4).cloned().collect() }) }
+        out
     }
 
     fn receive(&mut self, m: ToClient) {
@@ -147,6 +154,7 @@ impl Client {
                     self.winner = None;
                     self.desync = false;
                 }
+                self.held |= room.as_ref().is_some_and(|r| r.pause.is_some());
                 (self.rating, self.waiting, self.room, self.error) = (rating, waiting, room, error);
             }
             ToClient::Turns { first, entries, upto, turn, ack, clock, online, desync } => {
@@ -155,6 +163,7 @@ impl Client {
                 if self.entries.len() as u32 >= upto && turn > self.turns {
                     self.turns = turn;
                     let now = self.ms();
+                    if std::mem::take(&mut self.held) { self.playout.resumed() }
                     self.playout.arrived(turn, now);
                 }
                 while self.cmds.front().is_some_and(|c| c.0 <= ack) { self.cmds.pop_front(); }

@@ -1,0 +1,4 @@
+america_mill 2 261.25 203.8 309.0 354.0 176.0
+america_lumber_camp 2 261.25 233.1 310.1 354.0 176.0
+america_mining_camp 2 261.25 213.0 259.7 354.0 176.0
+america_tower 1 315.24 152.5 450.7 290.0 140.0

@@ -7,10 +7,10 @@ use std::f32::consts::{FRAC_PI_4, TAU};
 
 /// The movements a unit's sheet can hold. Wood, Food and Ore are the walk with a load.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Clip { Idle, Walk, Attack, Die, Wood, Food, Ore, Chop, Mine, Farm, Build, Forage }
-pub const CLIPS: [(&str, Clip); 12] = [
+pub enum Clip { Idle, Walk, Attack, Die, Wood, Food, Ore, Chop, Mine, Farm, Build, Forage, Sow }
+pub const CLIPS: [(&str, Clip); 13] = [
     ("idle", Clip::Idle), ("walk", Clip::Walk), ("attack", Clip::Attack), ("die", Clip::Die), ("wood", Clip::Wood), ("food", Clip::Food), ("ore", Clip::Ore),
-    ("chop", Clip::Chop), ("mine", Clip::Mine), ("farm", Clip::Farm), ("build", Clip::Build), ("forage", Clip::Forage),
+    ("chop", Clip::Chop), ("mine", Clip::Mine), ("farm", Clip::Farm), ("build", Clip::Build), ("forage", Clip::Forage), ("sow", Clip::Sow),
 ];
 
 /// When each of the eight frames of work begins, as a share of the cycle; matches WORK in art/blender/units.py.
@@ -19,6 +19,10 @@ const WORK: [f32; 8] = [0.0, 0.13, 0.27, 0.41, 0.56, 0.76, 0.86, 0.94];
 const HIT: usize = 3;
 /// Ticks each frame of an attack is shown.
 const BEAT: f32 = 1.7;
+/// Ticks in which someone struck staggers and recovers.
+const REEL: f32 = 6.0;
+/// Frames of chopping that make up a blow with an axe: villagers defend themselves with their tools.
+const AXE: [usize; 7] = [3, 5, 7, 0, 1, 2, 3];
 /// Point of the walk where the feet pass each other, the nearest to standing; again half a cycle later.
 const PASSING: f32 = 0.28;
 
@@ -37,7 +41,74 @@ pub struct Gait {
     /// Tiles per second, smoothed.
     speed: f32,
     walking: bool,
+    /// How much of a fighter's footwork shows, from 0 to 1, and what it amounts to now: tiles off his place, and how far the
+    /// head leans to the right on screen, as a share of his height.
+    heat: f32,
+    shift: Vec2,
+    lean: f32,
     pub sheet: &'static str,
+}
+const NOBODY: Gait = Gait { id: 0, prev: (0, 0), at: Vec2::ZERO, heading: 0.0, dir: 0, phase: 0.0, speed: 0.0, walking: false, heat: 0.0, shift: Vec2::ZERO, lean: 0.0, sheet: "" };
+
+/// Ticks since a fighter's last blow and until his next, and a number that differs from blow to blow.
+#[derive(Clone, Copy)]
+pub struct Blow { pub since: f32, pub left: f32, pub no: u32 }
+impl Blow {
+    pub fn of(w: &World, e: &Ent, alpha: f32) -> Blow {
+        let full = full(w, e);
+        let left = e.cooldown as f32 - alpha;
+        Blow { since: full as f32 - left, left, no: (w.tick as i32 + e.cooldown - full) as u32 }
+    }
+    /// The one being wound up for.
+    fn next(self) -> u32 { self.no.wrapping_add((self.since + self.left).round() as u32) }
+}
+fn full(w: &World, e: &Ent) -> i32 { (w.stat(e).reload * GSEC / 10).max(4) }
+/// Whether this blow, the `no`th, is cut upwards: the same frames from last to first.
+pub fn backhand(e: &Ent, no: u32) -> bool { cuts(e.kind) && trait_of(e.id ^ no << 8, 21) < 0.45 }
+/// Swords and axes, which swing; spears and rams thrust.
+pub fn cuts(k: Kind) -> bool { let s = &BASE[k as usize]; s.range == 0 && s.class & (class::INF | class::MCAV) != 0 && s.class & class::SPEAR == 0 }
+/// How far through the lunge of a blow a fighter is: drawn back below 0, fully out at 1.
+fn thrust(b: Blow) -> f32 {
+    if b.left < 1.0 { 1.0 - b.left.max(0.0) } else if b.left < 4.0 { -0.35 * ((b.left - 1.0) / 3.0 * TAU / 2.0).sin() } else { let k = 1.0 - ((b.since - 1.0) / 6.0).clamp(0.0, 1.0); k * k * (3.0 - 2.0 * k) }
+}
+/// How far someone struck `t` ticks ago is thrown off balance, from 0 to 1.
+fn reel(t: f32) -> f32 { if (0.0..REEL).contains(&t) { (t / 0.8).min(1.0) * (1.0 - t / REEL).powi(2) } else { 0.0 } }
+/// The way a blow from each side of `Ent::hit_from` pushes.
+const PUSH: [Vec2; 4] = [vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0)];
+
+/// Where a fighter stands and leans at this moment, relative to his place in the simulation.
+fn footwork(w: &World, e: &Ent, alpha: f32, time: f64, heat: f32) -> (Vec2, f32) {
+    let class = BASE[e.kind as usize].class;
+    let (rider, siege) = (class & class::CAV != 0, class & class::SIEGE != 0);
+    let face = vec2(e.face.0 as f32, e.face.1 as f32) / 1024.0;
+    let since = |h: u32| if h == 0 { REEL } else { w.tick as f32 - 1.0 - h as f32 + alpha };
+    let struck = e.hit_from.iter().zip(PUSH).map(|(h, d)| d * reel(since(*h))).sum::<Vec2>().clamp_length_max(1.0);
+    let (give, sway) = if siege { (0.0, 0.01) } else if rider { (0.07, 0.05) } else { (0.13, 0.11) };
+    let (mut shift, mut lean) = (struck * give, struck * sway);
+    if heat > 0.0 {
+        let b = Blow::of(w, e, alpha);
+        let mut own = Vec2::ZERO;
+        if matches!(e.kind, Kind::Mangonel | Kind::Trebuchet) {
+            // The engine jumps back as the arm hits the beam, and rocks until it is still.
+            let kick = (-b.since * 0.28).exp() * (b.since * 1.1).cos() * b.since.clamp(0.0, 1.0);
+            own -= face * 0.09 * kick;
+            lean -= face * 0.03 * kick;
+        } else if w.stat(e).range == 0 {
+            let out = thrust(b);
+            own += face * out * if siege { 0.07 } else if rider { 0.16 } else { 0.20 };
+            lean += face * out * heat * if siege { 0.0 } else if rider { 0.02 } else { 0.05 };
+            if !siege {
+                // A short step to a new footing every second or so, never at the same time as the neighbour.
+                let t = time * (0.8 + 0.5 * trait_of(e.id, 9) as f64) + trait_of(e.id, 10) as f64 * 9.0;
+                let spot = |n: u32| vec2(trait_of(e.id ^ n << 6, 11) - 0.5, trait_of(e.id ^ n << 6, 12) - 0.5) * if rider { 0.12 } else { 0.22 };
+                let k = (t.fract() as f32 * 4.0).min(1.0);
+                own += spot(t as u32).lerp(spot(t as u32 + 1), k * k * (3.0 - 2.0 * k));
+                lean += vec2(0.5, -0.5) * (time * 2.3 + trait_of(e.id, 13) as f64 * 6.0).sin() as f32 * 0.018 * heat;
+            }
+        }
+        shift += own * heat;
+    }
+    (shift, lean.x - lean.y)
 }
 
 #[derive(Default)]
@@ -89,15 +160,15 @@ impl Motion {
     pub fn remember(&mut self, w: &World) {
         for e in w.iter().filter(|e| !e.kind.is_building()) {
             let i = (e.id & 0xffff) as usize;
-            if self.by_slot.len() <= i { self.by_slot.resize(i + 1, Gait { id: 0, prev: (0, 0), at: Vec2::ZERO, heading: 0.0, dir: 0, phase: 0.0, speed: 0.0, walking: false, sheet: "" }) }
+            if self.by_slot.len() <= i { self.by_slot.resize(i + 1, NOBODY) }
             let g = &mut self.by_slot[i];
-            if g.id != e.id { *g = Gait { id: e.id, prev: (e.x, e.y), at: tiles(e.x, e.y), heading: bearing(e.face), dir: (bearing(e.face) / FRAC_PI_4).round() as i32 & 7, phase: trait_of(e.id, 2), speed: 0.0, walking: false, sheet: look(e) } }
+            if g.id != e.id { *g = Gait { id: e.id, prev: (e.x, e.y), at: tiles(e.x, e.y), heading: bearing(e.face), dir: (bearing(e.face) / FRAC_PI_4).round() as i32 & 7, phase: trait_of(e.id, 2), sheet: look(e), ..NOBODY } }
             g.prev = (e.x, e.y);
         }
     }
 
     /// Moves everything on by one drawn frame. `stride` gives the tiles a sheet covers in one cycle.
-    pub fn advance(&mut self, w: &World, alpha: f32, dt: f32, stride: impl Fn(&str) -> f32) {
+    pub fn advance(&mut self, w: &World, alpha: f32, dt: f32, time: f64, stride: impl Fn(&str) -> f32) {
         for e in w.iter() {
             let Some(g) = self.by_slot.get_mut((e.id & 0xffff) as usize).filter(|g| g.id == e.id) else { continue };
             g.sheet = look(e);
@@ -123,6 +194,11 @@ impl Motion {
             g.heading = wrap(g.heading + wrap(bearing(e.face) - g.heading).clamp(-turn, turn));
             // Changing direction takes a little more than half way, so that nobody flickers between two.
             if wrap(g.heading - g.dir as f32 * FRAC_PI_4).abs() > FRAC_PI_4 * 0.6 { g.dir = (g.heading / FRAC_PI_4).round() as i32 & 7 }
+            let fights = e.anim == Anim::Fight && !matches!(e.kind, Kind::Monk) && !e.kind.is_ship();
+            g.heat += (fights as u8 as f32 - g.heat) * (1.0 - (-dt * 9.0).exp());
+            if g.heat < 0.01 { g.heat = 0.0 }
+            let struck = !e.kind.is_ship() && e.hit_from.iter().any(|h| *h > 0 && w.tick.saturating_sub(*h) as f32 <= REEL);
+            (g.shift, g.lean) = if g.heat > 0.0 || struck { footwork(w, e, alpha, time, g.heat) } else { (Vec2::ZERO, 0.0) };
         }
     }
 
@@ -131,13 +207,17 @@ impl Motion {
         let aside = if e.kind == Kind::Villager { vec2(trait_of(e.id, 7) - 0.5, trait_of(e.id, 8) - 0.5) * 0.15 } else { Vec2::ZERO };
         self.get(e.id).map_or(tiles(e.x, e.y), |g| g.at) + aside
     }
+    /// What fighting adds to that for the figure itself, in tiles, and how far it leans. Rings, bars and clicks stay put.
+    pub fn poise(&self, e: &Ent) -> (Vec2, f32) { self.get(e.id).map_or((Vec2::ZERO, 0.0), |g| (g.shift, g.lean)) }
+    /// Tiles per second.
+    pub fn speed(&self, e: &Ent) -> f32 { self.get(e.id).map_or(0.0, |g| g.speed) }
     pub fn dir(&self, e: &Ent) -> i32 { self.get(e.id).map_or((bearing(e.face) / FRAC_PI_4).round() as i32 & 7, |g| g.dir) }
 
     /// Who fell at this spot, for the body: the sheet, the way they looked and where they were drawn.
     pub fn fallen(&self, kind: Kind, x: i32, y: i32) -> Option<(&'static str, i32, Vec2)> {
         let far = |g: &&Gait| (g.prev.0 - x).abs() + (g.prev.1 - y).abs();
         let same = |g: &&Gait| if kind == Kind::Villager { g.sheet.starts_with("villager") || g.sheet.starts_with("captive") } else { g.sheet == sheet(kind) };
-        self.by_slot.iter().filter(same).min_by_key(far).filter(|g| far(g) < FP).map(|g| (g.sheet, g.dir, g.at))
+        self.by_slot.iter().filter(same).min_by_key(far).filter(|g| far(g) < FP).map(|g| (g.sheet, g.dir, g.at + g.shift))
     }
 
     /// The movement and frame to show now; `len` gives the number of frames in a clip.
@@ -151,11 +231,37 @@ impl Motion {
             let n = len(clip);
             return (clip, (g.phase.rem_euclid(1.0) * n as f32 + 0.5) as usize % n);
         }
+        let siege = BASE[e.kind as usize].class & class::SIEGE != 0;
+        let swing = (e.anim == Anim::Fight && e.kind != Kind::Monk).then(|| {
+            let (b, class) = (Blow::of(w, e, alpha), BASE[e.kind as usize].class);
+            // An archer takes his time to draw; a swordsman winds up now slowly, now fast.
+            let wind = if class & class::ARCH != 0 { 3.4 } else if siege { BEAT } else { 1.3 + 1.3 * trait_of(e.id ^ b.next() << 8, 22) };
+            (b, blow(b.left, b.since + b.left, wind, siege))
+        });
+        // Struck while not striking: he doubles up for a moment, which is how a fall begins. A long spear would flip upright.
+        if !siege && BASE[e.kind as usize].class & class::SPEAR == 0 && !e.kind.is_livestock() && !e.kind.is_ship() && matches!(e.anim, Anim::Idle | Anim::Fight) && swing.is_none_or(|s| s.1 == 0) {
+            let last = e.hit_from.iter().max().copied().unwrap_or(0);
+            let t = w.tick as f32 - 1.0 - last as f32 + alpha;
+            if last > 0 && (0.0..3.6).contains(&t) && trait_of(e.id ^ last << 8, 23) < 0.75 { return (Clip::Die, (1.0..2.4).contains(&t) as usize) }
+        }
         match e.anim {
+            Anim::Fight if swing.is_some() && !e.kind.is_ship() => {
+                let (b, i) = swing.unwrap();
+                if e.kind == Kind::Villager { return (Clip::Chop, AXE[i]) }
+                if i == 0 && w.stat(e).range == 0 && !siege {
+                    // On guard: the weapon is never still for long.
+                    let t = time * (1.5 + salt as f64) + salt as f64 * 31.0;
+                    return (Clip::Attack, match trait_of(e.id ^ (t as u32) << 8, 24) { k if k < 0.42 => 6, k if k < 0.54 && cuts(e.kind) => 1, _ => 0 });
+                }
+                (Clip::Attack, if i != 0 && backhand(e, if i < HIT { b.next() } else { b.no }) { 6 - i } else { i })
+            }
             Anim::Fight | Anim::Work if e.kind == Kind::Monk => (Clip::Attack, (time * 8.0 + salt as f64 * 8.0) as usize % len(Clip::Attack)),
-            Anim::Fight => (Clip::Attack, blow(e.cooldown as f32 - alpha, (w.stat(e).reload * GSEC / 10).max(4) as f32, BASE[e.kind as usize].class & class::SIEGE != 0)),
             Anim::Work if e.kind == Kind::Villager => {
-                let clip = match e.order { Order::Gather { r: R_TREE, .. } => Clip::Chop, Order::Gather { r: R_GOLD | R_STONE, .. } => Clip::Mine, Order::Farm(_) => Clip::Farm, Order::Build(_) => Clip::Build, _ => Clip::Forage };
+                let clip = match e.order { Order::Gather { r: R_TREE, .. } => Clip::Chop, Order::Gather { r: R_GOLD | R_STONE, .. } => Clip::Mine, Order::Farm(_) => Clip::Farm, Order::Build(id) => match w.get(id) {
+                    // The earth is broken first, then sown.
+                    Some(b) if b.kind == Kind::Farm && !b.done => if b.work as i64 * 12 / b.need.max(1) as i64 % 2 == 0 || e.captive > 0 { Clip::Farm } else { Clip::Sow },
+                    _ => Clip::Build,
+                }, _ => Clip::Forage };
                 // The simulation reports a stroke, and the sound plays, when this reaches 0.
                 let p = ((w.tick.wrapping_sub(1).wrapping_add(e.id) % 20) as f32 + alpha) / 20.0;
                 (clip, WORK.iter().rposition(|t| *t <= p).unwrap_or(0))
@@ -175,11 +281,12 @@ impl Motion {
 }
 
 /// Frame of an attack: the blow falls the moment the simulation deals it, the swing before it is timed to end there.
-fn blow(left: f32, full: f32, siege: bool) -> usize {
+/// `wind` is how long each frame of that swing is shown.
+fn blow(left: f32, full: f32, wind: f32, siege: bool) -> usize {
     let since = full - left;
     // Engines are slowly wound back.
     let after = if siege { full * 0.17 } else { BEAT };
-    if since < BEAT { HIT } else if since < BEAT + 3.0 * after { HIT + 1 + ((since - BEAT) / after) as usize } else if left < BEAT * HIT as f32 { HIT - 1 - (left / BEAT).max(0.0) as usize } else { 0 }
+    if since < BEAT { HIT } else if since < BEAT + 3.0 * after { HIT + 1 + ((since - BEAT) / after) as usize } else if left < wind * (HIT - 1) as f32 { HIT - 1 - (left / wind).max(0.0) as usize } else { 0 }
 }
 
 fn tiles(x: i32, y: i32) -> Vec2 { vec2(x as f32, y as f32) / FP as f32 }
@@ -189,8 +296,8 @@ mod tests {
     use super::*;
     #[test]
     fn blows_are_wound_up_land_on_time_and_are_followed_through() {
-        for full in [18.0, 24.0, 36.0, 72.0] {
-            let seen: Vec<usize> = (0..=(full as i32 * 4)).map(|i| blow(full - i as f32 / 4.0, full, full > 60.0)).collect();
+        for (full, wind) in [(18.0, 1.3), (21.0, 2.6), (24.0, 3.4), (36.0, 1.7), (72.0, 1.7)] {
+            let seen: Vec<usize> = (0..=(full as i32 * 4)).map(|i| blow(full - i as f32 / 4.0, full, wind, full > 60.0)).collect();
             assert_eq!(seen[0], HIT);
             let mut order = seen.clone();
             order.dedup();
@@ -198,8 +305,16 @@ mod tests {
         }
     }
     #[test]
+    fn a_lunge_is_out_when_the_blow_lands_and_never_jumps() {
+        let full = 21.0;
+        let at = |t: f32| thrust(Blow { since: t, left: full - t, no: 0 });
+        assert!(at(0.0) == 1.0 && at(full) == 1.0 && at(10.0) == 0.0 && at(full - 2.5) < -0.3);
+        assert!((0..840).all(|i| (at(i as f32 / 40.0) - at((i + 1) as f32 / 40.0)).abs() < 0.05));
+        assert!(reel(0.0) == 0.0 && reel(0.8) > 0.7 && reel(REEL) == 0.0 && reel(-1.0) == 0.0);
+    }
+    #[test]
     fn ships_are_drawn_clear_of_the_beach_but_stay_in_the_middle_of_a_channel() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let mut sea = |from: i32, to: i32| {
             for t in 0..w.map.terrain.len() { let (x, _) = w.map.xy(t); w.map.terrain[t] = if (from..to).contains(&x) { WATER } else { GRASS } }
             offing(&w.map, vec2(20.5, 20.5))
@@ -214,7 +329,7 @@ mod tests {
         let women = (0..2000).filter(|i| trait_of(1 << 16 | i, 1) < 0.5).count();
         assert!((900..1100).contains(&women), "{women}");
 
-        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let id = w.iter().find(|e| e.kind == Kind::Villager).unwrap().id;
         let (x, y) = (w.get(id).unwrap().x, w.get(id).unwrap().y);
         w.step(&[(w.get(id).unwrap().owner, Command::Order { ids: vec![id], act: Act::Move { x: x + 6 * FP, y: y + 6 * FP, fx: 0, fy: 0, attack: false, width: 0 }, queued: false })]);
@@ -225,7 +340,7 @@ mod tests {
             w.step(&[]);
             for i in 1..=3 {
                 let was = m.get(id).copied().unwrap();
-                m.advance(&w, i as f32 / 3.0, 1.0 / 60.0, |_| 1.0);
+                m.advance(&w, i as f32 / 3.0, 1.0 / 60.0, 0.0, |_| 1.0);
                 let g = m.get(id).unwrap();
                 turned = turned.max(wrap(g.heading - was.heading).abs());
                 if g.walking && was.walking { frames += g.phase - was.phase; walked += g.at.distance(was.at) }

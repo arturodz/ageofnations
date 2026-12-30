@@ -1,0 +1,4 @@
+africa_barracks0 3 174.17 244.0 247.1 418.0 206.0
+africa_blacksmith 3 174.17 194.8 249.3 418.0 206.0
+africa_market 3 174.17 240.1 270.5 418.0 206.0
+africa_monastery 3 174.17 233.4 302.6 418.0 208.0

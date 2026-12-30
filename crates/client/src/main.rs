@@ -7,7 +7,11 @@
 //! These four run without a window on macOS; add --window to watch.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod art;
+mod civs;
+mod clash;
+mod fields;
 mod fire;
+mod fray;
 mod game;
 mod hud;
 mod keys;
@@ -18,8 +22,12 @@ mod motion;
 mod quiet;
 mod music;
 mod orders;
+mod pile;
+mod saves;
 mod sound;
+mod talk;
 mod town;
+mod tree;
 mod ui;
 mod view;
 mod walls;
@@ -56,21 +64,29 @@ pub struct Config {
     pub grid: bool,
     #[serde(skip)]
     path: PathBuf,
+    /// Folder for saved matches and replays.
+    #[serde(skip)]
+    pub saves: PathBuf,
+}
+
+/// Where this system keeps a user's files of all programs; Linux tells settings from data.
+fn folder(linux: &str, usual: &str) -> PathBuf {
+    let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
+    if cfg!(windows) { env("APPDATA") } else if cfg!(target_os = "macos") { env("HOME").map(|h| h.join("Library/Application Support")) } else { env(linux).or(env("HOME").map(|h| h.join(usual))) }.unwrap_or_default().join("ageofnations")
 }
 impl Default for Config {
     fn default() -> Self {
-        Config { name: "Player".into(), server: format!("127.0.0.1:{}", net::PORT), secret: net::random(), volume: 0.75, music: 0.5, ui_scale: 1.0, edge_scroll: true, fullscreen: false, low: None, keys: BTreeMap::new(), classic: false, grid: false, path: PathBuf::new() }
+        Config { name: "Player".into(), server: format!("127.0.0.1:{}", net::PORT), secret: net::random(), volume: 0.75, music: 0.5, ui_scale: 1.0, edge_scroll: true, fullscreen: false, low: None, keys: BTreeMap::new(), classic: false, grid: false, path: PathBuf::new(), saves: PathBuf::new() }
     }
 }
 impl Config {
     fn load(profile: &str) -> Config {
-        let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
-        let dir = if cfg!(windows) { env("APPDATA") } else if cfg!(target_os = "macos") { env("HOME").map(|h| h.join("Library/Application Support")) } else { env("XDG_CONFIG_HOME").or(env("HOME").map(|h| h.join(".config"))) };
         // The profile becomes part of a file name.
         let profile: String = profile.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-        let path = dir.unwrap_or_default().join("ageofnations").join(format!("settings{profile}.json"));
+        let path = folder("XDG_CONFIG_HOME", ".config").join(format!("settings{profile}.json"));
+        let saves = folder("XDG_DATA_HOME", ".local/share").join(format!("matches{profile}"));
         let known = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Config>(&b).ok());
-        let c = Config { path, ..known.clone().unwrap_or_default() };
+        let c = Config { path, saves, ..known.clone().unwrap_or_default() };
         if known.is_none() { c.save() }
         c
     }
@@ -126,9 +142,11 @@ async fn main() {
     let mut ui = ui::Ui::new(cfg.ui_scale);
     let mut menu = Menu::new();
     let mut net: Option<Client> = None;
-    let mut game: Option<Game> = None;
+    let mut game: Option<Game> = if flag("--watch") { Some(spectate(&mut art).await) } else { None };
     // Online matches already left on purpose, so the lobby does not pull the player straight back in.
     let mut left: Option<u64> = None;
+    // Closing the window saves the match first.
+    prevent_quit();
     loop {
         ui.begin();
         let dt = get_frame_time();
@@ -140,6 +158,8 @@ async fn main() {
             frame(g, &mut ui, &mut art, &mut audio, &mut cfg, net.as_mut(), dt);
             let online = matches!(g.link, Link::Net { .. });
             let gone = online && net.as_ref().is_some_and(|n| n.connected() && !n.in_game());
+            let quit = is_quit_requested();
+            if let Err(e) = saves::keep(g, &cfg.saves, net.as_ref(), g.leave || gone || quit) { eprintln!("{e}"); (menu.note, menu.tab) = (e, Tab::Home) }
             if g.leave || gone {
                 if online {
                     // A finished match is left for good; an unfinished one can be rejoined from the online screen.
@@ -148,18 +168,22 @@ async fn main() {
                 game = None;
                 ui.focus = 0;
             }
+            if quit { drop(net); std::process::exit(0) }
         } else {
             match menu.draw(&mut ui, &mut art, &mut audio, &mut cfg, &mut net) {
                 Go::Solo(setup, llm) => {
+                    menu.note.clear();
                     let names = setup.seats.iter().enumerate().map(|(i, s)| if i == 0 { cfg.name.clone() } else { format!("{} AI", CIVS[s.civ as usize].name) }).collect();
                     game = Some(Game::new(&setup, 0, names, Link::Local { acc: 0.0, speed: 1.0, paused: false, pending: vec![] }, llm));
                 }
+                Go::Open(o, llm) => { menu.note.clear(); game = Some(Game::open(*o, llm)); menu.shelf = Default::default(); menu.tab = Tab::Home }
                 Go::Connect => { menu.note.clear(); net = Client::connect(&cfg.server, cfg.secret, &cfg.name).ok() }
                 Go::Disconnect => net = None,
                 // Returning from `main` would leave the window open.
                 Go::Quit => std::process::exit(0),
                 Go::Stay => {}
             }
+            if is_quit_requested() { drop(net); std::process::exit(0) }
             ui.draw_tip(&mut art);
         }
         art.layer();
@@ -167,6 +191,30 @@ async fn main() {
         tunes.update(mood, civ, cfg.music, dt).await;
         next_frame().await
     }
+}
+
+/// `--watch` shows a match between four computer players, `--minutes` (25) after its start.
+async fn spectate(art: &mut Art) -> Game {
+    let seed = arg("--seed").and_then(|s| s.parse().ok()).unwrap_or_else(|| macroquad::miniquad::date::now() as u64);
+    let seats: Vec<Seat> = (0..4u8).map(|i| Seat { civ: ((seed >> 3) + i as u64 * 11) as u8 % CIVS.len() as u8, team: i, ai: 3, boost: 0 }).collect();
+    let names = seats.iter().map(|s| CIVS[s.civ as usize].name.to_string()).collect();
+    let mut g = Game::new(&Setup { map: MapKind::Plains, seed, pop: 200, seats }, 0, names, Link::Local { acc: 0.0, speed: 1.0, paused: false, pending: vec![] }, false);
+    g.watch = true;
+    let ticks = arg("--minutes").and_then(|s| s.parse::<f32>().ok()).unwrap_or(25.0) as u32 * 60 * TICKS_PER_SEC as u32;
+    while g.w.tick < ticks && g.w.over.is_none() {
+        let t = get_time();
+        while get_time() - t < 0.1 && g.w.tick < ticks { g.view.remember(&g.w); g.w.step(&[]) }
+        clear_background(BLACK);
+        art.layer();
+        art.text(&format!("Playing the opening: minute {} of {}", g.w.tick / 1200, ticks / 1200), 40.0, 60.0, 28.0, WHITE, true);
+        art.layer();
+        next_frame().await;
+    }
+    g.counts = view::tally(&g.w, 0);
+    // Where something is going on.
+    let at = g.w.iter().filter(|e| e.kind.is_military()).max_by_key(|e| (e.anim == Anim::Fight, e.id)).map(|e| (e.x as f32 / FP as f32, e.y as f32 / FP as f32));
+    if let Some((x, y)) = at { g.focus(x, y) }
+    g
 }
 
 /// The match this client's room is playing, from its first turn; earlier turns are replayed.
@@ -181,7 +229,8 @@ fn online_game(n: &Client, left: Option<u64>, llm: bool) -> Option<Game> {
 async fn smoke(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config) {
     let mut ui = ui::Ui::new(1.0);
     cfg.edge_scroll = false;
-    let mut before: Option<(u32, usize)> = None;
+    cfg.saves = std::env::temp_dir().join(format!("aon-smoke-{:x}", net::random()));
+    let (mut before, mut heard, mut stood): (Option<(u32, usize)>, bool, u32) = (None, false, 0);
     for round in 0..2 {
         let mut n = Client::connect(&cfg.server, cfg.secret, &cfg.name).expect("no such server");
         let (mut game, mut asked, t0): (Option<Game>, u32, f64) = (None, 0, get_time());
@@ -202,10 +251,19 @@ async fn smoke(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config) {
                     g.out.push(Command::Train { at: tc[0], kind: Kind::Villager, n: 2 });
                     let tree = g.w.map.res.iter().position(|r| *r == R_TREE).unwrap();
                     g.out.push(Command::Order { ids: v, act: Act::Gather(tree as u32), queued: false });
+                    g.out.push(Command::Bell(true));
+                    g.talk.out.push(net::LobbyReq::Chat { text: "hello".into(), allies: true });
+                    g.signal(vec2(20.0, 30.0), audio);
                 }
+                if round == 0 && g.w.tick >= 200 && g.pauses == 3 && g.talk.out.is_empty() { g.ask_pause() }
+                if g.pause.is_some_and(|p| !p.resuming && p.left < 179) { g.ask_pause() }
+                if g.pause.is_some_and(|p| p.resuming) { if stood == 0 { stood = g.w.tick } assert_eq!(g.w.tick, stood, "nothing moves during a pause") }
+                heard |= g.signals().len() == 1 && g.log.iter().any(|l| l.1.ends_with(": hello"));
                 frame(g, &mut ui, art, audio, &mut cfg, Some(&mut n), get_frame_time());
                 assert!(!n.desync, "the server reported a desync");
                 if round == 0 && g.w.tick > 400 {
+                    assert!(heard, "chat and signals come back");
+                    assert!(stood >= 200, "the match was paused");
                     before = Some((g.w.tick, g.own_kind(Kind::Villager).len()));
                     println!("left at tick {} with {} villagers, round trip {:.1} ms, delay {:.0} ms", g.w.tick, before.unwrap().1, n.rtt_ms, n.playout.delay_ms());
                     break;
@@ -214,7 +272,9 @@ async fn smoke(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config) {
                     println!("rejoined at tick {} with {} villagers after {:.1} s", g.w.tick, g.own_kind(Kind::Villager).len(), get_time() - t0);
                     assert!(g.own_kind(Kind::Villager).len() >= before.unwrap().1);
                     println!("online match and rejoin: OK");
-                    std::process::exit(0);
+                    g.out.push(Command::Resign);
+                    while g.w.over.is_none() { next_frame().await; ui.begin(); n.poll(); frame(g, &mut ui, art, audio, &mut cfg, Some(&mut n), get_frame_time()) }
+                    return files(art, audio, cfg, &n, g).await;
                 }
             }
             if get_time() - t0 > 60.0 { println!("timed out: connected {}, room {}, error {:?}", n.connected(), n.room.is_some(), n.error); std::process::exit(1) }
@@ -225,8 +285,40 @@ async fn smoke(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config) {
     }
 }
 
+/// The rest of `--smoke`: the finished online match as a replay, then a match on this machine saved, left and continued.
+async fn files(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, n: &Client, g: &mut Game) {
+    let mut ui = ui::Ui::new(1.0);
+    let only = |dir: &std::path::Path, start: &str| std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with(start)).unwrap();
+    saves::keep(g, &cfg.saves, Some(n), true).unwrap();
+    let mut r = Game::open(saves::load_now(&only(&cfg.saves, "replay-")).unwrap(), false);
+    if let Link::Local { speed, .. } = &mut r.link { *speed = 8.0 }
+    while r.ended.is_none() { next_frame().await; ui.begin(); frame(&mut r, &mut ui, art, audio, &mut cfg, None, 0.1) }
+    assert_eq!((r.w.tick, r.w.hash()), (g.w.tick, g.w.hash()));
+    println!("replay of the online match: OK, {} ticks", r.w.tick);
+
+    let mut a = demo(2, 200, MapKind::Lake, 4);
+    a.setup.seats[0].ai = 0;
+    let setup = a.setup.clone();
+    a = Game::new(&setup, 0, a.names, a.link, false);
+    let tc = a.own_kind(Kind::TownCenter)[0];
+    a.out.push(Command::Train { at: tc, kind: Kind::Villager, n: 3 });
+    a.out.push(Command::Bell(true));
+    while a.w.tick < 700 { next_frame().await; ui.begin(); frame(&mut a, &mut ui, art, audio, &mut cfg, None, 0.25) }
+    saves::keep(&mut a, &cfg.saves, None, true).unwrap();
+    let mut b = Game::open(saves::load_now(&only(&cfg.saves, "auto-")).unwrap(), false);
+    assert_eq!((b.w.tick, b.w.hash(), b.past.len()), (a.w.tick, a.w.hash(), 2));
+    assert!(b.w.iter().any(|e| e.inside != 0), "the bell rang");
+    for w in [&mut a.w, &mut b.w] { for _ in 0..500 { w.step(&[]) } }
+    assert_eq!(a.w.hash(), b.w.hash());
+    println!("saved, left and continued: OK");
+    let _ = std::fs::remove_dir_all(&cfg.saves);
+    std::process::exit(0)
+}
+
 fn frame(g: &mut Game, ui: &mut ui::Ui, art: &mut Art, audio: &mut sound::Audio, cfg: &mut Config, mut net: Option<&mut Client>, dt: f32) {
-    if g.menu || (g.ended.is_some() && !g.hide_end) { if is_key_pressed(KeyCode::Escape) && ui.focus == 0 { if g.shortcuts.take().is_none() { g.menu = !g.menu } } } else { g.input(ui, cfg, audio) }
+    art.equip(g.w.players.iter().map(|p| p.civ));
+    if g.ended.is_some() && !g.hide_end && g.tree.take().is_some_and(|t| t.pick.is_some()) { ui.focus = 0 }
+    if let Some(t) = &g.tree { if t.pick.is_none() && (is_key_pressed(KeyCode::Escape) || keys::pressed(cfg, "tree")) { g.tree = None } } else if g.menu || (g.ended.is_some() && !g.hide_end) { if is_key_pressed(KeyCode::Escape) && ui.focus == 0 { if g.shortcuts.take().is_none() { g.menu = !g.menu } } } else { g.input(ui, cfg, audio) }
     g.update(dt, net.as_deref_mut(), audio, art);
     clear_background(BLACK);
     g.draw(art, dt, ui.mouse);
@@ -237,7 +329,7 @@ fn frame(g: &mut Game, ui: &mut ui::Ui, art: &mut Art, audio: &mut sound::Audio,
 }
 
 fn demo(seats: usize, pop: u16, map: MapKind, seed: u64) -> Game {
-    let s = Setup { map, seed, pop, seats: (0..seats).map(|i| Seat { civ: i as u8 % 8, team: (i % 2) as u8, ai: 3 }).collect() };
+    let s = Setup { map, seed, pop, seats: (0..seats).map(|i| Seat { civ: i as u8 % CIVS.len() as u8, team: (i % 2) as u8, ai: 3, boost: 0 }).collect() };
     let names = s.seats.iter().map(|x| format!("{} AI", CIVS[x.civ as usize].name)).collect();
     let mut g = Game::new(&s, 0, names, Link::Local { acc: 0.0, speed: 1.0, paused: false, pending: vec![] }, false);
     g.watch = true;
@@ -259,6 +351,9 @@ async fn bench(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config) {
         let ids: Vec<u32> = (0..290).map(|i| g.w.add_unit(p, kinds[i as usize % 6], at(h.0) + i % 20 * 800, at(h.1) + i / 20 * 800)).collect();
         g.w.step(&ids.chunks(60).map(|x| (p, Command::Order { ids: x.to_vec(), act: Act::Move { x: c, y: c, fx: 0, fy: 0, attack: true, width: 0 }, queued: false })).collect::<Vec<_>>());
     }
+    let t = std::time::Instant::now();
+    art.equip(g.w.players.iter().map(|p| p.civ));
+    println!("pictures of {} peoples loaded in {:.0} ms, {:.0} MB of textures", art.civs.len(), t.elapsed().as_secs_f64() * 1000.0, art.weight() / 1e6);
     println!("{} entities, {}x{} window, light graphics: {}", g.w.iter().count(), screen_width(), screen_height(), is_low(&cfg));
     for (label, zoom) in [("close", 0.8), ("far", 0.34)] {
         g.focus(c as f32 / FP as f32, c as f32 / FP as f32);
@@ -369,6 +464,30 @@ fn errands(g: &mut Game) {
     g.focus(c as f32, c as f32);
 }
 
+/// The same for farms: a mill with villagers sent to lay out fields around it, `--ticks` later, and what the next click would do.
+fn farming(g: &mut Game) {
+    let c = g.w.map.n / 2;
+    for t in 0..g.w.map.res.len() { let (x, y) = g.w.map.xy(t); if (x - c).abs() < 13 && (y - c).abs() < 13 && g.w.map.occ[t] == 0 { g.w.map.res[t] = sim::map::R_NONE; g.w.map.terrain[t] = GRASS } }
+    g.w.add_building(0, Kind::Mill, c, c, true);
+    let ids: Vec<u32> = (0..6).map(|i| g.w.add_unit(0, Kind::Villager, (c - 1 + i) * FP, (c + 3) * FP)).collect();
+    g.w.players[0].res = [2000; 4];
+    g.view.remember(&g.w);
+    g.w.step(&[]);
+    let sites = fields::lay(&g.w, 0, vec2(c as f32 + 4.0, c as f32 + 1.0), 4);
+    let all: Vec<_> = sites.iter().zip(&ids).map(|(s, id)| (0, Command::Place { ids: vec![*id], kind: Kind::Farm, x: s.0, y: s.1, queued: false })).collect();
+    g.w.step(&all);
+    // The fields are at different stages.
+    for i in 0..arg("--ticks").and_then(|s| s.parse().ok()).unwrap_or(200) {
+        g.view.remember(&g.w);
+        g.w.step(&[]);
+        if i == 60 { let f: Vec<u32> = g.w.iter().filter(|e| e.kind == Kind::Farm && !e.done).map(|e| e.id).collect(); for (i, id) in f.into_iter().enumerate() { g.w.get_mut(id).unwrap().work += i as i32 * 90 } }
+    }
+    g.sel = ids.iter().copied().collect();
+    g.group(1, false);
+    g.sel = ids[4..].iter().copied().collect();
+    g.focus(c as f32 + 1.0, c as f32 + 1.0);
+}
+
 /// The same for water and fire: a harbour on a beach, ships under way in every heading, and buildings at every stage of ruin.
 fn harbour(g: &mut Game) {
     let c = g.w.map.n / 2;
@@ -451,7 +570,7 @@ fn fleet(g: &mut Game) {
             let (x, y) = at(d * 4 - 14, i as i32 * 7 - 18);
             let id = w.add_unit(0, k, x, y);
             let e = w.get_mut(id).unwrap();
-            e.hold = true;
+            e.stance = Stance::Hold;
             e.face = [(724, 724), (0, 1024), (-724, 724), (-1024, 0), (-724, -724), (0, -1024), (724, -724), (1024, 0)][d as usize];
         }
     }
@@ -477,31 +596,152 @@ fn fleet(g: &mut Game) {
     g.focus(c as f32, c as f32);
 }
 
+/// Two small armies that run into each other: foot in the middle, riders on the wing, archers behind, and engines at a house.
+fn clash(g: &mut Game) {
+    clear(g);
+    let c = g.w.map.n / 2;
+    let w = &mut g.w;
+    // Rows and columns of the screen, not of the map.
+    let at = |col: f32, row: f32| (((c as f32 * 2.0 + row + col) * FP as f32 / 2.0) as i32, ((c as f32 * 2.0 + row - col) * FP as f32 / 2.0) as i32);
+    use Kind::*;
+    let mut orders = vec![];
+    let act = |ids, to: (i32, i32)| Command::Order { ids, act: Act::Move { x: to.0, y: to.1, fx: 0, fy: 0, attack: true, width: 0 }, queued: false };
+    for (p, side) in [(0u8, -1.0f32), (1, 1.0)] {
+        for (kinds, col, row, step) in [(&[Militia, Spearman, Militia, Samurai, Militia, Spearman][..], 3.4, -1.6, 0.95), (&[Knight, Scout, Knight], 9.0, -4.6, 1.1), (&[Archer, AxeThrower, Archer, Skirmisher, Archer], 5.4, -1.4, 1.1)] {
+            for (i, &k) in kinds.iter().enumerate() {
+                let row = row + i as f32 * step;
+                let (x, y) = at(side * col, row);
+                let id = w.add_unit(p, k, x, y);
+                orders.push((p, act(vec![id], at(-side * 2.0, row))));
+            }
+        }
+    }
+    let (x, y) = at(4.0, 6.5);
+    let house = w.add_building(1, House, x / FP, y / FP, true);
+    for (k, col, row) in [(Ram, 0.6, 6.2), (Mangonel, -4.6, 5.2), (Archer, -2.4, 6.6), (Archer, -1.6, 7.4), (Militia, 2.0, 4.6)] {
+        let (x, y) = at(col, row);
+        let id = w.add_unit(0, k, x, y);
+        orders.push((0, Command::Order { ids: vec![id], act: Act::Target(house), queued: false }));
+    }
+    g.view = view::View::new(&g.w);
+    g.view.remember(&g.w);
+    g.w.step(&orders);
+    g.focus(c as f32, c as f32);
+}
+
+/// Bare ground in the middle of the map, and nobody who thinks for himself.
+fn clear(g: &mut Game) {
+    let c = g.w.map.n / 2;
+    let w = &mut g.w;
+    for p in &mut w.players { p.ai = None }
+    for (x, y) in (-24..24).flat_map(|y| (-24..24).map(move |x| (x, y))) {
+        let t = w.map.idx(c + x, c + y);
+        w.map.terrain[t] = if x + y > 5 { DIRT } else { GRASS };
+        if w.map.occ[t] == 0 { w.map.res[t] = R_NONE }
+    }
+}
+
+/// What allies share, with `--players 4`: carts between two markets, an embassy, a camp, and an enemy house both are attacking.
+fn allied(g: &mut Game) {
+    clear(g);
+    let c = g.w.map.n / 2;
+    let w = &mut g.w;
+    let at = |col: f32, row: f32| (((c as f32 * 2.0 + row + col) * FP as f32 / 2.0) as i32, ((c as f32 * 2.0 + row - col) * FP as f32 / 2.0) as i32);
+    use Kind::*;
+    let mut built = vec![];
+    for (p, kind, col, row) in [(0, Market, -11.0, 2.0), (2, Market, 11.0, 2.0), (0, Castle, -9.0, -5.0), (2, House, 7.0, -5.0), (0, Embassy, 4.0, -4.0), (2, Camp, 0.5, -6.0), (1, Barracks, 0.0, 9.0)] {
+        let (x, y) = at(col, row);
+        built.push(w.add_building(p, kind, x / FP, y / FP, true));
+    }
+    w.get_mut(built[4]).unwrap().host = 3;
+    for p in &mut w.players { p.age = 2; p.res = [900; 4]; }
+    let mut orders = vec![];
+    for i in 0..5 {
+        let (x, y) = at(-7.0 + i as f32 * 3.0, 2.0);
+        let id = w.add_unit(0, TradeCart, x, y);
+        orders.push((0, Command::Order { ids: vec![id], act: Act::Target(built[1]), queued: false }));
+    }
+    for (p, k, col, row) in [(0, Ram, -3.0, 9.0), (2, Mangonel, 6.0, 9.0), (0, Longbowman, -4.0, 7.5), (0, Longbowman, -4.5, 8.5), (2, Archer, 5.0, 7.5)] {
+        let (x, y) = at(col, row);
+        let id = w.add_unit(p, k, x, y);
+        orders.push((p, Command::Order { ids: vec![id], act: Act::Target(built[6]), queued: false }));
+    }
+    g.view = view::View::new(&g.w);
+    g.view.remember(&g.w);
+    g.w.step(&orders);
+    g.focus(c as f32 + 0.5, c as f32 + 0.5);
+}
+
+/// Stones, arrows and a ram against a tower, a wall and houses, some of them about to fall, for judging impacts and ruins.
+fn siege(g: &mut Game) {
+    clear(g);
+    let c = g.w.map.n / 2;
+    let w = &mut g.w;
+    let at = |col: f32, row: f32| (((c as f32 * 2.0 + row + col) * FP as f32 / 2.0) as i32, ((c as f32 * 2.0 + row - col) * FP as f32 / 2.0) as i32);
+    use Kind::*;
+    let mut orders = vec![];
+    for (kind, col, row, hp, foes) in [
+        (Tower, 5.0, -4.0, 60, &[(Trebuchet, -7.0, -4.0)][..]),
+        (Barracks, 6.0, 4.5, 90, &[(Mangonel, -3.5, 3.6), (Mangonel, -3.0, 5.2)]),
+        (House, 1.0, 7.5, 2000, &[(Ram, -1.6, 7.4), (Archer, -4.0, 7.0), (Archer, -4.6, 7.8), (Archer, -3.6, 8.4)]),
+    ] {
+        let (x, y) = at(col, row);
+        let to = w.add_building(1, kind, x / FP, y / FP, true);
+        w.get_mut(to).unwrap().hp = hp;
+        for &(k, col, row) in foes { let (x, y) = at(col, row); let id = w.add_unit(0, k, x, y); orders.push((0, Command::Order { ids: vec![id], act: Act::Target(to), queued: false })) }
+    }
+    g.view = view::View::new(&g.w);
+    g.view.remember(&g.w);
+    g.w.step(&orders);
+    g.focus(c as f32, c as f32);
+}
+
 /// Saves a picture of a computer match for checking the art and interface:
-/// `--shot FILE [--minutes N] [--players N] [--map 0..2] [--zoom Z] [--select KIND | army] [--menu TAB] [--stage | --harbour | --fleet | --quarter] [--civ N] [--age N] [--warm N] [--frames N]`.
+/// `--shot FILE [--minutes N] [--players N] [--map 0..2] [--zoom Z] [--select KIND | army] [--menu TAB] [--open SAVED] [--chat] [--paused | --paused-online] [--game-menu] [--tree [PLAYER]] [--copies N] [--find TEXT] [--clicks "X,Y X,Y"] [--server HOST] [--right PIXELS] [--ui SCALE] [--mx X --my Y] [--stage | --harbour | --fleet | --quarter | --clash | --siege | --allied] [--bell] [--civ N] [--age N] [--warm N] [--frames N]`.
 /// With `--frames` the last N of them, a twentieth of a second apart, go to FILE with a number before the extension.
 async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &str) {
     cfg.edge_scroll = false;
     let num = |n: &str, d: f32| arg(n).and_then(|s| s.parse().ok()).unwrap_or(d);
-    let mut ui = ui::Ui::new(1.0);
+    let mut ui = ui::Ui::new(num("--ui", 1.0));
+    // Places to click on, one after the other, half a second apart; then the mouse rests at --mx, --my.
+    let clicks: Vec<Vec2> = arg("--clicks").unwrap_or_default().split(' ').filter_map(|p| p.split_once(',').and_then(|(x, y)| Some(vec2(x.parse().ok()?, y.parse().ok()?)))).collect();
+    let point = |ui: &mut ui::Ui, i: usize, x: f32, y: f32| match clicks.get(i / 30) { Some(p) => (ui.mouse, ui.click) = (*p, i % 30 == 5), None => ui.mouse = vec2(num("--mx", x), num("--my", y)) };
+    let tree = || tree::Tree { scroll: vec2(num("--right", 0.0), 0.0), ..tree::Tree::new(num("--civ", 0.0) as usize % CIVS.len(), None) };
     if let Some(tab) = arg("--menu") {
         let mut m = Menu::new();
-        m.tab = match tab.as_str() { "solo" => Tab::Solo, "civs" => Tab::Civs, "settings" => Tab::Settings, "keys" => Tab::Keys, "online" => Tab::Online, _ => Tab::Home };
-        for _ in 0..3 { next_frame().await; ui.begin(); m.draw(&mut ui, art, audio, &mut cfg, &mut None); art.layer() }
+        m.tab = match tab.as_str() { "solo" => Tab::Solo, "saves" => { m.shelf.scan(&cfg.saves); Tab::Saves } "civs" => { m.show_picker(num("--civ", 0.0) as u8, num("--copies", 1.0) as usize, arg("--find").unwrap_or_default()); Tab::Civs } "tree" => Tab::Tree, "settings" => Tab::Settings, "keys" | "letters" => Tab::Keys, "online" => Tab::Online, _ => Tab::Home };
+        if tab == "letters" { m.editor.page = 2 }
+        m.tree = tree();
+        // With a server given, a private game with a computer player in it.
+        let mut net = arg("--server").and_then(|a| Client::connect(&a, cfg.secret, &cfg.name).ok());
+        while let Some(n) = net.as_mut().filter(|n| n.room.as_ref().is_none_or(|r| r.seats.len() < 2)) {
+            n.poll();
+            if n.connected() { let room = n.room.is_some(); n.ask(if room { net::LobbyReq::AddAi { level: 2 } } else { net::LobbyReq::Create { map: MapKind::Plains, pop: 300 } }); for _ in 0..30 { n.poll(); next_frame().await } }
+            next_frame().await
+        }
+        for i in 0..3 + clicks.len() * 30 { next_frame().await; if let Some(n) = &mut net { n.poll() } ui.begin(); point(&mut ui, i, -1.0, -1.0); m.draw(&mut ui, art, audio, &mut cfg, &mut net); ui.draw_tip(art); art.layer() }
     } else {
-        let mut g = demo(num("--players", 2.0) as usize, 300, MAP_KINDS[num("--map", 0.0) as usize % 3], num("--seed", 1.0) as u64);
-        g.watch = flag("--reveal");
+        let open = arg("--open").map(|f| Game::open(saves::load_now(std::path::Path::new(&f)).unwrap(), false));
+        let opened = open.is_some();
+        let mut g = open.unwrap_or_else(|| demo(num("--players", 2.0) as usize, 300, MAP_KINDS[num("--map", 0.0) as usize % 3], num("--seed", 1.0) as u64));
+        if !opened { g.watch = flag("--reveal") }
         // The first player's architecture.
-        g.w.players[0].civ = num("--civ", 0.0) as usize % CIVS.len();
+        if !opened { g.w.players[0].civ = num("--civ", 0.0) as usize % CIVS.len() }
         for _ in 0..(num("--minutes", 0.0) * 1200.0) as u32 { g.view.remember(&g.w); g.w.step(&[]) }
+        // Villagers in shelter.
+        if flag("--bell") { g.w.players[0].ai = None; for i in 0..300 { g.view.remember(&g.w); g.w.step(if i == 0 { &[(0, Command::Bell(true))] } else { &[] }) } }
         if flag("--stage") { stage(&mut g) }
         if flag("--quarter") { quarter(&mut g) }
         if flag("--fleet") { fleet(&mut g) }
+        if flag("--clash") { clash(&mut g) }
+        if flag("--siege") { siege(&mut g) }
+        if flag("--allied") { allied(&mut g) }
         if flag("--harbour") {
             harbour(&mut g);
             // Two buildings and a ship come down as the picture starts.
             if flag("--fall") { let c = g.w.map.n / 2 * FP; for (k, x, y) in [(Kind::House, 18, -6), (Kind::TownCenter, 18, 4), (Kind::Galley, -4, 9)] { g.view.fell(art, &g.w, k, 0, c - x * FP, c + y * FP, (1024, 0)) } }
         }
+        if flag("--farming") { farming(&mut g) }
         if flag("--orders") { errands(&mut g) }
         if let (true, game::Link::Local { paused, .. }) = (flag("--paused"), &mut g.link) { *paused = true }
         if let Some(a) = arg("--age") { g.w.players[0].age = a.parse().unwrap() }
@@ -521,12 +761,16 @@ async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &s
         cfg.classic = flag("--classic");
         if flag("--page") { g.page = Page::Military }
         if flag("--ally") { let id = g.w.iter().find(|e| e.owner == 2 && e.kind.is_building()).map(|e| e.id); g.sel = id.into_iter().collect() }
+        if let Some(p) = arg("--tree") { g.tree = Some(p.parse().map_or_else(|_| tree(), |p| tree::Tree { scroll: tree().scroll, ..tree::Tree::of(&g, p) })) }
         if flag("--end") { g.ended = Some(true) }
         if let (Some(x), Some(y)) = (arg("--x"), arg("--y")) { g.focus(x.parse().unwrap(), y.parse().unwrap()) }
+        if flag("--chat") { talk::example(&mut g, &mut ui) }
+        if flag("--game-menu") { g.menu = true }
+        if flag("--paused-online") { (g.link, g.pause, g.pauses) = (Link::Net { cursor: 0 }, Some(net::Pause { seat: 1, left: 161, resuming: false }), 2) }
         let (frames, warm) = (num("--frames", 0.0) as usize, num("--warm", 40.0) as usize);
         for i in 0..warm + frames {
             if i >= warm { get_screen_data().export_png(&file.replace(".png", &format!("{:02}.png", i - warm))) }
-            next_frame().await; ui.begin(); ui.mouse = vec2(num("--mx", 640.0), num("--my", 360.0)); frame(&mut g, &mut ui, art, audio, &mut cfg, None, 0.05)
+            next_frame().await; ui.begin(); point(&mut ui, i, 640.0, 360.0); frame(&mut g, &mut ui, art, audio, &mut cfg, None, 0.05)
         }
     }
     get_screen_data().export_png(file);

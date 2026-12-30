@@ -6,6 +6,7 @@ use std::collections::HashSet;
 
 pub const WALK: &str = "i_flag";
 pub const FIGHT: &str = "i_attack";
+pub const TRADE: &str = "i_buy";
 
 /// A place on somebody's way: where, the icon that says what for, and its colour.
 type Stop = (Vec2, &'static str, Color);
@@ -40,6 +41,8 @@ fn stop(w: &World, me: u8, o: &Order) -> Option<Stop> {
         Order::Build(id) => of(id, "i_build")?,
         Order::DropOff(id) => of(id, "i_barrow")?,
         Order::Butcher(id) => of(id, "i_food")?,
+        Order::Enter(id) => of(id, WALK)?,
+        Order::Trade { home, far, back } => of(if back { home } else { far }, TRADE)?,
         Order::Idle => return None,
     };
     Some((vec2(x as f32, y as f32) / FP as f32, icon, tint(icon)))
@@ -107,11 +110,12 @@ pub fn sign(art: &mut Art, at: Vec2, icon: &str, c: Color, a: f32, number: Optio
     art.icon(art.get(icon), Rect::new(at.x - 11.0, at.y - 11.0, 22.0, 22.0), Color { a, ..if icon == WALK { c } else { WHITE } }, 1.0);
     if let Some(n) = number { digits(art, at + vec2(14.0, 17.0), n, 17.0, a) }
 }
-fn digits(art: &mut Art, at: Vec2, n: usize, size: f32, a: f32) {
-    let s = n.to_string();
-    let x = at.x - art.width(&s, size, true) / 2.0;
-    for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] { art.text(&s, x + dx, at.y + dy, size, Color::new(0.0, 0.0, 0.0, a), true); }
-    art.text(&s, x, at.y, size, Color { a, ..WHITE }, true);
+pub fn digits(art: &mut Art, at: Vec2, n: usize, size: f32, a: f32) { label(art, at, &n.to_string(), size, Color { a, ..WHITE }) }
+/// Outlined text, centred.
+pub fn label(art: &mut Art, at: Vec2, s: &str, size: f32, c: Color) {
+    let x = at.x - art.width(s, size, true) / 2.0;
+    for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] { art.text(s, x + dx, at.y + dy, size, Color::new(0.0, 0.0, 0.0, c.a), true); }
+    art.text(s, x, at.y, size, c, true);
 }
 
 /// What a unit is doing, for its panel.
@@ -121,13 +125,17 @@ pub fn words(w: &World, me: u8, e: &Ent) -> (String, Color) {
         _ if e.returning => format!("Bringing {} in", ["food", "wood", "gold", "stone"][stock_of(e.carry_res)]),
         Order::Idle | Order::Go { .. } if e.target != 0 => format!("Fighting: {}", name(e.target)),
         Order::Idle => return if e.kind == Kind::Villager { ("Idle: right-click something to work on".into(), BAD) } else { ("Waiting for orders".into(), DIM) },
+        Order::Go { .. } if e.patrol => "On patrol".into(),
         Order::Go { attack, .. } => if attack { "Marching to attack" } else { "On the way" }.into(),
         Order::Attack(id) => format!("Attacking: {}", name(id)),
         Order::Gather { r, .. } => match r { R_TREE => "Cutting wood", R_GOLD => "Mining gold", R_STONE => "Mining stone", R_BERRY => "Picking berries", R_FISH => "Fishing", _ => "Hunting" }.into(),
         Order::Farm(_) => "Farming".into(),
+        Order::Build(id) if w.get(id).is_some_and(|b| b.kind == Kind::Farm && !b.done) => "Laying out a farm".into(),
         Order::Build(id) => format!("{}: {}", if w.get(id).is_some_and(|b| b.done) { "Repairing" } else { "Building" }, name(id)),
         Order::DropOff(_) => "Bringing goods in".into(),
         Order::Butcher(_) => "Butchering".into(),
+        Order::Enter(id) => format!("Taking shelter: {}", name(id)),
+        Order::Trade { home, far, .. } => match (w.get(home), w.get(far)) { (Some(a), Some(b)) => format!("Trading: {} gold a trip", w.worth(me, a, b)), _ => "Looking for a market".into() },
     };
     let c = if e.target != 0 || matches!(e.order, Order::Attack(_)) { BAD } else { GOOD };
     (match e.queue.len() { 0 => s, 1 => format!("{s}, then 1 more order"), n => format!("{s}, then {n} more orders") }, c)
@@ -138,7 +146,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_route_lists_every_stop_and_hides_lost_targets() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let id = w.iter().find(|e| e.owner == 0 && e.kind == Kind::Villager).unwrap().id;
         let foe = w.iter().find(|e| e.owner == 1 && e.kind == Kind::Villager).unwrap().id;
         let tree = w.map.res.iter().position(|r| *r == R_TREE).unwrap();

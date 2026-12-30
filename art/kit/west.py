@@ -501,3 +501,13 @@ SHEETS=dict(
     ("rubble",rubble,2,"remains of a collapsed house: low heap of irregular broken field stones of many sizes and crumbled mortar (no neat cubes), split and charred beams and a few broken clay tiles, ragged stumps of two walls; no magenta cloth"),
     ("materials",materials,1,"stock of building material: pile of dressed stone blocks, three trunks, a crate; no magenta cloth")],
 )
+# --- embassy ----------------------------------------------------------------------------------------------------------------
+def embassy(k):                                         # guest hall: arcade below, timbered hall above, stepped gable to the sun
+    k.box(.78,.6,0,1.88,1.85,.62,'stone'); arcade(k,'y',.55,.6,1.85,3,.62,w=.09,t=.1); k.box(.55,.6,.62,1.88,1.85,.7,'stone'); k.box(.5,.55,0,.8,1.88,.05,'stone')
+    k.box(.6,.64,.7,1.86,1.81,1.22,'wall'); frame(k,.6,.64,1.86,1.81,.7,1.22,.3); k.gable(.68,.64,1.88,1.81,1.22,.78,'x','tile','stone',.08)
+    for i in range(5): k.box(.58,.6+i*.125,1.22+i*.17,.7,1.85-i*.125,1.39+i*.17,'stone')
+    for u in (.85,1.225,1.6): k.box(.565,u-.09,.84,.6,u+.09,1.1,'dark')
+    k.box(.56,1.15,1.42,.6,1.3,1.68,'dark'); door(k,'x',.78,1.225,.28,.46); door(k,'y',.6,1.25,.24,.44)
+    for u in (.95,1.55): k.box(u-.09,.6,.84,u+.09,.63,1.1,'dark')
+    k.box(1.02,.36,0,1.48,.6,.05,'stone'); envoy(k); k.box(.12,1.08,0,.5,1.37,.012,'rug'); chest(k,.35,.5); chest(k,.62,.25,0,.16,.24)
+SHEETS['west_embassy']=[("west_embassy",embassy,2,"stately guest hall of dressed grey stone with a row of three round arches along the front, timber-framed cream plastered upper hall with tall glazed windows, steep clay tile roof between stepped stone gables, stone paving and a dull red carpet before the door; on each side of the front a tall pole with one long narrow flat magenta banner, two closed gift chests in the forecourt; a dignified guest house for foreign envoys, no religious signs, no chimney, no workshop clutter")]

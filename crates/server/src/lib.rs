@@ -2,7 +2,7 @@
 //! turn number every 50 ms and forwards them. It waits for nobody, so one bad connection cannot slow a match.
 //! The full command log of each match is kept, which is all a player needs to reconnect.
 use net::*;
-use sim::{command::MAX_IDS, Command, MapKind, Seat, Setup, CIVS, MAP_KINDS};
+use sim::{Command, MapKind, Seat, Setup, CIVS, MAP_KINDS};
 use std::{
     collections::{hash_map::RandomState, BTreeMap, HashMap},
     hash::BuildHasher,
@@ -11,6 +11,9 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
+
+/// A people for whoever has not chosen one.
+fn draw_lot() -> u8 { (random() % CIVS.len() as u64) as u8 }
 
 const TURN: Duration = Duration::from_millis(TURN_MS);
 const OFFLINE: Duration = Duration::from_secs(5);
@@ -27,6 +30,16 @@ const LOG_RATE: usize = 400;
 const LOG_BURST: usize = 32_000;
 /// Packets sent per turn to someone catching up.
 const BURST: usize = 8;
+/// Chat and signals: one line per this long, with a few saved up.
+const TALK_EVERY: Duration = Duration::from_secs(1);
+const TALK_BURST: u32 = 5;
+/// A signal older than this no longer means anything.
+const SIGNAL: Duration = Duration::from_secs(5);
+/// Pauses each player has in a match, how long one lasts at most, when others may end it, and the warning before play goes on.
+const PAUSES: u8 = 3;
+const LONGEST_PAUSE: Duration = Duration::from_secs(180);
+const PAUSER_ONLY: Duration = Duration::from_secs(5);
+const COUNTDOWN: Duration = Duration::from_secs(3);
 
 struct Session {
     secret: u64,
@@ -39,6 +52,8 @@ struct Session {
     room: Option<String>,
     queue: Option<(Mode, u8, Instant)>,
     error: String,
+    /// When everything this player said is paid for.
+    talk: Instant,
     // Match progress
     cmd_ack: u32,
     entries: u32,
@@ -48,7 +63,9 @@ struct Session {
     winner: Option<u8>,
 }
 
-struct Slot { name: String, civ: u8, team: u8, ai: u8, token: Option<u64> }
+struct Slot { name: String, civ: u8, team: u8, ai: u8, boost: u8, token: Option<u64> }
+
+struct Halt { seat: u8, since: Instant, resume: Option<Instant> }
 
 struct Room {
     map: MapKind,
@@ -58,9 +75,14 @@ struct Room {
     players: Vec<(u64, u8)>,
     host: u64,
     ranked: bool,
-    chat: Vec<String>,
+    /// When and by which team each line was said.
+    chat: Vec<(Instant, u8, Line)>,
+    said: u32,
     game: Option<Setup>,
     turn: u32,
+    pause: Option<Halt>,
+    /// Pauses used, by seat.
+    pauses: [u8; MAX_SEATS],
     log: Vec<(u32, u8, Command)>,
     hashes: BTreeMap<u32, u64>,
     desync: bool,
@@ -79,12 +101,13 @@ pub struct Server {
     key: RandomState,
     /// Lobby snapshots sent.
     seq: u32,
+    pub longest_pause: Duration,
 }
 
 impl Server {
     pub fn new(sock: UdpSocket, file: Option<PathBuf>) -> Server {
         let ratings = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| decode(&b)).unwrap_or_default();
-        Server { sock, sessions: HashMap::new(), by_secret: HashMap::new(), rooms: HashMap::new(), ratings, file, key: RandomState::new(), seq: 0 }
+        Server { sock, sessions: HashMap::new(), by_secret: HashMap::new(), rooms: HashMap::new(), ratings, file, key: RandomState::new(), seq: 0, longest_pause: LONGEST_PAUSE }
     }
 
     pub fn run(mut self) -> io::Result<()> {
@@ -129,7 +152,7 @@ impl Server {
                         self.by_secret.insert(secret, t);
                         self.sessions.insert(t, Session {
                             secret, session, name: String::new(), addr: from, heard: now, told: now - TURN * 100, req_ack: 0, room: None, queue: None,
-                            error: String::new(), cmd_ack: 0, entries: 0, turn: 0, clock: 0, budget: LOG_BURST, winner: None,
+                            error: String::new(), talk: now, cmd_ack: 0, entries: 0, turn: 0, clock: 0, budget: LOG_BURST, winner: None,
                         });
                         t
                     }
@@ -176,6 +199,7 @@ impl Server {
                     if let Command::Direct { player, .. } = c {
                         if !host || room.slots.get(player as usize).is_none_or(|x| x.ai == 0) { continue }
                     }
+                    if c == Command::Resign { room.pauses[seat] = PAUSES }
                     room.log.push((room.turn, seat as u8, c));
                 }
                 if (1..=room.turn).contains(&hash.0) {
@@ -212,13 +236,13 @@ impl Server {
     fn lobby(&mut self, token: u64, r: LobbyReq) -> Result<(), &'static str> {
         let s = &self.sessions[&token];
         let (name, code) = (s.name.clone(), s.room.clone());
-        let new_slot = |civ: u8, team: u8| Slot { name: name.clone(), civ: civ.min(CIVS.len() as u8 - 1), team, ai: 0, token: Some(token) };
+        let new_slot = |civ: u8, team: u8| Slot { name: name.clone(), civ: civ.min(CIVS.len() as u8 - 1), team, ai: 0, boost: 0, token: Some(token) };
         match r {
             LobbyReq::Create { map, pop } => {
                 self.leave(token);
                 if self.rooms.len() >= MAX_ROOMS { return Err("The server is full.") }
                 let mut room = Room::new(map, pop, token);
-                room.slots.push(new_slot((random() % 8) as u8, 0));
+                room.slots.push(new_slot(draw_lot(), 0));
                 let code = self.new_code();
                 self.rooms.insert(code.clone(), room);
                 self.sessions.get_mut(&token).unwrap().room = Some(code);
@@ -233,7 +257,7 @@ impl Server {
                 self.leave(token);
                 let room = self.rooms.get_mut(&c).ok_or("No game has that code.")?;
                 let team = (0..8).find(|t| room.slots.iter().all(|s| s.team != *t)).unwrap_or(0);
-                room.slots.push(new_slot((random() % 8) as u8, team));
+                room.slots.push(new_slot(draw_lot(), team));
                 self.sessions.get_mut(&token).unwrap().room = Some(c);
                 return Ok(());
             }
@@ -247,13 +271,36 @@ impl Server {
         }
         let room = code.and_then(|c| self.rooms.get_mut(&c)).ok_or("You are not in a game.")?;
         let me = room.slots.iter().position(|s| s.token == Some(token)).ok_or("You are not in a game.")?;
-        if let LobbyReq::Chat(t) = r {
-            let t = clean(&t, 120);
-            if !t.is_empty() { room.chat.push(format!("{name}: {t}")) }
-            if room.chat.len() > 5 { room.chat.remove(0); }
+        let playing = room.game.is_some();
+        let said = match &r {
+            LobbyReq::Chat { text, allies } => {
+                let mut t = clean(text, MAX_CHAT);
+                // Some scripts take four bytes a letter, and the newest line always has to fit in a packet.
+                while t.len() > 2 * MAX_CHAT { t.pop(); }
+                if t.is_empty() { return Ok(()) }
+                Some((*allies && playing, Talk::Text(t)))
+            }
+            LobbyReq::Signal { x, y } if playing && *x.max(y) < 1024 => Some((true, Talk::Signal(*x, *y))),
+            _ => None,
+        };
+        if let Some((allies, what)) = said {
+            let now = Instant::now();
+            let s = self.sessions.get_mut(&token).unwrap();
+            let paid = s.talk.max(now) + TALK_EVERY;
+            if paid > now + TALK_EVERY * TALK_BURST { return Err("Not so fast. Wait a moment before you say more.") }
+            s.talk = paid;
+            room.said += 1;
+            room.chat.push((now, room.slots[me].team, Line { n: room.said, seat: me as u8, name, allies, what }));
+            if room.chat.len() > 40 { room.chat.remove(0); }
+            self.tell_others(token);
             return Ok(());
         }
-        if room.game.is_some() { return Err("The game has already started.") }
+        if let (LobbyReq::Pause(on), true) = (&r, playing) {
+            // Only a change is told to everyone, so asking again and again reaches nobody.
+            if room.halt(me, *on)? { self.tell_others(token) }
+            return Ok(());
+        }
+        if playing { return Err("The game has already started.") }
         let civs = CIVS.len() as u8;
         let host = room.host == token;
         match r {
@@ -264,7 +311,7 @@ impl Server {
                 if room.slots.len() >= MAX_SEATS { return Err("The game is full.") }
                 let team = (0..8).find(|t| room.slots.iter().all(|s| s.team != *t)).unwrap_or(1);
                 let level = level.clamp(1, 3);
-                room.slots.push(Slot { name: ["Easy", "Standard", "Hard"][level as usize - 1].to_string() + " computer", civ: (random() % 8) as u8, team, ai: level, token: None });
+                room.slots.push(Slot { name: ["Easy", "Standard", "Hard"][level as usize - 1].to_string() + " computer", civ: draw_lot(), team, ai: level, boost: 0, token: None });
             }
             LobbyReq::RemoveSeat(i) if (i as usize) < room.slots.len() && i as usize != me => {
                 let gone = room.slots.remove(i as usize);
@@ -272,6 +319,7 @@ impl Server {
             }
             LobbyReq::SeatCiv { seat, civ } if civ < civs => if let Some(s) = room.slots.get_mut(seat as usize).filter(|s| s.ai > 0) { s.civ = civ },
             LobbyReq::SeatTeam { seat, team } if (team as usize) < MAX_SEATS => if let Some(s) = room.slots.get_mut(seat as usize) { s.team = team },
+            LobbyReq::SeatBoost { seat, boost } if boost <= sim::data::BOOST && boost % 5 == 0 => if let Some(s) = room.slots.get_mut(seat as usize) { s.boost = boost },
             LobbyReq::Rules { map, pop } => (room.map, room.pop) = (map, pop.clamp(50, sim::MAX_POP as u16)),
             LobbyReq::Start => {
                 if room.slots.iter().all(|s| s.team == room.slots[0].team) { return Err("Put players on at least two teams.") }
@@ -281,6 +329,12 @@ impl Server {
             _ => return Err("That is not possible."),
         }
         Ok(())
+    }
+
+    fn tell_others(&mut self, token: u64) {
+        let Some(room) = self.sessions[&token].room.as_ref().and_then(|c| self.rooms.get(c)) else { return };
+        let others: Vec<u64> = room.slots.iter().filter_map(|x| x.token).filter(|t| *t != token && self.sessions.get(t).is_some_and(|s| s.heard.elapsed() < OFFLINE)).collect();
+        for t in others { self.tell(t) }
     }
 
     fn new_code(&self) -> String {
@@ -312,12 +366,21 @@ impl Server {
         }
     }
 
-    /// Closes the current turn in every match and sends everyone what they are missing.
+    /// Closes the current turn in every match that is not paused and sends everyone what they are missing.
     fn turn(&mut self) {
         let now = Instant::now();
         for room in self.rooms.values_mut() {
             if room.game.is_none() { continue }
-            room.turn += 1;
+            if let Some(p) = &mut room.pause {
+                if p.since.elapsed() >= self.longest_pause { p.resume.get_or_insert(now + COUNTDOWN); }
+                if p.resume.is_some_and(|t| now >= t) {
+                    room.pause = None;
+                    // Everyone hears of it below, in this same turn.
+                    for t in room.slots.iter().filter_map(|s| s.token) { if let Some(s) = self.sessions.get_mut(&t) { s.told = now - TURN * 100 } }
+                }
+            }
+            let paused = room.pause.is_some();
+            if !paused { room.turn += 1 }
             let mut online = 0u8;
             for (i, s) in room.slots.iter().enumerate() {
                 if s.ai > 0 || s.token.and_then(|t| self.sessions.get(&t)).is_some_and(|s| s.heard.elapsed() < OFFLINE) { online |= 1 << i }
@@ -325,7 +388,8 @@ impl Server {
             }
             for t in room.slots.iter().filter_map(|s| s.token) {
                 let Some(s) = self.sessions.get_mut(&t) else { continue };
-                s.budget = (s.budget + LOG_RATE).min(LOG_BURST);
+                // Orders given during a pause all belong to one turn, which must not grow without end.
+                if !paused { s.budget = (s.budget + LOG_RATE).min(LOG_BURST) }
                 if s.heard.elapsed() > OFFLINE { continue }
                 let mut from = s.entries.min(room.log.len() as u32);
                 for _ in 0..BURST {
@@ -345,12 +409,17 @@ impl Server {
         self.seq += 1;
         let s = &self.sessions[&token];
         let room = s.room.as_ref().and_then(|c| Some((c, self.rooms.get(c)?))).map(|(code, r)| RoomView {
-            code: code.clone(), map: r.map, pop: r.pop, ranked: r.ranked, host: r.host == token, chat: r.chat.clone(), game: r.game.clone(),
+            code: code.clone(), map: r.map, pop: r.pop, ranked: r.ranked, host: r.host == token, chat: r.heard_by(token), game: r.game.clone(),
             me: r.slots.iter().position(|x| x.token == Some(token)).unwrap_or(0) as u8,
             seats: r.slots.iter().map(|x| SeatView {
-                name: x.name.clone(), civ: x.civ, team: x.team, ai: x.ai,
+                name: x.name.clone(), civ: x.civ, team: x.team, ai: x.ai, boost: x.boost,
                 online: x.ai > 0 || x.token.and_then(|t| self.sessions.get(&t)).is_some_and(|s| s.heard.elapsed() < OFFLINE),
             }).collect(),
+            pauses: r.slots.iter().position(|x| x.token == Some(token)).map_or(0, |i| PAUSES - r.pauses[i]),
+            pause: r.pause.as_ref().map(|p| Pause {
+                seat: p.seat, resuming: p.resume.is_some(),
+                left: p.resume.map_or(self.longest_pause.saturating_sub(p.since.elapsed()), |t| t.saturating_duration_since(Instant::now())).as_secs_f32().ceil() as u16,
+            }),
         });
         let mut m = ToClient::Lobby {
             seq: self.seq, ack: s.req_ack, rating: self.ratings.get(&s.secret).copied().unwrap_or(1000),
@@ -382,8 +451,8 @@ impl Server {
                 for (i, p) in g.iter().enumerate() {
                     // Strongest and weakest play together.
                     let team = if need == 2 { i as u8 } else { (i == 1 || i == 2) as u8 };
-                    let civ = if p.2 as usize >= CIVS.len() { (random() % 8) as u8 } else { p.2 };
-                    room.slots.push(Slot { name: self.sessions[&p.1].name.clone(), civ, team, ai: 0, token: Some(p.1) });
+                    let civ = if p.2 as usize >= CIVS.len() { draw_lot() } else { p.2 };
+                    room.slots.push(Slot { name: self.sessions[&p.1].name.clone(), civ, team, ai: 0, boost: 0, token: Some(p.1) });
                 }
                 room.start();
                 room.players = room.slots.iter().filter_map(|s| s.token).map(|t| self.sessions[&t].secret).zip(room.slots.iter().map(|s| s.team)).collect();
@@ -452,7 +521,7 @@ impl Session {
 impl Room {
     fn new(map: MapKind, pop: u16, host: u64) -> Room {
         Room {
-            map, pop: pop.clamp(50, sim::MAX_POP as u16), slots: vec![], players: vec![], host, ranked: false, chat: vec![], game: None, turn: 0, log: vec![],
+            map, pop: pop.clamp(50, sim::MAX_POP as u16), slots: vec![], players: vec![], host, ranked: false, chat: vec![], said: 0, game: None, turn: 0, pause: None, pauses: [0; MAX_SEATS], log: vec![],
             hashes: BTreeMap::new(), desync: false, active: Instant::now(), finished: None,
         }
     }
@@ -464,9 +533,38 @@ impl Room {
         teams.dedup();
         self.game = Some(Setup {
             map: self.map, seed: random() >> 1, pop: self.pop,
-            seats: self.slots.iter().map(|s| Seat { civ: s.civ, team: teams.iter().position(|t| *t == s.team).unwrap() as u8, ai: s.ai }).collect(),
+            seats: self.slots.iter().map(|s| Seat { civ: s.civ, team: teams.iter().position(|t| *t == s.team).unwrap() as u8, ai: s.ai, boost: s.boost }).collect(),
         });
         self.active = Instant::now();
+        self.chat.clear();
+    }
+
+    /// Pauses or resumes for a player; tells whether that changed anything.
+    fn halt(&mut self, me: usize, on: bool) -> Result<bool, &'static str> {
+        match &mut self.pause {
+            None if on => {
+                if self.pauses[me] >= PAUSES { return Err("You have no pauses left.") }
+                self.pauses[me] += 1;
+                self.pause = Some(Halt { seat: me as u8, since: Instant::now(), resume: None });
+            }
+            Some(p) if !on && p.resume.is_none() => {
+                if p.seat as usize != me && p.since.elapsed() < PAUSER_ONLY { return Err("Give them a moment: others can resume after five seconds.") }
+                p.resume = Some(Instant::now() + COUNTDOWN);
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// The newest lines a player may read, as many as fit in a packet beside everything else.
+    fn heard_by(&self, token: u64) -> Vec<Line> {
+        let team = self.slots.iter().find(|s| s.token == Some(token)).map(|s| s.team);
+        let mut size = 0;
+        let mut v: Vec<Line> = self.chat.iter().rev()
+            .filter(|(at, from, l)| (!l.allies || team == Some(*from)) && (matches!(l.what, Talk::Text(_)) || at.elapsed() < SIGNAL))
+            .take_while(|(_, _, l)| { let first = size == 0; size += encode(l).len(); first || size < PACKET / 2 }).map(|c| c.2.clone()).collect();
+        v.reverse();
+        v
     }
 
     /// One packet of the log from entry `from`, and where the next one starts.
@@ -485,32 +583,16 @@ impl Room {
     }
 }
 
-/// Memory a command takes in the log, or None if no honest game would send it.
-fn weigh(c: &Command) -> Option<usize> {
-    let on = |x: i32, y: i32| (-1024..1024).contains(&x) && (-1024..1024).contains(&y);
-    let ids = match c {
-        Command::Order { ids, .. } | Command::Delete { ids } => ids,
-        // Far enough off the map, tile arithmetic would wrap around and stop everyone's game.
-        Command::Place { ids, x, y, .. } if on(*x, *y) => ids,
-        Command::WallLine { ids, from, to, .. } if on(from.0, from.1) && on(to.0, to.1) => ids,
-        Command::Place { .. } | Command::WallLine { .. } => return None,
-        _ => return Some(std::mem::size_of::<(u32, u8, Command)>()),
-    };
-    (ids.len() <= MAX_IDS).then(|| std::mem::size_of::<(u32, u8, Command)>() + ids.len() * 4)
-}
-
-fn clean(s: &str, max: usize) -> String { s.chars().filter(|c| !c.is_control()).take(max).collect::<String>().trim().to_string() }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sim::{Act, Kind, Rng, World, ALL};
+    use sim::{Act, Kind, Rng, Shape, Stance, World, ALL};
 
     /// Every player's machine runs what the server lets through, so one bad command would end the match for all.
     #[test]
     fn no_relayed_command_can_crash_a_game() {
         for seed in 1..=6 {
-            let mut w = World::new(&Setup { map: MAP_KINDS[seed as usize % 3], seed, pop: 200, seats: (0..4).map(|i| Seat { civ: i, team: i % 2, ai: i / 2 }).collect() });
+            let mut w = World::new(&Setup { map: MAP_KINDS[seed as usize % 3], seed, pop: 200, seats: (0..4).map(|i| Seat { civ: i, team: i % 2, ai: i / 2, boost: 0 }).collect() });
             let mut r = Rng::new(seed);
             for p in &mut w.players { p.res = [100_000; 4]; p.age = 3 }
             for _ in 0..4000 {
@@ -524,10 +606,12 @@ mod tests {
                     let at = if r.below(2) == 0 { (x + r.range(-6, 6), y + r.range(-6, 6)) } else { (any(&mut r), any(&mut r)) };
                     let byte = if r.below(2) == 0 { r.below(8) } else { r.below(256) } as u8;
                     let queued = r.below(2) == 0;
-                    let c = match r.below(16) {
-                        0..=3 => Command::Order { ids, queued, act: match r.below(6) {
+                    let c = match r.below(19) {
+                        0..=3 => Command::Order { ids, queued, act: match r.below(10) {
+                            9 => Act::Scatter,
                             0 => Act::Move { x: at.0.saturating_mul(1024), y: at.1.saturating_mul(1024), fx: any(&mut r), fy: any(&mut r), attack: queued, width: any(&mut r) },
-                            1 => Act::Target(id), 2 => Act::Gather(any(&mut r) as u32), 3 => Act::Stop, 4 => Act::Hold, _ => Act::Capture(queued),
+                            1 => Act::Target(id), 2 => Act::Gather(any(&mut r) as u32), 3 => Act::Stop, 4 => Act::Stance([Stance::Aggressive, Stance::Defensive, Stance::Hold, Stance::Passive][byte as usize % 4]), 5 => Act::Enter(id),
+                            6 => Act::Patrol { x: at.0.saturating_mul(1024), y: at.1.saturating_mul(1024), side: at.0.saturating_mul(1024) }, 7 => Act::Form([Shape::Line, Shape::Box, Shape::Loose][byte as usize % 3]), _ => Act::Capture(queued),
                         } },
                         4 | 5 => Command::Place { ids, kind, x: at.0, y: at.1, queued },
                         6 => Command::WallLine { ids, kind: Kind::Wall, from: at, to: (any(&mut r), any(&mut r)), queued },
@@ -539,6 +623,9 @@ mod tests {
                         12 => if r.below(20) == 0 { Command::Delete { ids: vec![id] } } else { Command::Ask(byte) },
                         13 => if queued { Command::Buy(byte) } else { Command::Sell(byte) },
                         14 => Command::Tribute { to: byte, res: byte, amount: any(&mut r) as u16 },
+                        15 => Command::Release { at: id, who: near[r.below(near.len() as i32) as usize].0 * queued as u32 },
+                        16 => Command::Bell(queued),
+                        17 => Command::Donate { ids, to: byte },
                         _ => Command::Direct { player: 2 + byte % 2, plan: sim::Directive { economy: byte, navy: byte, siege: byte, aggression: byte, focus: byte, ..Default::default() } },
                     };
                     if weigh(&c).is_some() { cmds.push((r.below(8) as u8, c)) }

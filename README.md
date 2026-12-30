@@ -1,6 +1,6 @@
 # Age of Nations
 
-A fast 2D real-time strategy game in Rust, in the spirit of Age of Empires II: eight civilizations, counters, castles,
+A fast 2D real-time strategy game in Rust, in the spirit of Age of Empires II: thirty-two civilizations, counters, castles,
 ships, a live market, captives, monks, and ground that matters. Play against the computer or online with up to eight players.
 
 ![A town under siege](docs/battle.jpg)
@@ -68,12 +68,17 @@ Target minimum: a 5th-generation i5 with integrated graphics and 8 GB of memory,
 |---|---|
 | Select / select all of a kind on screen | click or drag / double-click |
 | Move, attack, gather, build | right-click |
+| Garrison | hold Alt and right-click your town center, castle or watch tower |
 | Queue orders, or train five | hold Shift |
 | Command buttons | `Q W E R T / A S D F G / Z X C V B`, by position |
 | Next idle villager / soldier | `.` / `,` |
 | Town center, barracks, stable… | `H`, `Ctrl+B`, `Ctrl+L`… (with Shift: select all of them) |
 | Control groups | `Ctrl+1`–`9`, then `1`–`9` |
 | Turn a gate while placing it | `Tab`, or drag |
+| Technology tree | `Ctrl+T` (`Cmd+T`), the button under the top bar, or Civilizations in the main menu |
+| Chat to everyone / to allies | `Enter` / `Shift+Enter`; `Tab` switches while typing |
+| Signal a place to allies | `Ctrl+F` or the flag by the small map, then click the map or the small map |
+| Pause | in the menu, or `Shift+P` |
 | Trade, borders, building grid, performance | `F2`, `F6`, `F7`, `F9` |
 
 All of these except the control groups can be rebound under Settings → Keys, which also switches the command buttons to classic letters.
@@ -82,11 +87,47 @@ All of these except the control groups can be rebound under Settings → Keys, w
 
 - Archers and siege reach farther from high ground, and everyone hits harder downhill. Attacks from the side or behind hurt more.
 - **Capture** makes ground melee soldiers take villagers alive. Captives work for you, and can be taken back.
+- **Garrison**: town centers (15), watch towers (5) and castles (20) shelter villagers, foot soldiers, archers and monks; riders fit only
+  in castles, siege nowhere. Units inside are safe and heal slowly, archers and villagers add arrows, and everybody comes out if the building
+  falls. Click a picture in the building's panel to let one out. New units gather inside if you set the rally point on the building itself.
+- The **town bell** at the town center sends villagers into the nearest shelter with room; ring again and each returns to the work he left.
+- **Stances**: aggressive soldiers pursue, defensive ones return to their post after a short chase, those holding ground never move, passive
+  ones fight only when told to. A stance lasts until you change it. **Patrol** goes back and forth between two points.
+- **Dodging**: an arrow or boulder flies to a spot chosen when it was loosed, so whoever leaves its path in time is not hit. Standing still is
+  the worst thing to do under fire. **Ballistics** aims ahead of people walking in a straight line; changing direction still dodges.
+  **Scatter** (X) sends a selected group running apart. Archers reload while they walk, so shoot, step back and shoot again.
+- Groups march at the speed of the slowest, melee in front, archers behind, siege last, in a line, a box or a loose shape.
 - Monks convert anything that moves, ships included.
 - Gates open for you and your allies and close behind them, but anyone can slip through while they stand open. Lock one from its panel to stop everybody, yourself included.
-- Click an ally's building to send tribute.
+- **Pausing** an online match stops it for everybody. Each player can do so three times a match, for up to three minutes. Whoever paused can
+  end it at any time and everyone else after five seconds; play goes on after a count of three. Orders given meanwhile are carried out then.
+- The chat line also shows what was said before and has a button to mute each player.
+- Click an ally's building, or the gold beside his name in the score list, to send tribute. With units selected, the button next to it gives them to the ally for good; it
+  needs housing for them.
+- Click a player in the score list for his technology tree: what an opponent can develop and how to counter it, or how far you and your allies are.
+- **Trade carts** (Market, Feudal Age) go back and forth between your market and an ally's: one gold a trip for every tile beyond the first 12, and
+  10% on top for the ally (15% with Merchant Quarter). A robber gets the load.
+- **Joint siege**: while two allies attack the same building, each does 15% more damage to it, and they share the plunder.
+- **Embassy** (Feudal Age): goes on an ally's ground, one for each ally. While it stands, your castles train that ally's special unit, ten at a time.
+- **Last stand**: a player whose last town falls moves in with an ally, once a match: a camp, a few villagers and room for 20 people. A new town
+  center, which anyone without one can build in any age, ends that. A side has lost once nobody on it has a town of his own.
 - Market prices follow what everyone buys and sells.
+- Every people has its own elite unit, one technology nobody else gets, and gaps. The technology tree shows them; click an entry in a match to go to its building.
 - Fish and forests come back slowly if you leave some. Wild animals keep away from towns.
+
+### Saved matches and replays
+
+Save a match against the computer from its menu (`F10`). It is also saved every three minutes and when you leave or close
+the window; the last ten of these automatic saves are kept. Finished matches, online ones included, become replays:
+watch them paused or at 1, 2, 4 or 8 times the speed, seeing everything or only what one player saw (click a player in the list).
+Both are under **Saved matches and replays** in the main menu. The files can be passed on to friends; they lie in
+
+- Windows: `%APPDATA%\ageofnations\matches`
+- macOS: `~/Library/Application Support/ageofnations/matches`
+- Linux: `~/.local/share/ageofnations/matches`
+
+A file holds the settings and every command, and loading plays the match again, so a long one takes a moment: about
+half a minute of computing for an hour with eight players on a recent Mac. A file only works with the version of the game that made it.
 
 ## Host a server
 
@@ -97,7 +138,7 @@ or on any small Linux machine near your players:
     docker build -t aon-server .
     docker run -d --restart=always -p 4655:4655/udp -v aon:/data aon-server
 
-Open UDP 4655 in the firewall, then enter the address on the Online screen. The server only orders and relays commands;
+Open UDP 4655 in the firewall, then enter the address on the Online screen. The server only orders and relays commands, chat and signals;
 the game itself runs on the players' machines, so one core and a little memory go a long way. Latency is what matters:
 choose the region by where the players are. It must accept raw UDP, which ordinary Cloudflare Workers do not.
 
@@ -124,7 +165,9 @@ credentials are present, and it costs API credit:
     cargo run --release -p sim --bin arena -- balance 40    # win rate of every civilization
     cargo run --release -p sim --bin arena -- levels 24     # each difficulty against the next
     cargo run --release -p sim --bin arena -- growth 4      # population over time, 8 hard computers
-    cargo run --release -p client -- --smoke --server 127.0.0.1:4699    # plays, drops and rejoins online
+    cargo run --release -p client -- --smoke --server 127.0.0.1:4699    # plays, drops and rejoins online, then saves and replays
+    cargo run --release -p client -- --open FILE --shot PICTURE.png     # a picture of a saved match or replay
+    cargo test --release -p net -- --ignored --nocapture an_hour       # how long an hour with 8 players takes to load
     cargo run --release -p client -- --soundtrack DIR   # writes the original songs as WAV
 
 | Crate | |
@@ -135,33 +178,38 @@ credentials are present, and it costs API credit:
 | `client` | drawing, interface, sound and music, optional Claude strategy |
 | `spritegen` | makes the art |
 
-Any change to `sim` changes the rules for everyone in a match: bump `VERSION` in `net` so old clients are refused.
+Any change to `sim` changes the rules for everyone in a match: bump `VERSION` in `net` so old clients, saved matches and replays are refused.
 
 ### Art
 
 The look, the prompts and the rendering rules are in [art/LOOK.md](art/LOOK.md).
 
-Buildings are blocks rendered in Blender (`art/kit`) with paint over them, in `art/town`; `cargo run --release -p spritegen -- pack` lays them
-on `town.png`, with their height in `height.png` and their shade and worn ground in `plot.png`. `ageofnations --shot FILE --quarter`
-saves a picture of all of them.
+Buildings are blocks rendered in Blender (`art/kit`) with paint over them, in `art/town`; `cargo run --release -p spritegen -- pack` puts
+every style in a file of its own in `assets/town`, `STYLE.png`, with heights in `STYLE.height.png` and shade and worn ground in
+`STYLE.plot.png` (`common` is what all share). The game loads the styles and special units of the peoples in the match and no
+others (`Art::equip`). `ageofnations --shot FILE --quarter` saves a picture of all buildings.
 
 `cargo run --release -p spritegen -- gen [names]` asks the Codex CLI to paint missing sheets into `art/raw`
 (needs `codex login`); `-- pack` cuts them into `assets/`. Units are modelled, posed and rendered by scripts in
 `art/blender`: `blender -b -P art/blender/units.py -- [names]` renders sheets into `art/raw/units`, and `pack` lays them on
-`assets/units0.png` and `units1.png`. Their clothes are painted: `units.py -- cards` draws a plain figure from four sides,
+`assets/units.png`; special units, in `art/raw/special`, get a file each in `assets/units`. Their clothes are painted: `units.py -- cards` draws a plain figure from four sides,
 `spritegen -- paint` has Codex paint over it, and the next render wraps the painting round the model.
 Last, `art/kit/paint_units.py` has every finished sheet painted over frame by frame; the sheets in git are those paintings, so render
 into a folder of your own before painting again.
 Ships are modelled in `art/kit/ships.py` and painted over by `art/kit/make_ships.py`, in eight directions, into `art/ships`.
 Walls and gates start as plain blocks (`walls.py`); `art/kit/paint_walls.py` has them painted and cuts them into
 `art/raw/walls`. `effects.py` paints flames, smoke and foam
-(`assets/effects.png`). All need Blender 5.3. All art, sound and music is original; fonts are under the OFL
+(`assets/effects.png`). All need Blender 5.3. All art and sound is original; fonts are under the OFL
 (`assets/fonts/OFL.txt`).
+
+The songs in `assets/music` were generated with Google's Lyria 4 from our own descriptions: `tools/songs.py OUTDIR all` makes
+them through OpenRouter (it costs money; read the top of the file first). Each part of the world has five: peace, a growing town, power, war and siege. They carry Google's SynthID mark and C2PA origin data: keep
+the files as they are. Without them the game performs its own simpler pieces, written as notes in `crates/client/src/music.rs`.
 
 ## Licence
 
 Everything made for this game is under the [MIT licence](LICENSE): code, art, sound and music. Much of the art was painted
-by an image model over our own 3D models. The fonts keep their own licence (`assets/fonts/OFL.txt`). `THIRD_PARTY.txt` holds
+by an image model over our own 3D models, and the songs in `assets/music` were generated by a music model. The fonts keep their own licence (`assets/fonts/OFL.txt`). `THIRD_PARTY.txt` holds
 the licences of the libraries; `python3 tools/licences.py` renews it.
 
 Age of Nations is an independent project. It is not connected with or endorsed by Microsoft, which owns Age of Empires, and

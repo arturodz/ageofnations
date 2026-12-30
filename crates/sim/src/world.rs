@@ -1,5 +1,5 @@
 //! World state and the tick loop.
-use crate::{ai::AiState, command::Command, data::*, map::*, market::Market, nav::Nav};
+use crate::{ai::AiState, command::Command, data::*, garrison::Work, map::*, market::Market, nav::Nav};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -16,7 +16,31 @@ pub enum Order {
     Build(u32),
     DropOff(u32),
     Butcher(u32),
+    /// Take shelter in a building.
+    Enter(u32),
+    /// Carry goods between a market of one's own and an ally's; `back` on the way home.
+    Trade { home: u32, far: u32, back: bool },
 }
+impl Order {
+    /// A walk of one's own, outside any formation.
+    pub fn go(x: i32, y: i32, attack: bool) -> Order { Order::Go { x, y, gx: x, gy: y, face: (0, 0), cap: 0, attack } }
+}
+
+/// What a soldier does about enemies nobody told it to fight.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Stance {
+    Aggressive,
+    /// Chases a short way, then returns to its post.
+    Defensive,
+    /// Fights what comes in reach but never chases.
+    Hold,
+    /// Fights only when told to.
+    Passive,
+}
+
+/// How a group lines up on the march.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Shape { Line, Box, Loose }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Item { Unit(Kind), Tech(u8), DeepMine }
@@ -40,7 +64,14 @@ pub struct Ent {
     pub target: u32,
     pub cooldown: i32,
     pub anim: Anim,
-    pub hold: bool,
+    pub stance: Stance,
+    pub shape: Shape,
+    /// Orders repeat from the start once they are done.
+    pub patrol: bool,
+    /// The building this unit is sheltering in, or 0. `home` is then where it went in.
+    pub inside: u32,
+    /// What the town bell called a villager away from.
+    pub left: Option<Box<Work>>,
     pub capture: bool,
     /// Original owner of a captive, plus one.
     pub captive: u8,
@@ -50,6 +81,9 @@ pub struct Ent {
     pub returning: bool,
     /// Last gathering order, resumed after building.
     pub job: Option<Order>,
+    /// The tile this gatherer works from, or 0, and whether it has reached it since the last load.
+    pub post: u32,
+    pub posted: bool,
     // Movement
     pub wp: (i32, i32),
     pub wp_until: u32,
@@ -62,6 +96,9 @@ pub struct Ent {
     pub still: i32,
     /// Last tick a hit landed from each quadrant.
     pub hit_from: [u32; 4],
+    /// Who struck it last, and when it last struck a blow itself.
+    pub felled: Kind,
+    pub fought: u32,
     // Buildings
     pub done: bool,
     pub work: i32,
@@ -78,8 +115,18 @@ pub struct Ent {
     pub dir: u8,
     pub ajar: i32,
     pub locked: bool,
+    /// Units inside, in order of arrival.
+    pub guests: Vec<u32>,
     /// Teams that have ever seen this building.
     pub seen: u8,
+    /// Who struck this building, and when last.
+    pub raid: Vec<(u8, u32)>,
+    /// Embassies: the ally it was sent to, plus one.
+    pub host: u8,
+    /// Percent tougher for having been given away by a generous ally.
+    pub gift: i32,
+    /// Needs no housing before this tick; 0 if it was never given away that way.
+    pub lodged: u32,
 }
 
 impl Ent {
@@ -94,36 +141,62 @@ impl Ent {
         self.stuck = 0;
         self.mark = (self.x, self.y);
         self.returning = false;
+        self.posted = false;
     }
     pub fn next(&mut self) {
+        if self.patrol && matches!(self.order, Order::Go { .. }) { self.queue.push_back(self.order) }
         let o = self.queue.pop_front().unwrap_or(Order::Idle);
         self.start(o);
+    }
+    /// Forgets everything but the current order.
+    pub(crate) fn forget(&mut self) {
+        self.queue.clear();
+        self.patrol = false;
+        self.left = None;
     }
 }
 
 pub struct Player {
     pub civ: usize,
+    /// Peoples of the allies, each once.
+    pub allies: Vec<usize>,
     pub team: u8,
     pub alive: bool,
     pub res: Cost,
     pub age: u8,
-    pub done: u64,
-    pub pending: u64,
+    pub done: u128,
+    pub pending: u128,
+    /// The technology that cost nothing, see `Eco::free`.
+    pub gift: Option<u8>,
     pub stats: [Stats; KINDS],
     pub eco: Eco,
     pub pop: i32,
     pub cap: i32,
     /// Farms replant themselves while there is wood.
     pub reseed: bool,
+    /// The town bell has rung and nobody has called the villagers back yet.
+    pub bell: bool,
     pub ai: Option<Box<AiState>>,
     pub gathered: [i32; 4],
     /// Resource value of enemies destroyed and own units lost.
     pub killed: i32,
     pub lost: i32,
+    pub looted: i32,
+    pub boost: u8,
     /// Share of all land under control, in tenths of a percent.
     pub control: i32,
     /// Accumulates while land is held, so early map control counts.
     pub held: i32,
+    /// Lost its town and moved in with an ally, which happens only once a match.
+    pub fled: bool,
+}
+
+impl Player {
+    /// What a technology costs this player, and what it would without a gift.
+    pub fn price(&self, i: usize) -> Cost {
+        if self.eco.free > 0 && TECHS[i].age == 1 && i > 2 && self.gift.is_none_or(|g| g as usize == i) { [0; 4] } else { self.full_price(i) }
+    }
+    pub(crate) fn full_price(&self, i: usize) -> Cost { TECHS[i].cost.map(|c| c * self.eco.techs[TECHS[i].at as usize] / 100) }
 }
 
 /// A projectile in flight.
@@ -145,6 +218,8 @@ pub struct Prof {
     pub src: u32,
     pub atk: i32,
     pub pierce: bool,
+    /// Percent more attack for standing on friendly ground.
+    pub home: i32,
     pub bonus: [(u16, i32); 3],
     pub splash: i32,
     pub pos: (i32, i32),
@@ -156,7 +231,9 @@ pub struct Prof {
 #[derive(Clone, Debug)]
 pub enum Event {
     Shoot { kind: Kind, x: i32, y: i32 },
-    Strike { kind: Kind, x: i32, y: i32 },
+    Strike { kind: Kind, on: Kind, x: i32, y: i32 },
+    /// A shot of this unit comes down.
+    Land { kind: Kind, x: i32, y: i32 },
     Tactic { label: &'static str, x: i32, y: i32, owner: u8, victim: u8 },
     Death { kind: Kind, owner: u8, x: i32, y: i32, face: (i32, i32) },
     Attacked { owner: u8, x: i32, y: i32 },
@@ -171,6 +248,15 @@ pub enum Event {
     Tribute { from: u8, to: u8, res: u8, amount: i32 },
     Ask { from: u8, res: u8 },
     Say { from: u8, text: &'static str },
+    /// Plunder carried off.
+    Loot { owner: u8, got: Cost, x: i32, y: i32 },
+    /// An ally joined in against a building.
+    Joint { by: u8, owner: u8, x: i32, y: i32 },
+    /// Gold earned by a trade cart, or left with the ally it traded with.
+    Trade { owner: u8, gold: i32, x: i32, y: i32 },
+    Donate { from: u8, to: u8, n: i32, x: i32, y: i32 },
+    /// A player without a town moves in with an ally.
+    Refuge { player: u8, host: u8, x: i32, y: i32 },
     Defeat { player: u8 },
 }
 
@@ -180,6 +266,8 @@ pub struct Seat {
     pub team: u8,
     /// 0 for a human, otherwise computer difficulty 1..=3.
     pub ai: u8,
+    /// Handicap: percent added to this player's work, see `derive`.
+    pub boost: u8,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -214,7 +302,7 @@ pub struct World {
     /// Every player's share of the land in tenths of a percent, sampled every 20 game seconds.
     pub control_history: Vec<Vec<i32>>,
     counts: Vec<[i32; KINDS]>,
-    rng: Rng,
+    pub(crate) rng: Rng,
     /// Finished buildings of each player that accept resources.
     pub(crate) depots: Vec<Vec<u32>>,
 }
@@ -229,15 +317,19 @@ impl World {
         let (map, starts) = generate(setup.map, setup.seats.len(), setup.seed);
         let teams = setup.seats.iter().map(|s| s.team as usize + 1).max().unwrap_or(1);
         let nn = map.terrain.len();
-        let players = setup.seats.iter().map(|s| {
-            let civ = (s.civ as usize).min(CIVS.len() - 1);
-            let (stats, eco) = derive(civ, 0, 0);
+        let civ_of = |s: &Seat| (s.civ as usize).min(CIVS.len() - 1);
+        let players = setup.seats.iter().enumerate().map(|(i, s)| {
+            let civ = civ_of(s);
+            let mut allies: Vec<usize> = setup.seats.iter().enumerate().filter(|(j, o)| *j != i && o.team == s.team).map(|o| civ_of(o.1)).collect();
+            allies.sort_unstable();
+            allies.dedup();
+            let (stats, eco) = derive_among(civ, &allies, 0, 0, s.boost);
             let base = [350, 250, 100, 200];
             let mut res = [0; 4];
             for r in 0..4 { res[r] = base[r] + CIVS[civ].start[r] }
             Player {
-                civ, team: s.team, alive: true, res, age: 0, done: 0, pending: 0, stats, eco, pop: 0, cap: 0, reseed: true,
-                ai: (s.ai > 0).then(|| Box::new(AiState::new(s.ai))), gathered: [0; 4], killed: 0, lost: 0, control: 0, held: 0,
+                civ, allies, team: s.team, alive: true, res, age: 0, done: 0, pending: 0, gift: None, stats, eco, pop: 0, cap: 0, reseed: true, bell: false,
+                ai: (s.ai > 0).then(|| Box::new(AiState::new(s.ai))), gathered: [0; 4], killed: 0, lost: 0, looted: 0, boost: s.boost, control: 0, held: 0, fled: false,
             }
         }).collect::<Vec<_>>();
         let n = players.len();
@@ -251,7 +343,7 @@ impl World {
             for i in 0..CIVS[w.players[p].civ].villagers + 2 {
                 w.add_unit(p as u8, Kind::Villager, (x + i) * FP, (y + 5) * FP);
             }
-            w.add_unit(p as u8, Kind::Scout, (x + 5) * FP, (y + 1) * FP);
+            w.add_unit(p as u8, if civ_has(w.players[p].civ, Kind::Scout) { Kind::Scout } else { Kind::Militia }, (x + 5) * FP, (y + 1) * FP);
             for i in 0..4 { w.add_unit(p as u8, Kind::Sheep, (x + i) * FP, (y - 1) * FP); }
         }
         w.census();
@@ -270,7 +362,8 @@ impl World {
     pub fn stat(&self, e: &Ent) -> &Stats { &self.players[e.owner as usize].stats[e.kind as usize] }
     pub fn dom(&self, e: &Ent) -> u8 { if e.kind.is_ship() { SHIP_DOM } else { self.players[e.owner as usize].team } }
     pub fn hostile(&self, a: u8, b: u8) -> bool { self.players[a as usize].team != self.players[b as usize].team }
-    pub fn sees(&self, p: u8, e: &Ent) -> bool { self.vis[self.players[p as usize].team as usize][self.map.tile_at(e.x, e.y)] == 2 }
+    /// Nobody outside the team can tell who is inside a building.
+    pub fn sees(&self, p: u8, e: &Ent) -> bool { (e.inside == 0 || !self.hostile(p, e.owner)) && self.vis[self.players[p as usize].team as usize][self.map.tile_at(e.x, e.y)] == 2 }
     pub fn height_at(&self, x: i32, y: i32) -> i32 { self.map.high(self.map.tile_at(x, y)) }
 
     fn insert(&mut self, kind: Kind, owner: u8, x: i32, y: i32) -> u32 {
@@ -286,9 +379,9 @@ impl World {
         let food = if kind.is_livestock() { meat(kind) * SC } else { 0 };
         self.ents[i as usize] = Some(Ent {
             id, kind, owner, x, y, face: (724, 724), hp: s.hp, order: Order::Idle, queue: VecDeque::new(), target: 0, cooldown: 0,
-            anim: Anim::Idle, hold: false, capture: false, captive: 0, carry: 0, carry_res: 0, returning: false, job: None, wp: (x, y), wp_until: 0,
-            mark: (x, y), stuck: 0, home: (x, y), run: 0, still: 0, hit_from: [0; 4], done: true, work: 0, need: 0, hands: 0,
-            prod: VecDeque::new(), prog: 0, rally: None, rally_for: R_NONE, food, worker: 0, dir: 0, ajar: 0, locked: false, seen: 0,
+            anim: Anim::Idle, stance: Stance::Aggressive, shape: Shape::Line, patrol: false, inside: 0, left: None, capture: false, captive: 0, carry: 0, carry_res: 0, returning: false, job: None, post: 0, posted: false, wp: (x, y), wp_until: 0,
+            mark: (x, y), stuck: 0, home: (x, y), run: 0, still: 0, hit_from: [0; 4], felled: Kind::Villager, fought: 0, done: true, work: 0, need: 0, hands: 0,
+            prod: VecDeque::new(), prog: 0, rally: None, rally_for: R_NONE, food, worker: 0, dir: 0, ajar: 0, locked: false, guests: vec![], seen: 0, raid: vec![], host: 0, gift: 0, lodged: 0,
         });
         id
     }
@@ -359,13 +452,49 @@ impl World {
                 self.map.gate[t] = 0;
             }
             self.map.version += 1;
-            for item in e.prod { if let Item::Tech(t) = item { self.players[e.owner as usize].pending &= !(1 << t) } }
+            self.turn_out(&e);
+            for item in &e.prod { if let Item::Tech(t) = *item { self.players[e.owner as usize].pending &= !(1 << t) } }
         }
+        if e.inside != 0 { if let Some(b) = self.get_mut(e.inside) { b.guests.retain(|g| *g != e.id) } }
         if by != NOBODY && self.hostile(by, e.owner) {
-            let v: i32 = self.players[e.owner as usize].stats[e.kind as usize].cost.iter().sum();
+            let cost = self.players[e.owner as usize].stats[e.kind as usize].cost;
+            let v: i32 = cost.iter().sum();
             self.players[by as usize].killed += v;
             self.players[e.owner as usize].lost += v;
+            if !e.kind.is_livestock() {
+                let sharers: Vec<u8> = self.besiegers(&e, by).collect();
+                if sharers.len() < 2 { self.plunder(&e, by, cost, 1) } else { for &q in &sharers { self.plunder(&e, q, cost, sharers.len() as i32) } }
+            }
         }
+    }
+
+    /// Part of the cost of what fell goes to whoever brought it down: more from a side that is ahead, less from one that is behind.
+    /// `n` allies who did it together share it.
+    pub(crate) fn plunder(&mut self, e: &Ent, by: u8, cost: Cost, n: i32) {
+        let side = |p: u8| { let t = self.players[p as usize].team; (0..self.players.len() as u8).filter(|&q| self.players[q as usize].team == t).map(|q| self.score(q)).sum::<i32>().max(1) as i64 };
+        let odds = (side(e.owner) * 100 / side(by)).clamp(50, 150) as i32;
+        let raised = if e.done { 100 } else { (e.work as i64 * 100 / e.need.max(1) as i64) as i32 };
+        let pl = &mut self.players[by as usize];
+        let loot = pl.eco.loot + if n > 1 { pl.eco.joint_loot } else { 0 };
+        let loot = loot * (100 + pl.stats[e.felled as usize].loot) / 100;
+        let mut got = cost.map(|c| c * raised / 100 * loot * odds / 10_000 / n);
+        // A trader's takings go with him.
+        if e.kind == Kind::TradeCart { got[GOLD] += e.carry / SC }
+        for r in 0..4 { pl.res[r] += got[r] }
+        pl.looted += got.iter().sum::<i32>();
+        if got != [0; 4] { self.events.push(Event::Loot { owner: by, got, x: e.x, y: e.y }) }
+    }
+
+    /// Whose ground this is, if it is friendly to `p`, and how much of that player's home bonus counts for `p` there.
+    pub fn home(&self, p: u8, x: i32, y: i32) -> Option<(&Eco, i32)> {
+        let o = self.control[self.map.tile_at(x, y)].checked_sub(1)?;
+        if o == p { Some((&self.players[o as usize].eco, 100)) } else if !self.hostile(p, o) { { let h = &self.players[o as usize].eco; Some((h, h.home_share)) } } else { None }
+    }
+
+    /// The ally whose guest `p` is here.
+    pub fn guest(&self, p: u8, x: i32, y: i32) -> Option<&Eco> {
+        let o = self.control[self.map.tile_at(x, y)].checked_sub(1)?;
+        (o != p && !self.hostile(p, o)).then(|| &self.players[o as usize].eco)
     }
 
     pub(crate) fn defeat(&mut self, p: u8) {
@@ -383,7 +512,7 @@ impl World {
         pl.pending &= !(1 << tech);
         if tech < 3 { pl.age = pl.age.max(tech as u8 + 1) }
         let old = pl.stats;
-        (pl.stats, pl.eco) = derive(pl.civ, pl.age, pl.done);
+        (pl.stats, pl.eco) = derive_among(pl.civ, &pl.allies, pl.age, pl.done, pl.boost);
         let new = pl.stats;
         for e in self.ents.iter_mut().flatten().filter(|e| e.owner == p && e.done) {
             e.hp = (e.hp + new[e.kind as usize].hp - old[e.kind as usize].hp).max(1);
@@ -419,14 +548,16 @@ impl World {
             let p = e.owner as usize;
             if !e.done { continue }
             self.counts[p][e.kind as usize] += 1;
-            if matches!(e.kind, Kind::TownCenter | Kind::Mill | Kind::LumberCamp | Kind::MiningCamp | Kind::Dock) { self.depots[p].push(e.id) }
-            if !e.kind.is_building() && !e.kind.is_livestock() { pop[p] += 1 }
-            cap[p] += match e.kind { Kind::House => 5, Kind::TownCenter => 10, Kind::Castle => 20, _ => 0 };
+            if matches!(e.kind, Kind::TownCenter | Kind::Mill | Kind::LumberCamp | Kind::MiningCamp | Kind::Dock | Kind::Camp) { self.depots[p].push(e.id) }
+            if !e.kind.is_building() && !e.kind.is_livestock() && e.lodged <= self.tick { pop[p] += 1 }
+            cap[p] += match e.kind { Kind::House => 5, Kind::TownCenter => 10, Kind::Castle => 20, Kind::Camp => self.players[p].eco.refuge, _ => 0 };
             if e.prog > 0 && matches!(e.prod.front(), Some(Item::Unit(k)) if !k.is_livestock()) { pop[p] += 1 }
         }
         for (i, p) in self.players.iter_mut().enumerate() {
             p.pop = pop[i];
             p.cap = cap[i].min(self.pop_limit);
+            // Guests cannot house an army.
+            if p.fled && self.counts[i][Kind::TownCenter as usize] == 0 { p.cap = p.cap.min(p.eco.refuge) }
         }
     }
 
@@ -463,7 +594,7 @@ impl World {
         self.first.iter_mut().for_each(|f| *f = 0);
         for i in 0..self.ents.len() {
             let Some(e) = &self.ents[i] else { continue };
-            if e.kind.is_building() { continue }
+            if e.kind.is_building() || e.inside != 0 { continue }
             let t = self.map.tile_at(e.x, e.y);
             self.after[i] = self.first[t];
             self.first[t] = i as u32 + 1;
@@ -477,7 +608,7 @@ impl World {
         let n = self.map.n;
         for e in self.ents.iter().flatten() {
             let pl = &self.players[e.owner as usize];
-            if pl.team != team { continue }
+            if pl.team != team || e.inside != 0 { continue }
             let t = self.map.tile_at(e.x, e.y);
             let mut r = if e.done { pl.stats[e.kind as usize].los } else { 1 };
             if self.map.high(t) >= 10 { r += 2 }
@@ -572,8 +703,13 @@ impl World {
         if self.over.is_some() { return }
         for p in 0..self.players.len() as u8 {
             if !self.players[p as usize].alive { continue }
-            let hope = self.iter().any(|e| e.owner == p && (e.kind == Kind::Villager || matches!(e.kind, Kind::TownCenter | Kind::Barracks | Kind::ArcheryRange | Kind::Stable | Kind::SiegeWorkshop | Kind::Castle | Kind::Dock)));
-            if !hope { self.defeat(p) }
+            let town = self.iter().any(|e| e.owner == p && matches!(e.kind, Kind::TownCenter | Kind::Barracks | Kind::ArcheryRange | Kind::Stable | Kind::SiegeWorkshop | Kind::Castle | Kind::Dock));
+            if town || self.flee(p) { continue }
+            if !self.iter().any(|e| e.owner == p && matches!(e.kind, Kind::Villager | Kind::Camp)) { self.defeat(p) }
+        }
+        // Guests hold out only as long as somebody on their side still has a town.
+        for p in 0..self.players.len() as u8 {
+            if self.exile(p) && !(0..self.players.len() as u8).any(|q| !self.hostile(p, q) && self.players[q as usize].alive && !self.exile(q)) { self.defeat(p) }
         }
         let mut left: Vec<u8> = self.players.iter().filter(|p| p.alive).map(|p| p.team).collect();
         left.sort_unstable();
@@ -587,7 +723,7 @@ impl World {
         let mut mix = |v: i64| h = (h ^ v as u64).wrapping_mul(0x100_0000_01b3);
         mix(self.tick as i64);
         for e in self.iter() {
-            for v in [e.id as i64, e.x as i64, e.y as i64, e.hp as i64, e.owner as i64, e.carry as i64] { mix(v) }
+            for v in [e.id as i64, e.x as i64, e.y as i64, e.hp as i64, e.owner as i64, e.carry as i64, (e.inside as i64) << 4 | (e.stance as i64) << 2 | e.shape as i64] { mix(v) }
             if e.kind.is_gate() { mix(e.ajar as i64 * 2 + e.locked as i64) }
         }
         for p in &self.players { p.res.iter().for_each(|r| mix(*r as i64)) }

@@ -1,0 +1,4 @@
+india_barracks 3 174.17 245.2 263.6 418.0 208.0
+india_archery_range 3 174.17 247.9 238.1 418.0 208.0
+india_stable 3 174.17 237.0 224.9 418.0 208.0
+india_siege_workshop 3 174.17 258.3 252.9 418.0 208.0

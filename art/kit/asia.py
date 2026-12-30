@@ -327,3 +327,12 @@ SHEETS=dict(
     ("asia_lumber_camp",lumber_camp,2,"lumber camp, open shed with bark roof, big stacks of round logs, a log on trestles with a frame saw, chopping block with an axe"),
     ("asia_mining_camp",mining_camp,2,f"mining camp, open shed with {T}, baskets full of ore, handcart loaded with ore, iron pickaxes leaning on a rail, heaps of broken stone"),
     ("asia_tower",tower,1,f"slender watch tower of rough grey stone with narrow arrow slits, open timber lookout on top under a small {T}")])
+# --- embassy ----------------------------------------------------------------------------------------------------------------
+def embassy(k):                                         # two-storey guest pavilion on a high podium, gallery round the upper floor
+    k.box(.45,.45,0,1.92,1.92,.26,'stone'); k.box(.42,.42,.22,1.94,1.94,.28,'stone'); framed(k,.78,.78,1.78,1.78,.28,.8,3,3)
+    for u in (.58,.98,1.42,1.82): k.post(.58,u,.76,'dtimber',.035,.28); k.post(u,.58,.76,'dtimber',.035,.28)
+    skirt(k,(.42,.42,1.94,1.94),(.84,.84,1.72,1.72),.76,.26,lift=.1,th=.05); framed(k,.88,.88,1.68,1.68,.98,1.3,3,3,rails=()); roof(k,.88,.88,1.68,1.68,1.3,.62,o=.24,g=.42,lift=.12,ax='y')
+    for u in (1.08,1.48): opening(k,'l',.88,u,.2,1.06,.17); opening(k,'r',.88,u,.2,1.06,.17)
+    door(k,'l',.78,1.28,.36,.28,.44); opening(k,'r',.78,1.05,.24,.42,.24); opening(k,'r',.78,1.5,.24,.42,.24); steps(k,'l',.45,1.28,.5,.26,4)
+    envoy(k,((.16,1.82,'x'),(1.8,.18,'y')),1.6,'dtimber'); chest(k,.28,.4,0,.24,.14); chest(k,.65,.24,0,.16,.24)
+SHEETS['asia_embassy']=[("asia_embassy",embassy,2,"elegant two-storey guest pavilion on a high podium of cut stone with a flight of steps, open veranda of dark timber posts on both visible sides, sweeping lower roof and a smaller upper storey with latticed paper windows under a second curved charcoal-grey tile roof; on each side of the front a tall pole with one long narrow flat magenta banner, two closed gift chests in the forecourt; a dignified guest house for foreign envoys, no religious signs, no chimney, no workshop clutter")]

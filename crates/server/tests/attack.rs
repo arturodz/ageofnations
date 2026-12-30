@@ -11,14 +11,14 @@ fn serve() -> SocketAddr {
     addr
 }
 
-struct Raw { sock: UdpSocket, cookie: u64, token: u64, log: Vec<(u32, u8, Command)>, ack: u32, desync: bool, view: usize, chat: usize }
+struct Raw { sock: UdpSocket, cookie: u64, token: u64, log: Vec<(u32, u8, Command)>, ack: u32, turn: u32, desync: bool, view: usize, chat: usize }
 
 impl Raw {
     fn new(server: SocketAddr) -> Raw {
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
         sock.connect(server).unwrap();
         sock.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
-        Raw { sock, cookie: 0, token: 0, log: vec![], ack: 0, desync: false, view: 0, chat: 0 }
+        Raw { sock, cookie: 0, token: 0, log: vec![], ack: 0, turn: 0, desync: false, view: 0, chat: 0 }
     }
     fn send(&self, m: &ToServer) -> usize { self.sock.send(&encode(m)).unwrap() }
     fn hello(&self, secret: u64, session: u64) -> usize { self.send(&ToServer::Hello { version: VERSION, cookie: self.cookie, secret, session, name: "x".into() }) }
@@ -34,10 +34,10 @@ impl Raw {
                 ToClient::Challenge { cookie } => self.cookie = cookie,
                 ToClient::Welcome { token } => self.token = token,
                 ToClient::Lobby { room, .. } => (self.view, self.chat) = (n, room.map_or(0, |r| r.chat.len())),
-                ToClient::Turns { first, entries, ack, desync, .. } => {
+                ToClient::Turns { first, entries, ack, turn, desync, .. } => {
                     let have = self.log.len() as u32;
                     if first <= have { self.log.extend(entries.into_iter().skip((have - first) as usize)) }
-                    (self.ack, self.desync) = (ack, self.desync | desync);
+                    (self.ack, self.turn, self.desync) = (ack, turn, self.desync | desync);
                 }
                 ToClient::Reject(_) => {}
             }
@@ -143,11 +143,45 @@ fn one_player_cannot_flood_the_log() {
 }
 
 #[test]
+fn nobody_can_hold_a_match_by_pausing_again_and_again() {
+    let server = serve();
+    let mut a = Raw::login(server, 7);
+    a.ask(1, LobbyReq::Create { map: MapKind::Plains, pop: 200 });
+    let (mut code, mut b) = (String::new(), [0; 2048]);
+    while code.is_empty() { if let Some(ToClient::Lobby { room: Some(r), .. }) = a.sock.recv(&mut b).ok().and_then(|n| decode(&b[..n])) { code = r.code } }
+    let mut g = Raw::login(server, 8);
+    // Before the match there is nothing to pause.
+    g.ask(1, LobbyReq::Join(code));
+    g.ask(2, LobbyReq::Pause(true));
+    g.hear(100);
+    a.ask(2, LobbyReq::Start);
+    a.hear(300);
+    assert!(a.turn > 2);
+
+    // Pausing and resuming as fast as packets go, with as many orders as fit.
+    let big = Command::Order { ids: vec![1 << 20; 200], act: Act::Stop, queued: false };
+    let (start, from, mut seq, mut heard, mut most) = (Instant::now(), a.turn, 2, 0, 0);
+    while start.elapsed() < Duration::from_secs(13) {
+        for on in [true, false, true, false] { seq += 1; g.ask(seq, LobbyReq::Pause(on)); }
+        g.play(vec![(g.ack + 1, big.clone())]);
+        g.hear(1);
+        a.play(vec![]);
+        heard += a.hear(5).0;
+        most = most.max(a.log.iter().rev().take_while(|e| e.0 == a.turn).count());
+    }
+    // Three pauses of three seconds each, and then no more.
+    let turns = a.turn - from;
+    assert!((60..100).contains(&turns), "{turns} turns in 13 seconds");
+    assert!(heard < 13 * 30, "{heard} packets to the other player");
+    assert!(most < 60, "{most} orders in one turn");
+}
+
+#[test]
 fn long_chat_still_fits_in_a_packet() {
     let server = serve();
     let mut a = Raw::login(server, 7);
     a.ask(1, LobbyReq::Create { map: MapKind::Plains, pop: 200 });
-    for i in 2..9 { a.ask(i, LobbyReq::Chat("\u{1F600}".repeat(120))) }
+    for i in 2..9 { a.ask(i, LobbyReq::Chat { text: "\u{1F600}".repeat(120), allies: false }) }
     a.hear(200);
     assert!(a.view <= PACKET && a.chat > 0, "{} bytes, {} lines", a.view, a.chat);
 }

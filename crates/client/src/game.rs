@@ -1,17 +1,24 @@
 //! A match in progress: runs the simulation in step with the server (or alone), and turns input into commands.
-use crate::{art::*, keys::{self, ctrl, shift}, llm::Advisor, music::Mood, orders, sound::*, ui::*, view::*, Config};
+use crate::{art::*, fields, fray::Crash, keys::{self, ctrl, shift}, llm::Advisor, music::Mood, orders, saves::Opened, sound::*, talk::Chatter, tree::Tree, ui::*, view::*, Config};
 use macroquad::prelude::*;
-use net::Client;
+use net::{record::{due, Entry}, Client};
 use sim::{command::{wall_tiles, MAX_IDS}, *};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::{collections::{HashMap, HashSet, VecDeque}, io, thread::JoinHandle};
 
 pub enum Link {
     Local { acc: f64, speed: f64, paused: bool, pending: Vec<Command> },
     Net { cursor: usize },
 }
 
+/// A finished match played again from its log: how far that is, and where and how it ends.
+pub struct Replay { at: usize, pub ends: u32, hash: u64 }
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Page { Main, Economy, Military }
+
+/// What the next left click on the ground is for.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Aim { Attack, Patrol, Garrison, Donate }
 
 pub struct Game {
     pub w: World,
@@ -21,13 +28,13 @@ pub struct Game {
     pub view: View,
     pub mini: Mini,
     pub sel: HashSet<u32>,
-    groups: [Vec<u32>; 10],
+    pub groups: [Vec<u32>; 10],
     pub page: Page,
     pub placing: Option<Kind>,
     wall_from: Option<(i32, i32)>,
     /// Direction for gates on open ground.
     gate_dir: u8,
-    pub aiming: bool,
+    pub aiming: Option<Aim>,
     drag: Option<Vec2>,
     line: Option<Vec2>,
     last_click: (f64, u32),
@@ -54,27 +61,64 @@ pub struct Game {
     pub grid: bool,
     /// The shortcut screen, while open.
     pub shortcuts: Option<keys::Editor>,
+    /// The technology tree, while open.
+    pub tree: Option<Tree>,
     /// Last time and place an enemy hit something of ours.
     hit: (f64, f32, f32),
     /// Current mood, when to reconsider it, and when a fight counts as over.
     mood: (Mood, f64, f64),
+    pub talk: Chatter,
+    /// Own units that were selected when the player turned to an ally, to be given with one click.
+    pub troops: Vec<u32>,
+    /// The pause of an online match, and how many this player has left.
+    pub pause: Option<net::Pause>,
+    pub pauses: u8,
+    pub setup: Setup,
+    /// Every command of a match on this machine so far, or of the replay being watched.
+    pub past: Vec<Entry>,
+    pub replay: Option<Replay>,
+    /// When the match was started or opened, in seconds since 1970.
+    pub began: u64,
+    /// Tick of the last save, whether the player asks for one, whether the replay is written, and a save under way.
+    pub saved: u32,
+    pub save_now: bool,
+    pub filed: bool,
+    pub saving: Option<JoinHandle<io::Result<()>>>,
 }
 
 impl Game {
     pub fn new(setup: &Setup, me: u8, names: Vec<String>, link: Link, llm: bool) -> Game {
-        let w = World::new(setup);
+        Game::with(World::new(setup), setup, me, names, link, llm)
+    }
+
+    /// Goes on with a saved match, or shows a finished one.
+    pub fn open(o: Opened, llm: bool) -> Game {
+        let (head, past, w) = o;
+        let watch = head.finished;
+        // It starts paused, because loading may have taken a while.
+        let link = Link::Local { acc: 0.0, speed: 1.0, paused: !watch, pending: vec![] };
+        let mut g = Game::with(w, &head.setup, head.me, head.names, link, llm && !watch);
+        g.past = past;
+        g.saved = g.w.tick;
+        g.watch = watch;
+        if watch { g.log.clear(); g.replay = Some(Replay { at: 0, ends: head.ticks, hash: head.hash }) }
+        g
+    }
+
+    fn with(w: World, setup: &Setup, me: u8, names: Vec<String>, link: Link, llm: bool) -> Game {
         let mut view = View::new(&w);
         if let Some(tc) = w.iter().find(|e| e.owner == me && e.kind == Kind::TownCenter) {
             (view.cam.x, view.cam.y) = (tc.x as f32 / FP as f32, tc.y as f32 / FP as f32);
         }
         let mut g = Game {
-            me, names, link, view, mini: Mini::new(), sel: HashSet::new(), groups: Default::default(), page: Page::Main, placing: None, wall_from: None, gate_dir: 0, aiming: false,
+            me, names, link, view, mini: Mini::new(), sel: HashSet::new(), groups: Default::default(), page: Page::Main, placing: None, wall_from: None, gate_dir: 0, aiming: None,
             drag: None, line: None, last_click: (0.0, 0), last_group: (0.0, 0), hover: 0, hover_res: None, out: vec![], log: VecDeque::new(), alarm: None, last_alarm: -99.0,
             market: false, menu: false, stats: false, ended: None, hide_end: false, advisor: if llm && w.players.iter().any(|p| p.ai.is_some()) { Advisor::start() } else { None },
-            alpha: 0.0, leave: false, behind: 0, step_ms: 0.0, idle_at: 0, counts: ([0; 4], 0), w, watch: false, grid: false, shortcuts: None, hit: (-99.0, 0.0, 0.0), mood: (Mood::Dawn, 0.0, 0.0),
+            alpha: 0.0, leave: false, behind: 0, step_ms: 0.0, idle_at: 0, counts: ([0; 4], 0), w, watch: false, grid: false, shortcuts: None, tree: None, hit: (-99.0, 0.0, 0.0), mood: (Mood::Dawn, 0.0, 0.0),
+            talk: Chatter::default(), troops: vec![], pause: None, pauses: 0, setup: setup.clone(), past: vec![], replay: None, began: crate::saves::now(), saved: 0, save_now: false, filed: false, saving: None,
         };
         let c = &CIVS[g.w.players[me as usize].civ];
-        g.say(format!("You lead the {}. {}.", c.name, c.bonuses[0]), GOLD_C);
+        g.say(format!("You lead the {}. {}", c.name, c.play), GOLD_C);
         g
     }
 
@@ -91,13 +135,30 @@ impl Game {
         let events = std::mem::take(&mut self.w.events);
         for e in &events { self.react(e, audio, art, quiet) }
         self.w.events = events;
+        if !quiet && self.w.tick % 5 == 0 {
+            // Riders on the move near the middle of the view.
+            let (c, z) = (vec2(self.view.cam.x, self.view.cam.y), self.view.cam.zoom);
+            let near: f32 = self.w.iter().filter(|e| BASE[e.kind as usize].class & class::CAV != 0 && e.anim == Anim::Walk && self.w.sees(self.me, e))
+                .map(|e| (1.0 - c.distance(vec2(e.x as f32, e.y as f32) / FP as f32) * z / 14.0).max(0.0)).sum();
+            if near > 0.3 { audio.play(Sfx::Hoof, (near.sqrt() * 0.09).min(0.4)) }
+        }
         if self.w.tick % 10 == 0 { self.counts = tally(&self.w, self.me) }
     }
 
+    /// Asks the server to stop an online match, or to let it go on.
+    pub fn ask_pause(&mut self) {
+        if !self.mine().alive || self.ended.is_some() { return }
+        if self.pause.is_none() && self.pauses == 0 { return self.say("You have no pauses left".into(), BAD) }
+        self.talk.out.push(net::LobbyReq::Pause(self.pause.is_none()));
+    }
+
     /// Advances the match by real time.
-    pub fn update(&mut self, dt: f32, net: Option<&mut Client>, audio: &mut Audio, art: &Art) {
+    pub fn update(&mut self, dt: f32, mut net: Option<&mut Client>, audio: &mut Audio, art: &Art) {
+        if let Some(n) = net.as_deref_mut() { self.listen(n, audio) }
         if let Some(a) = &mut self.advisor { self.out.extend(a.poll(&self.w)) }
-        let out = std::mem::take(&mut self.out);
+        let mut out = std::mem::take(&mut self.out);
+        // A spectator only looks.
+        if self.watch { out.clear() }
         let t0 = get_time();
         let before = self.w.tick;
         match (&mut self.link, net) {
@@ -110,8 +171,7 @@ impl Game {
                 // Catching up after a reconnect: spend most of each frame simulating, and with minutes to go nearly all of it.
                 let slice = match self.behind { 0..=20 => 0.012, 21..=200 => 0.030, _ => 0.100 };
                 while self.w.tick < head as u32 && get_time() - t0 < slice {
-                    let mut cmds = vec![];
-                    while let Some(e) = net.entries.get(at).filter(|e| e.0 == self.w.tick) { cmds.push((e.1, e.2.clone())); at += 1 }
+                    let cmds = due(&net.entries, &mut at, self.w.tick);
                     let quiet = self.behind > 20;
                     self.tick(&cmds, audio, art, quiet);
                     if self.w.tick % 100 == 0 { net.hash = (self.w.tick, self.w.hash()) }
@@ -121,13 +181,19 @@ impl Game {
                 net.winner = self.w.over;
             }
             (Link::Local { acc, speed, paused, pending }, _) => {
-                pending.extend(out);
+                if self.replay.is_none() { pending.extend(out) }
                 if !*paused && !self.menu { *acc += dt.min(0.25) as f64 * TICKS_PER_SEC as f64 * *speed }
                 let me = self.me;
                 let mut left = *acc;
                 let mut cmds: Vec<(u8, Command)> = vec![];
-                if left >= 1.0 { cmds = pending.drain(..).map(|c| (me, c)).collect() }
+                // What a server would not relay is not played here either, or the saved match could not be read.
+                if left >= 1.0 { cmds = pending.drain(..).filter(|c| net::weigh(c).is_some()).map(|c| (me, c)).collect() }
                 while left >= 1.0 {
+                    let tick = self.w.tick;
+                    if let Some(r) = &mut self.replay {
+                        if tick >= r.ends { left = 0.0; break }
+                        cmds = due(&self.past, &mut r.at, tick);
+                    } else { self.past.extend(cmds.iter().map(|c| (tick, c.0, c.1.clone()))) }
                     self.tick(&cmds, audio, art, false);
                     cmds.clear();
                     left -= 1.0;
@@ -141,10 +207,22 @@ impl Game {
         }
         let n = self.w.tick - before;
         if n > 0 { self.step_ms = self.step_ms * 0.95 + (get_time() - t0) as f32 * 1000.0 / n as f32 * 0.05 }
-        self.sel.retain(|id| self.w.get(*id).is_some());
-        let lost = !self.mine().alive;
+        self.sel.retain(|id| self.w.get(*id).is_some_and(|e| e.inside == 0));
+        if let Some(r) = &self.replay {
+            if self.w.tick >= r.ends && self.ended.is_none() {
+                self.ended = Some(true);
+                if self.w.hash() != r.hash { self.say("This replay did not play as the match did: it belongs to another version of the game".into(), BAD) }
+            }
+            return;
+        }
+        let lost = !self.watch && !self.mine().alive;
+        // Out of the match, but the allies have won it.
+        if lost && self.ended == Some(false) && self.w.over == Some(self.mine().team) {
+            (self.ended, self.hide_end) = (Some(true), false);
+            audio.play(Sfx::Win, 1.0);
+        }
         if self.ended.is_none() && (lost || self.w.over.is_some()) {
-            let won = !lost && self.w.over == Some(self.mine().team);
+            let won = self.watch || self.w.over == Some(self.mine().team);
             self.ended = Some(won);
             self.placing = None;
             audio.play(if won { Sfx::Win } else { Sfx::Lose }, 1.0);
@@ -190,11 +268,61 @@ impl Game {
             let d = vec2(tile(x) - g.view.cam.x, tile(y) - g.view.cam.y).length() * g.view.cam.zoom;
             if seen(g, x, y) { (1.0 - d / 16.0).clamp(0.0, 1.0) } else { 0.0 }
         };
+        // What throws up dust: engines as they let go, and riders crashing into a line.
+        if let Event::Shoot { kind: Kind::Mangonel | Kind::Trebuchet, x, y } | Event::Tactic { label: "Charge" | "Braced!", x, y, .. } = e {
+            if seen(self, *x, *y) { self.view.fray.crash(Crash::dust(vec2(tile(*x), tile(*y)), now)) }
+        }
+        // The head of a ram shakes the whole building.
+        if let Event::Strike { kind: Kind::Ram, on, x, y } = e {
+            if seen(self, *x, *y) && on.is_building() { self.view.rammed(&self.w, *on, *x, *y) }
+        }
         match e {
-            Event::Shoot { kind, x, y } => audio.play(if matches!(kind, Kind::Mangonel | Kind::Trebuchet) { Sfx::Boom } else { Sfx::Arrow }, near(self, *x, *y) * 0.5),
-            Event::Strike { kind, x, y } => audio.play(if *kind == Kind::Ram { Sfx::Boom } else if *kind == Kind::Villager { Sfx::Thud } else { Sfx::Clang }, near(self, *x, *y) * 0.5),
+            Event::Shoot { kind, x, y } => audio.play(match kind { Kind::Mangonel | Kind::Trebuchet => Sfx::Sling, Kind::Repeater => Sfx::Crossbow, Kind::FireShip => Sfx::Flame, _ => Sfx::Arrow }, near(self, *x, *y) * 0.5),
+            Event::Land { kind, x, y } => match kind {
+                Kind::Mangonel | Kind::Trebuchet => audio.play(Sfx::Boom, near(self, *x, *y) * 0.8),
+                Kind::FireShip => {}
+                _ => audio.play(Sfx::Hit, near(self, *x, *y) * 0.3),
+            },
+            Event::Strike { kind, on, x, y } => {
+                let (gain, dice, mounted) = (near(self, *x, *y) * 0.5, macroquad::rand::gen_range(0, 100), BASE[*kind as usize].class & class::CAV != 0);
+                audio.play(match kind {
+                    Kind::Ram => Sfx::Boom,
+                    Kind::FireShip => Sfx::Flame,
+                    // Timber and stone thud; nothing rings.
+                    _ if on.is_building() || on.is_ship() || BASE[*on as usize].class & class::SIEGE != 0 => Sfx::Shield,
+                    Kind::Villager => Sfx::Flesh,
+                    _ if matches!(on, Kind::Villager | Kind::Monk | Kind::Sheep | Kind::Cow) => Sfx::Flesh,
+                    Kind::Spearman if dice < 65 => Sfx::Spear,
+                    _ => match dice { 0..45 => Sfx::Clang, 45..75 => Sfx::Shield, _ => Sfx::Flesh },
+                }, gain);
+                if mounted && dice % 3 == 0 { audio.play(Sfx::Hoof, gain * 0.8) }
+                if dice % 11 == 0 { audio.play(Sfx::Cry, gain * 0.35) }
+            }
             Event::Work { r, x, y } => audio.play(match *r { R_TREE => Sfx::Chop, R_GOLD | R_STONE => Sfx::Pick, _ => Sfx::Hammer }, near(self, *x, *y) * 0.22),
             Event::Chant { x, y } => audio.play(Sfx::Chant, near(self, *x, *y) * 0.5),
+            // What a building yields is worth reading; the pennies of a battle are not.
+            Event::Loot { owner, got, x, y } if *owner == me && got.iter().sum::<i32>() >= 10 => {
+                self.gain(crate::hud::cost_text(got), tile(*x), tile(*y));
+            }
+            Event::Trade { owner, gold, x, y } if *owner == me => self.gain(format!("{gold} gold"), tile(*x), tile(*y)),
+            Event::Joint { by, owner, x, y } if !self.w.hostile(*by, me) => {
+                self.view.floats.push(Float { text: "Joint siege".into(), x: tile(*x), y: tile(*y), born: now, color: GOLD_C });
+                let s = format!("Joint siege of {}: more damage while two of you attack a building, and its plunder is shared", self.name(*owner));
+                if !self.log.iter().any(|l| l.1 == s) { self.say(s, GOLD_C) }
+            }
+            Event::Donate { from, to, n, .. } if *to == me || *from == me => {
+                audio.play(Sfx::Done, 0.7);
+                let what = if *n == 1 { "a unit".to_string() } else { format!("{n} units") };
+                let s = if *to == me { format!("{} gave you {what}", self.name(*from)) } else { format!("Gave {what} to {}", self.name(*to)) };
+                self.say(s, GOOD);
+            }
+            Event::Refuge { player, host, x, y } => {
+                let (p, h) = (self.name(*player), self.name(*host));
+                if *player != me { return self.say(format!("{p} has lost the last town and moves in with {h}"), TEAM[*player as usize % 8]) }
+                audio.play(Sfx::Horn, 0.8);
+                self.say(format!("Your last town has fallen. {h} takes your people in: build a town center to be on your own again"), GOLD_C);
+                self.focus(tile(*x), tile(*y));
+            }
             Event::Tactic { label, x, y, owner, victim } if (*owner == me || *victim == me) && seen(self, *x, *y) => {
                 let c = if *owner == me { GOLD_C } else { Color::new(0.95, 0.7, 0.6, 1.0) };
                 let v = &self.view;
@@ -208,10 +336,16 @@ impl Game {
                 }
             }
             Event::Death { kind, owner, x, y, face } if seen(self, *x, *y) => {
-                if kind.is_building() { audio.play(Sfx::Fall, near(self, *x, *y)) } else if *kind == Kind::DemoShip { audio.play(Sfx::Boom, near(self, *x, *y)) } else { audio.play(Sfx::Thud, near(self, *x, *y) * 0.4) }
+                let (gain, class) = (near(self, *x, *y), BASE[*kind as usize].class);
+                if *kind == Kind::DemoShip { audio.play(Sfx::Boom, gain) }
+                else if kind.is_building() || class & (class::SIEGE | class::SHIP) != 0 { audio.play(Sfx::Crash, gain * if kind.is_building() { 1.0 } else { 0.6 }) }
+                else {
+                    audio.play(Sfx::Thud, gain * 0.4);
+                    if class & class::CAV != 0 && *kind != Kind::Camel && macroquad::rand::gen_range(0, 2) == 0 { audio.play(Sfx::Neigh, gain * 0.4) } else if !kind.is_livestock() { audio.play(Sfx::Cry, gain * 0.5) }
+                }
                 self.view.fell(art, &self.w, *kind, *owner, *x, *y, *face);
             }
-            Event::Attacked { owner, x, y } if *owner == me => {
+            Event::Attacked { owner, x, y } if *owner == me && !self.watch && self.replay.is_none() => {
                 self.hit = (now, tile(*x), tile(*y));
                 self.alarm = Some((now, tile(*x), tile(*y)));
                 if now - self.last_alarm > 12.0 {
@@ -228,7 +362,7 @@ impl Game {
             Event::Trained { owner, kind } if *owner == me && *kind != Kind::Villager => audio.play(Sfx::Done, 0.25),
             Event::Researched { tech, owner } => {
                 let t = &TECHS[*tech as usize];
-                if *owner == me { audio.play(if *tech < 3 { Sfx::Horn } else { Sfx::Done }, 0.8); self.say(format!("{} complete", t.name), GOLD_C) }
+                if *owner == me { audio.play(if *tech < 3 { Sfx::Horn } else { Sfx::Done }, 0.8); self.say(format!("{} complete", tech_name(self.mine().civ, *tech as usize)), GOLD_C) }
                 else if *tech < 3 { let n = self.name(*owner); self.say(format!("{n} reached the {}", t.name), TEAM[*owner as usize % 8]) }
             }
             Event::Captured { owner, from, x, y } if *owner == me || *from == me => {
@@ -258,7 +392,29 @@ impl Game {
         }
     }
 
+    /// Floats up what a place yielded, unless it is crowded with such news already.
+    fn gain(&mut self, text: String, x: f32, y: f32) {
+        let now = self.view.time;
+        let n = self.view.floats.iter().filter(|f| now - f.born < FLOAT && (f.x - x).abs() + (f.y - y).abs() < 3.0).count();
+        if n < 3 { self.view.floats.push(Float { text: format!("+{text}"), x, y: y - n as f32 * 0.5, born: now, color: GOLD_C }) }
+    }
+
     // ---- Commands ----
+
+    pub fn allies(&self) -> bool { (0..self.w.players.len() as u8).any(|p| p != self.me && self.w.players[p as usize].alive && !self.w.hostile(p, self.me)) }
+    /// Gives units to an ally for good, as many as it has housing for.
+    pub fn donate(&mut self, ids: &[u32], to: u8) {
+        let n = self.w.players.len();
+        if to as usize >= n || to == self.me || self.w.hostile(to, self.me) { return self.say("Only allies can be given units".into(), BAD) }
+        let fit: Vec<u32> = ids.iter().copied().filter(|i| self.w.get(*i).is_some_and(|e| self.w.may_donate(self.me, e, to))).collect();
+        let (p, name) = (&self.w.players[to as usize], self.name(to));
+        let room = (p.cap - p.pop).max(0) as usize;
+        if room == 0 { return self.say(format!("{name} has no housing left"), BAD) }
+        if fit.is_empty() { return self.say("Captives, animals and more than ten of a special unit cannot be given away".into(), BAD) }
+        if room < fit.len() { self.say(format!("{name} has housing for only {room} more"), BAD) }
+        for ids in fit.chunks(MAX_IDS) { self.out.push(Command::Donate { ids: ids.to_vec(), to }) }
+        self.troops.clear();
+    }
 
     /// The player's own selected entities, sorted so that orders are stable.
     pub fn own(&self, f: impl Fn(&Ent) -> bool) -> Vec<u32> {
@@ -266,14 +422,18 @@ impl Game {
         v.sort_unstable();
         v
     }
+    /// The selected villagers, as many as one command may name.
+    fn crew(&self) -> Vec<u32> { self.own(|e| e.kind == Kind::Villager).into_iter().take(MAX_IDS).collect() }
     pub fn own_kind(&self, k: Kind) -> Vec<u32> { self.w.iter().filter(|e| e.owner == self.me && e.kind == k).map(|e| e.id).collect() }
     pub fn order(&mut self, act: Act, queued: bool) {
         let ids = self.own(|e| !e.kind.is_building());
         if ids.is_empty() { return }
         // Orders are limited in size, so a huge army marches as several blocks side by side.
         let k = ids.len().div_ceil(MAX_IDS) as i32;
+        let idle = k > 1 && ids.iter().all(|i| self.w.get(*i).is_some_and(|e| e.order == Order::Idle && e.target == 0));
         for (i, part) in ids.chunks(MAX_IDS).enumerate() {
             let mut a = act;
+            if let Act::Patrol { side, .. } = &mut a { *side = (2 * i as i32 - (k - 1)) * 10 * FP }
             if let (Act::Move { x, y, fx, fy, width, .. }, true) = (&mut a, k > 1) {
                 let block = if *width > 0 { *width / k } else { 20 * FP };
                 if *fx == 0 && *fy == 0 {
@@ -288,12 +448,43 @@ impl Game {
             }
             self.out.push(Command::Order { ids: part.to_vec(), act: a, queued });
         }
+        // Left alone, every block would take up its new shape on the same spot.
+        if let (Act::Form(_), true) = (act, idle) {
+            let (c, f) = (self.centre(&ids) * FP as f32, self.w.get(ids[0]).unwrap().face);
+            self.order(Act::Move { x: c.x as i32, y: c.y as i32, fx: f.0, fy: f.1, attack: false, width: 0 }, false);
+        }
     }
     fn centre(&self, ids: &[u32]) -> Vec2 {
         let s = ids.iter().filter_map(|i| self.w.get(*i)).fold(Vec2::ZERO, |a, e| a + vec2(e.x as f32, e.y as f32));
         s / (ids.len().max(1) as f32 * FP as f32)
     }
+    /// Makes the selection the `i`th group, or adds it. A unit is in one group at a time.
+    pub fn group(&mut self, i: usize, add: bool) {
+        let ids = self.own(|_| true);
+        if ids.is_empty() { return }
+        for g in &mut self.groups { g.retain(|id| !ids.contains(id)) }
+        if !add { self.groups[i].clear() }
+        self.groups[i].extend(ids);
+    }
+    /// Selects a group; twice in a row also shows it.
+    pub fn recall(&mut self, i: usize, add: bool) {
+        let g: Vec<u32> = self.groups[i].iter().copied().filter(|id| self.w.get(*id).is_some_and(|e| e.inside == 0)).collect();
+        if g.is_empty() { return }
+        let again = self.last_group.1 == i && get_time() - self.last_group.0 < 0.4;
+        self.last_group = (get_time(), i);
+        if again { let c = self.centre(&g); self.focus(c.x, c.y) }
+        self.select(g, add);
+    }
+    /// Drops the dead and the lost from the groups.
+    pub fn muster(&mut self) { let (w, me) = (&self.w, self.me); for g in &mut self.groups { g.retain(|id| w.get(*id).is_some_and(|e| e.owner == me)) } }
     pub fn afford(&self, c: &Cost) -> bool { (0..4).all(|r| self.mine().res[r] >= c[r]) }
+    /// Shows a replay from one player's side, or everything.
+    pub fn look_as(&mut self, p: u8, watch: bool) {
+        if p != self.me { self.sel.clear() }
+        (self.me, self.watch) = (p, watch);
+        self.counts = tally(&self.w, p);
+        self.mini = Mini::new();
+    }
     pub fn focus(&mut self, x: f32, y: f32) { (self.view.cam.x, self.view.cam.y) = (x, y) }
 
     /// Right click: the obvious thing for whatever is selected.
@@ -303,7 +494,7 @@ impl Game {
         let (x, y) = ((g.x * FP as f32) as i32, (g.y * FP as f32) as i32);
         let blds = self.own(|e| e.kind.is_building());
         if self.own(|e| !e.kind.is_building()).is_empty() {
-            // The thing clicked on counts, not the ground that shows behind it: a tree is tall.
+            // The thing clicked on counts, not the ground that shows behind it: a tree is tall. On a shelter the flag stands in its middle: new units gather inside.
             let on = self.w.get(self.hover).filter(|e| !self.sel.contains(&e.id));
             let (to, icon) = if let Some(e) = on { (vec2(e.x as f32, e.y as f32) / FP as f32, orders::job_on(&self.w, self.me, e, true)) }
                 else if let Some(t) = self.hover_res { let (a, b) = self.w.map.xy(t); (vec2(a as f32 + 0.5, b as f32 + 0.5), orders::goods(self.w.map.res[t])) }
@@ -313,12 +504,18 @@ impl Game {
             audio.play(orders::sound(icon), 0.35);
             return self.mark(to, GOLD_C, Some(icon), 0.9);
         }
+        let alt = is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt);
+        if let (true, Some(b)) = (alt, self.refuge()) {
+            self.order(Act::Enter(b), queued);
+            audio.play(Sfx::Click, 0.35);
+            return self.mark(g, GOOD, None, 0.0);
+        }
         if self.hover != 0 && !self.sel.contains(&self.hover) { return self.target(queued, audio) }
         let workers = self.own(|e| matches!(e.kind, Kind::Villager | Kind::FishingShip));
         if let (Some(t), false) = (self.hover_res, workers.is_empty()) {
-            self.out.push(Command::Order { ids: workers, act: Act::Gather(t as u32), queued });
+            for ids in workers.chunks(MAX_IDS) { self.out.push(Command::Order { ids: ids.to_vec(), act: Act::Gather(t as u32), queued }) }
             let rest = self.own(|e| !e.kind.is_building() && !matches!(e.kind, Kind::Villager | Kind::FishingShip));
-            if !rest.is_empty() { self.out.push(Command::Order { ids: rest, act: Act::Move { x, y, fx: 0, fy: 0, attack: false, width: 0 }, queued }) }
+            for ids in rest.chunks(MAX_IDS) { self.out.push(Command::Order { ids: ids.to_vec(), act: Act::Move { x, y, fx: 0, fy: 0, attack: false, width: 0 }, queued }) }
             let icon = orders::goods(self.w.map.res[t]);
             audio.play(orders::sound(icon), 0.4);
             let (tx, ty) = self.w.map.xy(t);
@@ -333,19 +530,26 @@ impl Game {
     fn target(&mut self, queued: bool, audio: &mut Audio) {
         let workers = !self.own(|e| e.kind == Kind::Villager).is_empty();
         let Some(t) = self.w.get(self.hover) else { return };
-        let (icon, at) = (orders::job_on(&self.w, self.me, t, workers), self.view.spot(t));
+        let trade = t.kind == Kind::Market && t.done && !self.w.hostile(t.owner, self.me) && !self.own(|e| e.kind == Kind::TradeCart).is_empty();
+        let (icon, at) = (if trade { orders::TRADE } else { orders::job_on(&self.w, self.me, t, workers) }, self.view.spot(t));
         let size = BASE[t.kind as usize].size.max(1) as f32;
         self.order(Act::Target(self.hover), queued);
         audio.play(orders::sound(icon), 0.4);
         self.mark(at, match icon { orders::FIGHT => BAD, orders::WALK => GOOD, _ => GOLD_C }, Some(icon), size);
     }
 
-    fn select(&mut self, ids: impl IntoIterator<Item = u32>, add: bool) {
+    /// The player's own building under the cursor, if it can shelter units.
+    fn refuge(&self) -> Option<u32> { self.w.get(self.hover).filter(|b| b.owner == self.me && b.done && room(b.kind) > 0).map(|b| b.id) }
+
+    pub fn select(&mut self, ids: impl IntoIterator<Item = u32>, add: bool) {
+        let mine = self.own(|e| !e.kind.is_building());
         if !add { self.sel.clear() }
         self.sel.extend(ids);
+        let ally = self.sel.iter().filter_map(|i| self.w.get(*i)).any(|e| e.owner != self.me && !self.w.hostile(e.owner, self.me));
+        if !ally { self.troops.clear() } else if !mine.is_empty() { self.troops = mine }
         self.page = Page::Main;
         self.placing = None;
-        self.aiming = false;
+        self.aiming = None;
         self.market = false;
     }
 
@@ -357,6 +561,7 @@ impl Game {
         let pick = |f: &dyn Fn(&Ent) -> bool| hit.iter().filter(|e| f(e)).map(|e| e.id).collect::<Vec<_>>();
         let mut ids = pick(&|e| e.kind.is_military());
         if ids.is_empty() { ids = pick(&|e| matches!(e.kind, Kind::Villager | Kind::FishingShip)) }
+        if ids.is_empty() { ids = pick(&|e| e.kind == Kind::TradeCart) }
         if ids.is_empty() { ids = pick(&|e| e.kind.is_livestock()) }
         if ids.is_empty() { ids = pick(&|e| e.kind.is_building()); ids.truncate(1) }
         if !ids.is_empty() || !add { self.select(ids, add) }
@@ -371,8 +576,16 @@ impl Game {
     fn ghost(&self, mouse: Vec2) -> Option<(Kind, Vec<(i32, i32)>)> {
         let k = self.placing?;
         if k.is_gate() { return Some((k, vec![self.gate_at(k, mouse).1])) }
+        if k == Kind::Farm { return Some((k, self.fields(mouse))) }
         let to = self.tile_for(k, mouse);
         Some((k, match self.wall_from { Some(a) => wall_tiles(a, to), None => vec![to] }))
+    }
+
+    /// A farm for every selected villager, as far as the wood goes.
+    fn fields(&self, mouse: Vec2) -> Vec<(i32, i32)> {
+        let (have, cost) = (self.mine().res, self.mine().stats[Kind::Farm as usize].cost);
+        let paid = (0..4).filter(|&r| cost[r] > 0).map(|r| have[r] / cost[r]).min().unwrap_or(0) as usize;
+        fields::lay(&self.w, self.me, self.view.cam.pick(&self.w.map, mouse), self.own(|e| e.kind == Kind::Villager).len().min(paid))
     }
 
     /// Direction and place of the gate under the cursor: in line with the player's own wall, along the dragged line, or as
@@ -391,7 +604,7 @@ impl Game {
 
     /// Selects and shows the next unit of a sort that has nothing to do.
     pub fn idle(&mut self, sort: impl Fn(&Ent) -> bool) {
-        let idle: Vec<u32> = self.w.iter().filter(|e| e.owner == self.me && sort(e) && e.order == Order::Idle).map(|e| e.id).collect();
+        let idle: Vec<u32> = self.w.iter().filter(|e| e.owner == self.me && sort(e) && e.order == Order::Idle && e.inside == 0).map(|e| e.id).collect();
         if idle.is_empty() { return }
         self.idle_at = (self.idle_at + 1) % idle.len();
         let id = idle[self.idle_at];
@@ -402,7 +615,7 @@ impl Game {
     }
 
     /// Selects the next building of a kind and shows it, or all of them.
-    fn go_to(&mut self, kind: &str, every: bool) {
+    pub fn go_to(&mut self, kind: &str, every: bool) {
         let mut at: Vec<u32> = self.w.iter().filter(|e| e.owner == self.me && e.kind.is_building() && e.kind.name() == kind && e.done).map(|e| e.id).collect();
         at.sort_unstable();
         let now = at.iter().position(|i| self.sel.contains(i)).map_or(0, |i| i + 1);
@@ -417,30 +630,34 @@ impl Game {
     fn keys(&mut self, ui: &Ui, cfg: &mut Config) {
         let hit = |id: &str| keys::pressed(cfg, id);
         if is_key_pressed(KeyCode::Escape) {
-            if self.placing.is_some() || self.aiming { self.placing = None; self.wall_from = None; self.aiming = false } else if self.page != Page::Main { self.page = Page::Main } else if self.market { self.market = false } else { self.menu = !self.menu }
+            if self.talk.aiming { self.talk.aiming = false } else if self.placing.is_some() || self.aiming.is_some() { self.placing = None; self.wall_from = None; self.aiming = None } else if self.page != Page::Main { self.page = Page::Main } else if self.market { self.market = false } else { self.menu = !self.menu }
         }
         if hit("menu") { self.menu = true }
+        if hit("signal") { self.talk.aiming = !self.talk.aiming && self.replay.is_none() }
         if hit("rotate") && self.placing.is_some_and(Kind::is_gate) { self.gate_dir = [4, 2, 1, 5, 0, 0][self.gate_dir as usize] }
         if hit("idle") { self.idle(|e| e.kind == Kind::Villager) }
         if hit("idle_army") { self.idle(|e| e.kind.is_military()) }
         for (id, ..) in keys::GENERAL { if let Some(kind) = id.strip_prefix("go:") { if hit(id) { self.go_to(kind, shift()) } } }
         if hit("go_selected") { let ids: Vec<u32> = self.sel.iter().copied().collect(); if !ids.is_empty() { let c = self.centre(&ids); self.focus(c.x, c.y) } }
         if hit("go_alert") { if let Some((_, x, y)) = self.alarm { self.focus(x, y) } }
-        if hit("army") { let ids: Vec<u32> = self.w.iter().filter(|e| e.owner == self.me && e.kind.is_military()).map(|e| e.id).collect(); self.select(ids, false) }
+        if hit("army") { let ids: Vec<u32> = self.w.iter().filter(|e| e.owner == self.me && e.kind.is_military() && e.inside == 0).map(|e| e.id).collect(); self.select(ids, false) }
         if hit("delete") || (is_key_pressed(KeyCode::Backspace) && self.page == Page::Main && keys::label(cfg, "delete") == "Delete") {
             let mut ids = self.own(|_| true);
             // Mac keyboards label Backspace "delete". Deleting is deliberate: one building at a time.
             if ids.iter().any(|i| self.w.get(*i).unwrap().kind.is_building()) { ids.truncate(1) }
             if !ids.is_empty() { self.out.push(Command::Delete { ids: ids.into_iter().take(MAX_IDS).collect() }) }
         }
+        if hit("tree") { self.tree = Some(Tree::of(self, self.me)) }
         if hit("trade") { self.market = !self.market }
         if hit("borders") { self.view.borders = !self.view.borders }
         if hit("stats") { self.stats = !self.stats }
         if let Link::Local { paused, speed, .. } = &mut self.link {
             if hit("pause") { *paused = !*paused }
-            if hit("faster") { *speed = (*speed + 0.25).min(4.0) }
-            if hit("slower") { *speed = (*speed - 0.25).max(0.5) }
+            let replay = self.replay.is_some();
+            if hit("faster") { *speed = if replay { (*speed * 2.0).min(8.0) } else { (*speed + 0.25).min(4.0) } }
+            if hit("slower") { *speed = if replay { (*speed / 2.0).max(1.0) } else { (*speed - 0.25).max(0.5) } }
         }
+        if matches!(self.link, Link::Net { .. }) && hit("pause") { self.ask_pause() }
         let zoom = keys::held(cfg, "zoom_in") as i32 - keys::held(cfg, "zoom_out") as i32;
         self.view.cam.zoom = (self.view.cam.zoom * (1.0 + zoom as f32 * get_frame_time().min(0.1) * 1.5)).clamp(0.34, 1.7);
         if hit("grid") { cfg.grid = !cfg.grid; cfg.save() }
@@ -448,13 +665,7 @@ impl Game {
         let digits = [KeyCode::Key0, KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
         for (i, k) in digits.into_iter().enumerate() {
             if !is_key_pressed(k) { continue }
-            if ctrl() { self.groups[i] = self.own(|_| true); continue }
-            let g: Vec<u32> = self.groups[i].iter().copied().filter(|id| self.w.get(*id).is_some_and(|e| e.owner == self.me)).collect();
-            if g.is_empty() { continue }
-            let again = self.last_group.1 == i && get_time() - self.last_group.0 < 0.4;
-            self.last_group = (get_time(), i);
-            if again { let c = self.centre(&g); self.focus(c.x, c.y) }
-            self.select(g, shift());
+            if ctrl() { self.group(i, shift()) } else { self.recall(i, shift()) }
         }
         // Camera
         let mut d = Vec2::ZERO;
@@ -498,14 +709,24 @@ impl Game {
         if self.ended.is_some() && !self.mine().alive { return }
 
         if is_mouse_button_pressed(MouseButton::Left) && !covered && ui.click {
-            if let Some(kind) = self.placing {
+            if self.talk.aiming {
+                let p = self.view.cam.pick(&self.w.map, mouse);
+                self.signal(p, audio);
+            } else if let Some(kind) = self.placing {
                 let to = self.tile_for(kind, mouse);
-                if kind.is_wall() { self.wall_from = Some(to) } else { self.build(kind, (0, to), shift, audio) }
-            } else if self.aiming {
+                if kind.is_wall() { self.wall_from = Some(to) } else if kind == Kind::Farm { let all = self.fields(mouse); self.build_all(kind, &all, shift, audio) } else { self.build(kind, (0, to), shift, audio) }
+            } else if let Some(aim) = self.aiming {
                 let g = self.view.cam.pick(&self.w.map, mouse);
-                if self.hover != 0 && self.w.get(self.hover).is_some_and(|e| self.w.hostile(e.owner, self.me)) { self.target(shift, audio) }
-                else { self.mark(g, BAD, Some(orders::FIGHT), 0.6); self.order(Act::Move { x: (g.x * FP as f32) as i32, y: (g.y * FP as f32) as i32, fx: 0, fy: 0, attack: true, width: 0 }, shift) }
-                self.aiming = shift;
+                let (x, y) = ((g.x * FP as f32) as i32, (g.y * FP as f32) as i32);
+                if aim == Aim::Garrison {
+                    match self.refuge() { Some(b) => { self.mark(g, GOOD, None, 0.0); self.order(Act::Enter(b), shift) } None => self.say("Only your own town centers, castles and watch towers take units in".into(), BAD) }
+                } else if aim == Aim::Donate {
+                    let ids = self.own(|e| !e.kind.is_building());
+                    match self.w.get(self.hover).map(|e| e.owner) { Some(to) => self.donate(&ids, to), None => self.say("Click a unit or building of an ally".into(), BAD) }
+                } else if aim == Aim::Patrol { self.mark(g, BAD, Some(orders::FIGHT), 0.6); self.order(Act::Patrol { x, y, side: 0 }, false) }
+                else if self.hover != 0 && self.w.get(self.hover).is_some_and(|e| self.w.hostile(e.owner, self.me)) { self.target(shift, audio) }
+                else { self.mark(g, BAD, Some(orders::FIGHT), 0.6); self.order(Act::Move { x, y, fx: 0, fy: 0, attack: true, width: 0 }, shift) }
+                if !shift { self.aiming = None }
             } else {
                 self.drag = Some(mouse);
             }
@@ -518,7 +739,7 @@ impl Game {
             }
             if let (Some(kind), Some(from)) = (self.placing, self.wall_from.take()) {
                 let to = self.tile_for(kind, mouse);
-                let ids = self.own(|e| e.kind == Kind::Villager);
+                let ids = self.crew();
                 self.out.push(Command::WallLine { ids, kind, from, to, queued: shift });
                 audio.play(Sfx::Hammer, 0.5);
                 if !shift { self.placing = None }
@@ -543,8 +764,8 @@ impl Game {
             }
         }
         // Right button: click for the obvious order, drag to draw the battle line the troops form.
-        if is_mouse_button_pressed(MouseButton::Right) && !covered {
-            if self.placing.is_some() || self.aiming { self.placing = None; self.wall_from = None; self.aiming = false } else { self.line = Some(mouse) }
+        if is_mouse_button_pressed(MouseButton::Right) && !covered && self.replay.is_none() {
+            if self.talk.aiming { self.talk.aiming = false } else if self.placing.is_some() || self.aiming.is_some() { self.placing = None; self.wall_from = None; self.aiming = None } else { self.line = Some(mouse) }
         }
         if is_mouse_button_released(MouseButton::Right) {
             if let Some(a) = self.line.take() {
@@ -573,11 +794,21 @@ impl Game {
     fn build(&mut self, kind: Kind, (dir, at): (u8, (i32, i32)), shift: bool, audio: &mut Audio) {
         let gate = kind.is_gate();
         if gate && !self.w.can_gate(self.me, kind, dir, at.0, at.1) { return self.say("A gate needs free ground or your own finished wall under all of it".into(), BAD) }
-        if !gate && !self.w.can_place(self.me, kind, at.0, at.1) { return self.say(if kind == Kind::Dock { "A dock must straddle the shoreline".into() } else { "Cannot build there".into() }, BAD) }
+        if !gate { return self.build_all(kind, &[at], shift, audio) }
         if !self.afford(&self.mine().stats[kind as usize].cost) { return self.say(format!("Not enough resources for a {}", kind.name()), BAD) }
-        let ids = self.own(|e| e.kind == Kind::Villager);
-        let ((x, y), queued) = (at, shift);
-        self.out.push(if gate { Command::Gate { ids, kind, dir, x, y, queued } } else { Command::Place { ids, kind, x, y, queued } });
+        self.out.push(Command::Gate { ids: self.crew(), kind, dir, x: at.0, y: at.1, queued: shift });
+        self.placed(shift, audio);
+    }
+    /// Shares the selected villagers out over the new sites.
+    fn build_all(&mut self, kind: Kind, sites: &[(i32, i32)], shift: bool, audio: &mut Audio) {
+        let at = sites[0];
+        if !self.w.can_place(self.me, kind, at.0, at.1) { return self.say(if kind == Kind::Dock { "A dock must straddle the shoreline".into() } else if kind == Kind::Embassy { "An embassy goes on an ally's ground: one for each ally with a special unit you do not have".into() } else { "Cannot build there".into() }, BAD) }
+        if !self.afford(&self.mine().stats[kind as usize].cost) { return self.say(format!("Not enough resources for a {}", kind.name()), BAD) }
+        let ids = self.crew();
+        for (i, &(x, y)) in sites.iter().enumerate() { self.out.push(Command::Place { ids: ids.iter().copied().skip(i).step_by(sites.len()).collect(), kind, x, y, queued: shift }) }
+        self.placed(shift, audio);
+    }
+    fn placed(&mut self, shift: bool, audio: &mut Audio) {
         audio.play(Sfx::Hammer, 0.5);
         if !shift { self.placing = None; self.page = Page::Main }
     }
@@ -588,6 +819,18 @@ impl Game {
         let scene = Scene { ghost_dir, w: &self.w, me: self.me, alpha: self.alpha, sel: &self.sel, hover: self.hover, ghost, reveal: self.watch || (self.ended.is_some() && self.hide_end), grid: self.grid };
         self.view.draw(art, &scene, dt);
         orders::draw(art, &self.view, &self.w, self.me, &self.sel);
+        for (r, id) in self.view.boxes.iter().filter(|b| self.sel.contains(&b.1)) {
+            if let Some(i) = self.groups.iter().position(|g| g.contains(id)) { orders::digits(art, vec2(r.x - 2.0, r.y + 2.0), i, 15.0, 1.0) }
+        }
+        // Buildings several of us are attacking.
+        for (r, id) in &self.view.boxes {
+            let bonus = self.w.get(*id).filter(|t| t.kind.is_building() && self.w.hostile(t.owner, self.me)).map_or(0, |t| self.w.joint(t, self.me));
+            if bonus > 0 {
+                let at = vec2(r.x + r.w / 2.0, r.y - 26.0);
+                orders::sign(art, at, orders::FIGHT, GOLD_C, 1.0, None);
+                orders::label(art, at + vec2(42.0, 6.0), &format!("+{bonus}%"), 18.0, GOLD_C);
+            }
+        }
         // Rally points of selected buildings.
         let (cam, m) = (&self.view.cam, &self.w.map);
         for e in self.sel.iter().filter_map(|i| self.w.get(*i)).filter(|e| e.owner == self.me) {
@@ -598,6 +841,11 @@ impl Game {
                 art.icon(f, Rect::new(p.x - 12.0, p.y - 30.0, 30.0, 32.0), TEAM[self.me as usize % 8], 1.0);
                 if e.rally_for != sim::map::R_NONE { orders::sign(art, p + vec2(26.0, -18.0), orders::goods(e.rally_for), GOLD_C, 1.0, None) }
             }
+        }
+        for (born, at, c) in self.signals() {
+            let k = (self.view.time - born) as f32;
+            let p = cam.project(m, at.x, at.y);
+            for i in 0..2 { art.ring(p, 14.0 + ((k * 1.4 + i as f32 / 2.0).fract()) * 60.0 * cam.zoom.max(0.5), 3.0, c) }
         }
         if let Some(a) = self.drag {
             if (a - mouse).length() > 6.0 { art.frame_rect(Rect::new(a.x.min(mouse.x), a.y.min(mouse.y), (a.x - mouse.x).abs(), (a.y - mouse.y).abs()), 1.5, WHITE) }

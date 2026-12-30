@@ -1,8 +1,8 @@
 //! Buildings made by `art/kit/make.py`: the picture, how high above the ground each of its pixels is, the light it leaves
 //! on the ground around it, and the ground its feet have worn bare.
-use crate::{arrange, resize, write, Frame, ATLAS_W};
-use image::{imageops, GrayImage, Luma, RgbaImage};
-use std::fs;
+use crate::{resize, sheet, Frame, ATLAS_W};
+use image::{GrayImage, Luma, RgbaImage};
+use std::{collections::BTreeMap, fmt::Write as _, fs};
 
 const DIR: &str = "art/town";
 /// Picture pixels per tile of width, and per tile of height. The pictures of the ground have half as many.
@@ -13,10 +13,12 @@ const TALLEST: f32 = 4.0;
 /// Light above this is as good as open sun: cutting it off keeps the pictures of the ground small.
 const OPEN: f32 = 0.94;
 
-pub fn pack() {
+/// Writes a file for each style and people into assets/town, and one for what all share. Of `loose`, walls and gates go
+/// with their style; the rest is given back.
+pub fn pack(loose: Vec<Frame>) -> Vec<Frame> {
     let mut lines: Vec<String> = fs::read_dir(DIR).unwrap().filter_map(|f| fs::read_to_string(f.ok()?.path().to_str()?.strip_suffix(".txt").filter(|n| !n.ends_with("sample"))?.to_string() + ".txt").ok()).flat_map(|t| t.lines().map(String::from).collect::<Vec<_>>()).collect();
     lines.sort();
-    let (mut pictures, mut heights, mut grounds) = (vec![], vec![], vec![]);
+    let mut files: BTreeMap<String, (Vec<Frame>, Vec<GrayImage>, Vec<(Frame, f32)>)> = BTreeMap::new();
     for l in &lines {
         let (name, rest) = l.split_once(' ').expect("NAME and six numbers");
         let v: Vec<f32> = rest.split_whitespace().map(|v| v.parse().unwrap()).collect();
@@ -33,24 +35,42 @@ pub fn pack() {
             Luma([(y0..y1.min(high.height())).flat_map(|y| (x0..x1.min(high.width())).map(move |x| (x, y))).map(|(x, y)| high.get_pixel(x, y).0[0]).max().unwrap_or(0)])
         });
         let (ax, ay) = (ax * k.0, ay * k.1);
-        grounds.push(ground(name, &small, &high, (ax, ay), &shade, (sx, sy), tiles));
-        pictures.push(Frame { name: name.into(), img: small, ax, ay });
-        heights.push(high);
+        let file = files.entry(name.split_once('_').map_or("common", |n| n.0).into()).or_default();
+        file.2.push((ground(name, &small, &high, (ax, ay), &shade, (sx, sy), tiles), tiles));
+        file.0.push(Frame { name: name.into(), img: small, ax, ay });
+        file.1.push(high);
     }
-    // Heights lie exactly where the pictures do, at half their size.
-    let (spots, rows) = arrange(&pictures, ATLAS_W, "town");
-    let rows = rows.next_multiple_of(2);
-    let mut high = GrayImage::new(ATLAS_W, rows);
-    for (h, &(x, y)) in heights.iter().zip(&spots) { imageops::replace(&mut high, h, x as i64, y as i64) }
-    GrayImage::from_fn(ATLAS_W / 2, rows / 2, |x, y| Luma([[(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|(a, b)| high.get_pixel(x * 2 + a, y * 2 + b).0[0]).max().unwrap()])).save("assets/height.png").unwrap();
-    write(&pictures, &spots, ATLAS_W, rows, "town");
-    let (spots, rows) = arrange(&grounds, ATLAS_W / 2, "plot");
-    write(&grounds, &spots, ATLAS_W / 2, rows, "plot");
-    // The game also needs to know how many tiles a building takes.
-    let index = fs::read_to_string("assets/plot.txt").unwrap();
-    fs::write("assets/plot.txt", index.lines().zip(&lines).map(|(i, l)| format!("{i} {}\n", l.split_whitespace().nth(1).unwrap())).collect::<String>()).unwrap();
+    let mut rest = vec![];
+    for f in loose {
+        let Some(file) = f.name.split_once('_').and_then(|n| files.get_mut(n.0)) else { rest.push(f); continue };
+        // A wall is as flat as a unit: it has no heights.
+        file.1.push(GrayImage::new(f.img.width(), f.img.height()));
+        file.0.push(f);
+    }
+    let _ = fs::remove_dir_all("assets/town");
+    fs::create_dir_all("assets/town").unwrap();
+    for (name, (pictures, heights, grounds)) in files {
+        let (img, spots, mut index) = sheet(&pictures, ATLAS_W / 2, 2);
+        img.save(format!("assets/town/{name}.png")).unwrap();
+        // Heights lie where the pictures do, at half their size, each from the first pixel of its picture.
+        let mut out = GrayImage::new(img.width() / 2, img.height() / 2);
+        for (h, &(x, y)) in heights.iter().zip(&spots) {
+            for (u, v) in (0..h.height().div_ceil(2)).flat_map(|v| (0..h.width().div_ceil(2)).map(move |u| (u, v))) {
+                let top = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().filter_map(|(a, b)| h.get_pixel_checked(u * 2 + a, v * 2 + b)).map(|p| p.0[0]).max().unwrap();
+                out.put_pixel(x / 2 + u, y / 2 + v, Luma([top]));
+            }
+        }
+        out.save(format!("assets/town/{name}.height.png")).unwrap();
+        let (grounds, tiles): (Vec<Frame>, Vec<f32>) = grounds.into_iter().unzip();
+        let (img, _, plots) = sheet(&grounds, ATLAS_W / 2, 2);
+        img.save(format!("assets/town/{name}.plot.png")).unwrap();
+        // The game also needs to know how many tiles a building takes.
+        for (l, t) in plots.lines().zip(tiles) { writeln!(index, "{l} {t}").unwrap() }
+        fs::write(format!("assets/town/{name}.txt"), index).unwrap();
+        println!("packed {name}: {} pictures, {} rows", pictures.len(), out.height() * 2);
+    }
+    rest
 }
-
 /// The ground around a building: red the light on it, green how worn it is.
 fn ground(name: &str, img: &RgbaImage, high: &GrayImage, (ax, ay): (f32, f32), shade: &GrayImage, (sx, sy): (f32, f32), tiles: f32) -> Frame {
     // Room for the shade and for a worn edge around the plan.

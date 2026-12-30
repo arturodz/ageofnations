@@ -163,7 +163,7 @@ impl Afloat<'_> {
 fn lines(k: Kind) -> (f32, f32) {
     match k {
         Kind::FishingShip => (51.0, 21.0),
-        Kind::Galley => (77.0, 17.0),
+        Kind::Galley | Kind::Caravel | Kind::Galleass | Kind::Dhow => (77.0, 17.0),
         Kind::FireShip => (75.0, 18.0),
         _ => (53.0, 23.0),
     }

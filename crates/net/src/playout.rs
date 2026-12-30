@@ -28,6 +28,9 @@ impl Playout {
         self.delay = (v[(v.len() - 1) * 97 / 100] - v[0] + MARGIN).min(400.0);
     }
 
+    /// After a pause every turn comes later than the clock before it foretold: measure afresh.
+    pub fn resumed(&mut self) { self.late.clear() }
+
     /// Advances the playhead and returns it: run turns below its integer part, draw with its fraction.
     pub fn advance(&mut self, dt_ms: f64, now_ms: f64, available: u32) -> f64 {
         let Some(base) = self.late.iter().copied().min_by(f64::total_cmp) else { return self.head };
@@ -84,6 +87,23 @@ mod tests {
             if t > 100 { waited = waited.max(late as f64 * 5.0) }
         }
         assert!(waited <= p.delay_ms() + 5.0, "{waited} ms");
+    }
+
+    #[test]
+    fn play_is_as_smooth_after_a_pause_as_before() {
+        let mut p = Playout::default();
+        let play = |p: &mut Playout, turns: std::ops::Range<u32>, from: f64| for t in turns {
+            let now = from + t as f64 * 50.0;
+            p.arrived(t, now + (t * 7919 % 30) as f64);
+            for i in 0..10 { p.advance(5.0, now + i as f64 * 5.0, t); }
+        };
+        play(&mut p, 1..300, 0.0);
+        let before = p.delay_ms();
+        for i in 0..12_000 { p.advance(5.0, 15_000.0 + i as f64 * 5.0, 299); }
+        p.resumed();
+        play(&mut p, 300..400, 60_000.0);
+        assert!((p.delay_ms() - before).abs() < 5.0, "{} after {before}", p.delay_ms());
+        assert!(p.head < 399.9, "waits for late turns again: {}", p.head);
     }
 
     #[test]

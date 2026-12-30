@@ -3,7 +3,7 @@
 import bpy, math
 from mathutils import Matrix, Vector as V
 # Plain colours only tell the painter what is what. Nothing may be light blue (the backdrop).
-COL=dict(thatch=(.42,.31,.14),wall=(.74,.66,.50),timber=(.20,.12,.07),stone=(.40,.39,.36),tile=(.50,.17,.08),wood=(.33,.25,.17),cloth=(.9,0,.9),dark=(.03,.02,.02),straw=(.62,.47,.2),plank=(.36,.32,.27),leaf=(.1,.2,.05),white=(.8,.8,.8))
+COL=dict(rug=(.36,.09,.07),thatch=(.42,.31,.14),wall=(.74,.66,.50),timber=(.20,.12,.07),stone=(.40,.39,.36),tile=(.50,.17,.08),wood=(.33,.25,.17),cloth=(.9,0,.9),dark=(.03,.02,.02),straw=(.62,.47,.2),plank=(.36,.32,.27),leaf=(.1,.2,.05),white=(.8,.8,.8))
 SUN=V((.80,-.25,-1)).normalized()      # travels right and slightly toward the viewer
 MAT={}; WHITE=False
 def mat(c):
@@ -52,3 +52,14 @@ def merlons(k,x0,y0,x1,y1,z,step=.16):
         for i in range(0,n,2): f(a+i*w,a+(i+1)*w)
     run(x0,x1,lambda p,q:(k.box(p,y0,z,q,y0+.07,z+.13,'stone'),k.box(p,y1-.07,z,q,y1,z+.13,'stone')))
     run(y0+.16,y1-.16,lambda p,q:(k.box(x0,p,z,x0+.07,q,z+.13,'stone'),k.box(x1-.07,p,z,x1,q,z+.13,'stone')))
+def lathe(k,x,y,P,c,n=20,turn=0):        # turned solid from (height, radius) pairs, bottom first
+    a=[2*math.pi*(i+turn)/n for i in range(n)]
+    vs=[(x+max(r,.002)*math.cos(t),y+max(r,.002)*math.sin(t),z) for z,r in P for t in a]
+    k.mesh(vs,[tuple(range(n))[::-1],tuple(range(len(vs)-n,len(vs)))]+[(j*n+i,j*n+(i+1)%n,(j+1)*n+(i+1)%n,(j+1)*n+i) for j in range(len(P)-1) for i in range(n)],c)
+def envoy(k,poles=((.2,1.8,'x'),(1.8,.2,'y')),h=1.55,c='timber'):   # the common sign of an embassy: two tall poles with long banners, one at each end of the front, and gift chests
+    for x,y,ax in poles:
+        k.post(x,y,h,c,.032); k.box(x-.06,y-.06,h,x+.06,y+.06,h+.07,c); k.box(x-.09,y-.09,0,x+.09,y+.09,.1,'stone')
+        k.box(*((x-.075,y-.2,h-.1,x-.035,y+.2,h-.06) if ax=='x' else (x-.2,y-.075,h-.1,x+.2,y-.035,h-.06)),c); k.box(*((x-.065,y-.15,h-.95,x-.045,y+.15,h-.1) if ax=='x' else (x-.15,y-.065,h-.95,x+.15,y-.045,h-.1)),'cloth')
+def chest(k,x,y,z=0,w=.24,d=.16,h=.13):
+    k.box(x,y,z,x+d,y+w,z+h,'wood'); k.box(x-.01,y-.01,z+h,x+d+.01,y+w+.01,z+h+.05,'timber')
+    for u in (.05,w-.08): k.box(x-.014,y+u,z,x+d*.5,y+u+.03,z+h+.055,'dark')

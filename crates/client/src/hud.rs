@@ -1,5 +1,5 @@
 //! In-match panels: resources, commands, selection, market, tribute, scores and the minimap.
-use crate::{art::*, game::*, keys, sound::*, ui::*, view::*, Config};
+use crate::{art::*, game::*, keys, sound::*, talk, tree::{Pick, Tree}, ui::*, view::*, Config};
 use macroquad::prelude::*;
 use net::Client;
 use sim::{market::LOT, *};
@@ -7,12 +7,12 @@ use sim::{market::LOT, *};
 const RES: [&str; 4] = ["i_food", "i_wood", "i_gold", "i_stone"];
 const RES_NAME: [&str; 4] = ["Food", "Wood", "Gold", "Stone"];
 const RES_COLOR: [Color; 4] = [Color::new(0.95, 0.45, 0.35, 1.0), Color::new(0.75, 0.52, 0.28, 1.0), Color::new(1.0, 0.84, 0.3, 1.0), Color::new(0.75, 0.77, 0.8, 1.0)];
-pub const ECONOMY: [Kind; 10] = [Kind::House, Kind::Mill, Kind::LumberCamp, Kind::MiningCamp, Kind::Farm, Kind::Pasture, Kind::Dock, Kind::Market, Kind::Blacksmith, Kind::TownCenter];
+pub const ECONOMY: [Kind; 11] = [Kind::House, Kind::Mill, Kind::LumberCamp, Kind::MiningCamp, Kind::Farm, Kind::Pasture, Kind::Dock, Kind::Market, Kind::Blacksmith, Kind::TownCenter, Kind::Embassy];
 pub const MILITARY: [Kind; 11] = [Kind::Barracks, Kind::ArcheryRange, Kind::Stable, Kind::SiegeWorkshop, Kind::Monastery, Kind::Tower, Kind::Castle, Kind::Palisade, Kind::Wall, Kind::Gate, Kind::PalisadeGate];
-const AGES: [&str; 4] = ["Dark Age", "Feudal Age", "Castle Age", "Imperial Age"];
+pub const AGES: [&str; 4] = ["Dark Age", "Feudal Age", "Castle Age", "Imperial Age"];
 
 #[derive(Clone, Copy)]
-enum Do { Page(Page), Place(Kind), Train(Kind), Research(usize), Deep(u32), Aim, Stop, Hold, Capture(bool), Reseed, Market, Lock(bool), Delete }
+enum Do { Page(Page), Place(Kind), Train(Kind), Research(usize), Deep(u32), Aim(Aim), Stop, Stance(Stance), Form(Shape), Scatter, Capture(bool), Reseed, Market, Lock(bool), Bell(bool), Release(u32), Muster(bool), Delete }
 
 /// How a building or unit is called in the shortcut list; unique units share one entry.
 pub fn command_name(k: Kind) -> String { if BASE[k as usize].class & class::UNIQ != 0 { "cmd:unique".into() } else { format!("cmd:{}", k.name()) } }
@@ -22,7 +22,10 @@ impl Do {
         match self {
             Do::Page(Page::Main) => "cmd:back", Do::Page(Page::Economy) => "cmd:economy", Do::Page(Page::Military) => "cmd:military",
             Do::Place(k) | Do::Train(k) => return command_name(k),
-            Do::Aim => "cmd:attack", Do::Stop => "cmd:stop", Do::Hold => "cmd:hold", Do::Capture(_) => "cmd:capture", Do::Reseed => "cmd:reseed", Do::Lock(_) => "cmd:lock",
+            Do::Aim(Aim::Attack) => "cmd:attack", Do::Aim(Aim::Patrol) => "cmd:patrol", Do::Aim(Aim::Garrison) => "cmd:garrison", Do::Aim(Aim::Donate) => "cmd:donate", Do::Stop => "cmd:stop",
+            Do::Stance(Stance::Aggressive) => "cmd:aggressive", Do::Stance(Stance::Defensive) => "cmd:defensive", Do::Stance(Stance::Hold) => "cmd:hold", Do::Stance(Stance::Passive) => "cmd:passive",
+            Do::Form(Shape::Line) => "cmd:line", Do::Form(Shape::Box) => "cmd:box", Do::Form(Shape::Loose) => "cmd:loose", Do::Scatter => "cmd:scatter",
+            Do::Bell(_) => "cmd:bell", Do::Release(_) => "cmd:release", Do::Muster(_) => "cmd:muster", Do::Capture(_) => "cmd:capture", Do::Reseed => "cmd:reseed", Do::Lock(_) => "cmd:lock",
             Do::Research(_) | Do::Deep(_) | Do::Market | Do::Delete => "",
         }.into()
     }
@@ -32,10 +35,10 @@ struct Slot { at: usize, spr: Spr, tip: Vec<(String, Color)>, on: bool, lit: boo
 
 pub fn clock(t: u32) -> String { format!("{}:{:02}", t / 1200, t / 20 % 60) }
 
-fn cost_text(c: &Cost) -> String { (0..4).filter(|&r| c[r] > 0).map(|r| format!("{} {}", c[r], RES_NAME[r].to_lowercase())).collect::<Vec<_>>().join(", ") }
+pub fn cost_text(c: &Cost) -> String { (0..4).filter(|&r| c[r] > 0).map(|r| format!("{} {}", c[r], RES_NAME[r].to_lowercase())).collect::<Vec<_>>().join(", ") }
 
 /// How to use a unit, in a sentence.
-fn counsel(k: Kind) -> &'static str {
+pub fn counsel(k: Kind) -> &'static str {
     use Kind::*;
     match k {
         Villager => "Gathers, builds and repairs. Hold Shift to queue jobs.",
@@ -56,10 +59,35 @@ fn counsel(k: Kind) -> &'static str {
         Berserk => "Infantry that heals itself.",
         Mameluke => "Camel rider with thrown scimitars; destroys cavalry.",
         Samurai => "Fast strikes; cuts down unique units.",
+        BrotherKnight => "Slow knight on foot in heavy armour. Weak to archers, who can keep away from it.",
+        Jinete => "Rides close, throws javelins and turns away. Good against archers, weak to spearmen and skirmishers.",
+        Caravel => "Its bolts fly on through a line of ships, half as strong. Keep the enemy in a row.",
+        Galleass => "Large, slow and tough, with two shots at a time. Weak to fire ships.",
+        Reislaufer => "Pikeman who walks 15% faster beside two other soldiers. Beats cavalry, weak to archers.",
+        Schiltron => "Standing still for a moment gives it 30% attack and +2 armour. Beats cavalry.",
+        Druzhina => "Rider whom arrows hardly hurt. Good against infantry, weak to spearmen and camels.",
+        WingedHussar => "Its charge hits far harder than a knight's. Give it a run-up, and stay away from braced spears.",
+        BlackRider => "Quick rider that hunts siege engines and archers. Weak to spearmen and camels.",
+        WarWagon => "A crew shoots from behind boards. Slow and tough; weak to swordsmen and skirmishers.",
+        Janissary => "A gun with a heavy ball that often goes wide from afar. Weak to cavalry and skirmishers.",
+        WarElephant => "Enormous health, and good against buildings. Slow; weak to spearmen, camels and monks.",
+        Khevsur => "Swordsman with a buckler, hard to hurt with blade or arrow.",
+        Tuareg => "Throws javelins from a camel; good against cavalry and villagers. Weak to skirmishers and spearmen.",
+        Mandekalu => "Rider for little gold who runs down archers. Weak to spearmen and camels.",
+        Chewa => "Quick, hard-hitting swordsman with little health. Weak to archers.",
+        Dhow => "The fastest ship. Plunders twice as much; avoid a long fight.",
+        Sowar => "Hits harder the more it is wounded, up to 60%. Weak to spearmen and camels.",
+        Urumi => "Whips several enemies with each blow. Send it into a crowd; weak to archers.",
+        BallistaElephant => "Its bolt flies on through a line of enemies, half as strong. Slow; weak to spearmen and skirmishers.",
+        BambooArcher => "Cheap archer whom arrows hardly hurt. Weak to cavalry and swordsmen.",
+        Hwacha => "Eight rockets at a time, few of which find their mark: aim at crowds. Weak to anyone who gets close.",
+        Jaguar => "Cuts down other infantry. Weak to archers and cavalry.",
+        SlingGuard => "Slinger with a shield, good against infantry. Weak to cavalry and skirmishers.",
         Repeater => "Looses heavy volleys at short intervals.",
         Monk => "Converts enemy units, even ships and siege. Slow and fragile.",
         Sheep => "Send villagers to eat it, or walk it to the town center.",
         Cow => "Costs more food than a sheep and gives far more back.",
+        TradeCart => "Carries goods between your market and an ally's: the longer the way, the more gold for you, and a share for the ally. Guard it, robbers take the load.",
         FishingShip => "Gathers fish. Leave some alive: shoals breed.",
         Galley => "Ranged warship. Beats fire ships at a distance.",
         FireShip => "Short-ranged; burns galleys up close.",
@@ -71,21 +99,24 @@ fn counsel(k: Kind) -> &'static str {
         Farm => "Steady food. Replants itself while you have wood.",
         Pasture => "Breeds livestock for food. Send the animals to your town center; thieves can steal them.",
         Dock => "Builds ships and takes in fish. Must straddle the shore.",
-        Market => "Trade goods at prices set by what all players hoard and use.",
+        Market => "Trade goods at prices set by what all players hoard and use, and send carts to the markets of allies.",
         Blacksmith => "Researches weapons and armour.",
         TownCenter => "Trains villagers, advances ages, takes in everything.",
         Barracks => "Trains infantry.", ArcheryRange => "Trains archers.", Stable => "Trains cavalry.", SiegeWorkshop => "Builds siege engines.",
         Monastery => "Trains monks.", Tower => "Shoots enemies and claims land.", Castle => "Mighty fortress. Trains your unique unit and trebuchets.",
+        Embassy => "Goes in an ally's town. While it stands, you can train that ally's special unit, up to a limit.",
+        Camp => "Shelter in an ally's town for up to 20 people. Takes in everything. Build a town center to be on your own again.",
         Palisade => "Cheap early wall. Drag to draw a line.", Wall => "Stone wall. Drag to draw a line.", Gate => "Opens by itself for you and your allies. Place it over your own wall, or on open ground.",
         PalisadeGate => "Timber gate that opens by itself for you and your allies. Place it over your own palisade, or on open ground.",
     }
 }
 
-fn unit_tip(st: &Stats, verb: &str) -> Vec<(String, Color)> {
+pub fn unit_tip(st: &Stats, verb: &str) -> Vec<(String, Color)> {
     let mut v = vec![(format!("{verb} {}", st.name), GOLD_C), (cost_text(&st.cost), INK)];
     if st.atk > 0 {
         let range = if st.range > 0 { format!(", range {:.0}", st.range as f32 / 10.0) } else { String::new() };
         v.push((format!("Health {}, attack {}{range}, armour {}/{}", st.hp, st.atk, st.armor[0], st.armor[1]), DIM));
+        if st.aim < 100 { v.push((format!("Accuracy {}% at full range, better up close", st.aim), DIM)) }
     }
     v
 }
@@ -96,6 +127,8 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
     let blds = &art.buildings[p.civ];
     let spr = |k: Kind| if k == Kind::Farm { art.get("i_plough") } else if k.is_building() { blds[&k] } else { portrait(art, sheet(k), k) };
     let line = |s: &str| (s.to_string(), DIM);
+    let garrison = |at: usize| Slot { at, spr: blds[&Kind::Tower], tip: vec![("Garrison".into(), GOLD_C), line("Click one of your town centers, castles or watch towers, or right-click it with Alt held. Units inside are safe and heal; archers and villagers add arrows. Riders fit only in castles, siege nowhere")], on: true, lit: g.aiming == Some(Aim::Garrison), cost: [0; 4], act: Do::Aim(Aim::Garrison) };
+    let give = |v: &mut Vec<Slot>| if g.allies() { v.push(Slot { at: 9, spr: art.get("i_pop"), tip: vec![("Give to an ally".into(), GOLD_C), line("Click a unit or building of an ally, or its name in the list. The units are theirs for good, and need housing there")], on: true, lit: g.aiming == Some(Aim::Donate), cost: [0; 4], act: Do::Aim(Aim::Donate) }) };
     let vills = g.own(|e| e.kind == Kind::Villager);
     let units = g.own(|e| !e.kind.is_building());
     let sites = g.own(|e| e.kind.is_building() && e.done);
@@ -105,16 +138,19 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
                 v.push(Slot { at: 0, spr: art.get("i_build"), tip: vec![("Economic buildings".into(), GOLD_C)], on: true, lit: false, cost: [0; 4], act: Do::Page(Page::Economy) });
                 v.push(Slot { at: 1, spr: art.get("i_military"), tip: vec![("Military buildings".into(), GOLD_C)], on: true, lit: false, cost: [0; 4], act: Do::Page(Page::Military) });
                 v.push(Slot { at: 5, spr: art.get("i_stop"), tip: vec![("Stop".into(), GOLD_C)], on: true, lit: false, cost: [0; 4], act: Do::Stop });
+                v.push(garrison(6));
+                give(&mut v);
                 v.push(Slot { at: 14, spr: art.get("i_delete"), tip: vec![("Dismiss".into(), GOLD_C), line("Frees population")], on: true, lit: false, cost: [0; 4], act: Do::Delete });
             }
             pg => {
                 let list = if pg == Page::Economy { &ECONOMY[..] } else { &MILITARY[..] };
-                for (i, &k) in list.iter().enumerate() {
+                for (i, &k) in list.iter().enumerate().filter(|x| civ_has(p.civ, *x.1)) {
                     let st = &p.stats[k as usize];
                     let mut tip = unit_tip(st, "Build");
                     tip.push((counsel(k).into(), INK));
-                    if st.age > p.age { tip.push((format!("Needs the {}", AGES[st.age as usize]), BAD)) }
-                    v.push(Slot { at: i, spr: spr(k), tip, on: st.age <= p.age, lit: g.placing == Some(k), cost: st.cost, act: Do::Place(k) });
+                    let early = g.w.early(g.me, k);
+                    if early { tip.push((format!("Needs the {}", AGES[st.age as usize]), BAD)) }
+                    v.push(Slot { at: i, spr: spr(k), tip, on: !early, lit: g.placing == Some(k), cost: st.cost, act: Do::Place(k) });
                 }
                 v.push(Slot { at: 14, spr: art.get("i_back"), tip: vec![("Back".into(), GOLD_C)], on: true, lit: false, cost: [0; 4], act: Do::Page(Page::Main) });
             }
@@ -123,11 +159,27 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
     }
     if !units.is_empty() {
         let melee = units.iter().any(|i| { let s = g.w.stat(g.w.get(*i).unwrap()); s.range == 0 && s.class & (class::INF | class::MCAV) != 0 });
-        let hold = units.iter().all(|i| g.w.get(*i).unwrap().hold);
+        let every = |f: &dyn Fn(&Ent) -> bool| units.iter().all(|i| f(g.w.get(*i).unwrap()));
         let cap = units.iter().any(|i| g.w.get(*i).unwrap().capture);
-        v.push(Slot { at: 0, spr: art.get("i_attack"), tip: vec![("Attack-move".into(), GOLD_C), line("Click a place: the troops fight whatever they meet on the way")], on: true, lit: g.aiming, cost: [0; 4], act: Do::Aim });
+        v.push(Slot { at: 0, spr: art.get("i_attack"), tip: vec![("Attack-move".into(), GOLD_C), line("Click a place: the troops fight whatever they meet on the way")], on: true, lit: g.aiming == Some(Aim::Attack), cost: [0; 4], act: Do::Aim(Aim::Attack) });
         v.push(Slot { at: 1, spr: art.get("i_stop"), tip: vec![("Stop".into(), GOLD_C)], on: true, lit: false, cost: [0; 4], act: Do::Stop });
-        v.push(Slot { at: 2, spr: art.get("i_hold"), tip: vec![("Hold ground".into(), GOLD_C), line("Never chase. Spearmen brace against charges, and lines keep their flanks covered")], on: true, lit: hold, cost: [0; 4], act: Do::Hold });
+        for (at, icon, s, name, what) in [
+            (2, "i_hold", Stance::Hold, "Hold ground", "Stop here and never chase. Spearmen brace against charges, and lines keep their flanks covered"),
+            (6, "i_forge", Stance::Aggressive, "Aggressive", "Attack enemies on sight and pursue them"),
+            (7, "i_infarmor", Stance::Defensive, "Defensive", "Chase only a short way, then return to the post"),
+            (8, "i_idle", Stance::Passive, "Passive", "Fight only when told to attack somebody"),
+        ] { v.push(Slot { at, spr: art.get(icon), tip: vec![(name.into(), GOLD_C), line(what)], on: true, lit: every(&|e| e.stance == s), cost: [0; 4], act: Do::Stance(s) }) }
+        v.push(Slot { at: 4, spr: art.get("i_rotate"), tip: vec![("Patrol".into(), GOLD_C), line("Click a place: the troops go back and forth between here and there, fighting whatever they meet")], on: true, lit: g.aiming == Some(Aim::Patrol) || every(&|e| e.patrol), cost: [0; 4], act: Do::Aim(Aim::Patrol) });
+        v.push(garrison(5));
+        give(&mut v);
+        if units.len() > 1 {
+            for (at, s, name, what) in [
+                (10, Shape::Line, "Line formation", "A broad front: melee first, then archers, siege last. Every group marches at the speed of its slowest member"),
+                (11, Shape::Box, "Box formation", "As deep as it is wide, for narrow ground"),
+                (12, Shape::Loose, "Loose formation", "Twice the distance between units, so that boulders hit fewer of them"),
+            ] { v.push(Slot { at, spr: art.get("i_hold"), tip: vec![(name.into(), GOLD_C), line(what)], on: true, lit: every(&|e| e.shape == s), cost: [0; 4], act: Do::Form(s) }) }
+            v.push(Slot { at: 13, spr: art.get("i_back"), tip: vec![("Scatter".into(), GOLD_C), line("Everybody runs outward at once, out from under boulders and volleys already in the air")], on: true, lit: false, cost: [0; 4], act: Do::Scatter });
+        }
         if melee {
             let c = portrait(art, "captive_m", Kind::Villager);
             v.push(Slot { at: 3, spr: c, tip: vec![("Capture villagers".into(), GOLD_C), line("Instead of killing villagers, melee troops carry them off to work for you, 30% less effective. Needs free housing; also takes some of the owner's resources")], on: true, lit: cap, cost: [0; 4], act: Do::Capture(!cap) });
@@ -140,28 +192,45 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
         return v;
     };
     let mut at = 0;
-    for &k in trains(e.kind) {
-        if !civ_has(p.civ, k) { continue }
+    // Units an embassy allows come after one's own.
+    let (own, others): (Vec<Kind>, Vec<Kind>) = trains(e.kind).iter().partition(|k| civ_has(p.civ, **k));
+    for k in own.into_iter().chain(others) {
+        let embassies = if civ_has(p.civ, k) { 0 } else { g.w.embassies(g.me, k) };
+        if embassies == 0 && !civ_has(p.civ, k) { continue }
+        let left = if embassies == 0 { 1 } else { g.w.legion(g.me, k, embassies) };
         let st = &p.stats[k as usize];
         let mut tip = unit_tip(st, "Train");
         tip.push((counsel(k).into(), INK));
         if st.age > p.age { tip.push((format!("Needs the {}", AGES[st.age as usize]), BAD)) } else { tip.push(line("Shift-click for five. They queue up, and right-click sets where they gather")) }
-        v.push(Slot { at, spr: spr(k), tip, on: st.age <= p.age, lit: false, cost: st.cost, act: Do::Train(k) });
+        if embassies > 0 { tip.push((format!("Through your embassy: {} of {}", embassies * p.eco.legion - left, embassies * p.eco.legion), if left > 0 { GOOD } else { BAD })) }
+        if k == Kind::TradeCart {
+            let best = g.w.iter().filter(|m| m.kind == Kind::Market && m.done && m.owner != g.me && !g.w.hostile(m.owner, g.me)).map(|m| (g.w.worth(g.me, e, m), m.owner)).max();
+            tip.push(match best { Some((n, q)) if n > 0 => (format!("From here to {}: {n} gold a trip", g.name(q)), GOOD), Some(_) => ("The markets of your allies are too close to trade with".into(), BAD), None => ("No ally has a market yet".into(), BAD) });
+        }
+        v.push(Slot { at, spr: spr(k), tip, on: st.age <= p.age && left > 0, lit: false, cost: st.cost, act: Do::Train(k) });
         at += 1;
     }
     at = if at > 0 { 5 } else { 0 };
     for (i, t) in TECHS.iter().enumerate() {
         let taken = (p.done | p.pending) >> i & 1 == 1;
-        let line_unit = t.fx.first().and_then(|f| if let Who::Kind(k) = f.0 { Some(k) } else { None });
-        if t.at != e.kind || taken || CIVS[p.civ].missing_tech.contains(&i) || t.req.is_some_and(|r| p.done >> r & 1 == 0) || line_unit.is_some_and(|k| !civ_has(p.civ, k)) || (i < 3 && p.age as usize != i) { continue }
+        if t.at != e.kind || taken || !civ_tech(p.civ, i) || t.req.is_some_and(|r| p.done >> r & 1 == 0) || (i < 3 && p.age as usize != i) { continue }
         if at > 13 { break }
-        let mut tip = vec![(t.name.to_string(), GOLD_C), (cost_text(&t.cost), INK), (t.desc.into(), INK)];
+        let mut tip = vec![(tech_name(p.civ, i), GOLD_C), (cost_text(&p.price(i)), INK), (t.desc.into(), INK)];
         if i < 3 { tip.push((format!("Needs two different {} buildings (you have {})", AGES[i], g.w.age_buildings(g.me).min(2)), if g.w.age_buildings(g.me) >= 2 { GOOD } else { BAD })) }
         else if t.age > p.age { tip.push((format!("Needs the {}", AGES[t.age as usize]), BAD)) }
-        v.push(Slot { at, spr: art.get(t.icon), tip, on: g.w.can_research(g.me, i), lit: i < 3, cost: t.cost, act: Do::Research(i) });
+        v.push(Slot { at, spr: art.get(t.icon), tip, on: g.w.can_research(g.me, i), lit: i < 3, cost: p.price(i), act: Do::Research(i) });
         at += 1;
     }
+    if room(e.kind) > 0 {
+        let inside = e.guests.len();
+        v.push(Slot { at: 12, spr: art.get("i_back"), tip: vec![("Let everybody out".into(), GOLD_C), (format!("{inside} of {} places taken", room(e.kind)), INK), line("Click a picture in the panel to let out just one")], on: inside > 0, lit: false, cost: [0; 4], act: Do::Release(0) });
+        if !trains(e.kind).is_empty() {
+            let on = e.rally.is_some_and(|r| g.w.map.occ[g.w.map.tile_at(r.0, r.1)] == e.id);
+            v.push(Slot { at: 13, spr: art.get("i_flag"), tip: vec![("Gather inside".into(), GOLD_C), line("New units stay in the building while there is room. Right-clicking the building itself does the same")], on: true, lit: on, cost: [0; 4], act: Do::Muster(!on) });
+        }
+    }
     match e.kind {
+        Kind::TownCenter => v.push(Slot { at: 11, spr: art.get("i_bell"), tip: if p.bell { vec![("Back to work".into(), GOLD_C), line("Sends every villager back to what he was doing when the bell rang")] } else { vec![("Ring the town bell".into(), GOLD_C), line("Villagers drop their work and run to the nearest town center, castle or tower with room. Ring again to send them back to it")] }, on: true, lit: p.bell, cost: [0; 4], act: Do::Bell(!p.bell) }),
         Kind::MiningCamp if p.done >> DEEP_MINING & 1 == 1 => {
             let seams = g.w.deep_seams(e.id).len();
             let tip = vec![("Sink a deep mine".into(), GOLD_C), (cost_text(&DEEP_COST), INK), (format!("Triples {seams} active seams near this camp. A seam mined out before the work ends is lost."), INK)];
@@ -196,14 +265,23 @@ fn perform(g: &mut Game, act: Do, audio: &mut Audio) {
             }
         }
         Do::Research(i) => {
-            if !g.afford(&TECHS[i].cost) { return g.say(format!("Not enough resources for {}", TECHS[i].name), BAD) }
+            if !g.afford(&g.mine().price(i)) { return g.say(format!("Not enough resources for {}", tech_name(g.mine().civ, i)), BAD) }
             let at = g.own(|e| e.done && e.kind == TECHS[i].at).into_iter().min_by_key(|id| g.w.get(*id).unwrap().prod.len());
             if let Some(at) = at { g.out.push(Command::Research { at, tech: i as u8 }) }
         }
         Do::Deep(at) => if g.afford(&DEEP_COST) { g.out.push(Command::DeepMine { at }) } else { g.say("Not enough resources for a deep mine".into(), BAD) },
-        Do::Aim => g.aiming = !g.aiming,
+        Do::Aim(a) => g.aiming = if g.aiming == Some(a) { None } else { Some(a) },
         Do::Stop => g.order(Act::Stop, false),
-        Do::Hold => g.order(Act::Hold, false),
+        Do::Stance(s) => g.order(Act::Stance(s), false),
+        Do::Form(s) => g.order(Act::Form(s), false),
+        Do::Scatter => g.order(Act::Scatter, false),
+        Do::Bell(on) => { audio.play(if on { Sfx::Horn } else { Sfx::Done }, 0.8); g.out.push(Command::Bell(on)) }
+        Do::Release(who) => for at in g.own(|e| !e.guests.is_empty()) { g.out.push(Command::Release { at, who }) },
+        Do::Muster(inside) => for at in g.own(|e| e.done && room(e.kind) > 0 && !trains(e.kind).is_empty()) {
+            let e = g.w.get(at).unwrap();
+            let out = if inside { 0 } else { BASE[e.kind as usize].size * FP / 2 + FP };
+            g.out.push(Command::Rally { at, x: e.x + out, y: e.y + out })
+        },
         Do::Capture(on) => g.order(Act::Capture(on), false),
         Do::Reseed => { let on = !g.mine().reseed; g.out.push(Command::AutoReseed(on)) }
         Do::Lock(on) => { let ids = g.own(|e| e.kind.is_gate()).into_iter().take(sim::command::MAX_IDS).collect(); g.out.push(Command::Lock { ids, on }) }
@@ -216,6 +294,10 @@ const MAX_DELETE: usize = 1;
 
 /// Draws the interface. Returns after handling its own clicks.
 pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mut Config, net: Option<&Client>) {
+    if let Some(mut t) = g.tree.take() {
+        match t.draw(ui, art, Some(g)) { Pick::Stay => g.tree = Some(t), Pick::Close => {}, Pick::Show(k) => g.go_to(k.name(), false) }
+        return;
+    }
     let (sw, sh, s) = (screen_width(), screen_height(), ui.s);
     let team = TEAM[g.me as usize % 8];
     let rep = g.mine().res;
@@ -238,7 +320,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     let i = art.get("i_pop");
     art.icon(i, Rect::new(x, 6.0 * s, 26.0 * s, 26.0 * s), team, 1.0);
     art.text(&format!("{pop}/{cap}"), x + 31.0 * s, 26.0 * s, 20.0 * s, if pop >= cap { BAD } else { INK }, true);
-    ui.hint(Rect::new(x, 0.0, 100.0 * s, bar_h), [("Population".to_string(), GOLD_C), (format!("Limit {} per player. Houses hold 5, town centers 10, castles 20.", g.w.pop_limit), INK)]);
+    ui.hint(Rect::new(x, 0.0, 100.0 * s, bar_h), [("Population".to_string(), GOLD_C), (if g.w.exile(g.me) { format!("Guests of an ally: {} at most, until you have a town center again.", g.mine().eco.refuge) } else { format!("Limit {} per player. Houses hold 5, town centers 10, castles 20.", g.w.pop_limit) }, INK)]);
     x += 112.0 * s;
     let r = Rect::new(x, 5.0 * s, 28.0 * s, 28.0 * s);
     let idle_spr = art.get("i_idle");
@@ -247,7 +329,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     ui.hint(r, [("Idle villagers".to_string(), GOLD_C), (format!("Press {} to cycle through them", keys::label(cfg, "idle")), INK)]);
     x += 62.0 * s;
     art.text(AGES[age as usize], x, 26.0 * s, 19.0 * s, GOLD_C, true);
-    ui.hint(Rect::new(x, 0.0, 120.0 * s, bar_h), std::iter::once((CIVS[done].name.to_string(), GOLD_C)).chain(CIVS[done].bonuses.iter().map(|b| (b.to_string(), INK))));
+    ui.hint(Rect::new(x, 0.0, 120.0 * s, bar_h), std::iter::once((CIVS[done].name.to_string(), GOLD_C)).chain(CIVS[done].bonuses.iter().map(|b| (b.to_string(), INK))).chain([(format!("Lacks {}", crate::civs::lacks(done)), DIM)]));
     x += 132.0 * s;
     // Who holds the land, as one strip.
     let menu_w = 74.0 * s;
@@ -267,11 +349,10 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     ui.hint(strip, lines);
     art.text(&clock(g.w.tick), right, 26.0 * s, 18.0 * s, INK, true);
     if ui.button(art, Rect::new(sw - menu_w, 5.0 * s, menu_w - 8.0 * s, 28.0 * s), "Menu", true) { g.menu = !g.menu }
-    if let Link::Local { paused, .. } = &mut g.link {
-        let b = Rect::new(sw - menu_w, 5.0 * s + bar_h, menu_w - 8.0 * s, 28.0 * s);
-        if ui.toggle(art, b, if *paused { "Resume" } else { "Pause" }, true, *paused) { *paused = !*paused }
-        ui.hint(b, [(format!("Pause ({})", keys::label(cfg, "pause")), GOLD_C), ("You can look around and give orders; they are carried out when the match goes on".to_string(), INK)]);
-    }
+    let b = Rect::new(sw - 90.0 * s, 5.0 * s + bar_h, 82.0 * s, 28.0 * s);
+    ui.block(b);
+    if ui.button(art, b, "Tech tree", true) { g.tree = Some(Tree::of(g, g.me)) }
+    ui.hint(b, [(format!("Technology tree ({})", keys::label(cfg, "tree")), GOLD_C), ("Every unit and upgrade, what leads to it and what you have".to_string(), INK)]);
 
     // ---- Bottom panels ----
     let h = 172.0 * s;
@@ -280,14 +361,27 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     let mini_r = 150.0 * s;
     let mini_box = Rect::new(sw - mini_r * 2.0 - 16.0 * s, sh - mini_r - 14.0 * s, mini_r * 2.0 + 16.0 * s, mini_r + 14.0 * s);
     ui.panel(art, grid);
-    let acts = slots(g, art);
+    let acts = if g.replay.is_some() { vec![] } else { slots(g, art) };
     let typing = ui.focus != 0;
     let mut chosen = None;
-    let card = keys::card(cfg, &acts.iter().map(|a| (a.at, a.act.name())).collect::<Vec<_>>());
+    // Special units share one letter: the first keeps it.
+    let mut names: Vec<(usize, String)> = vec![];
+    for a in &acts { let n = a.act.name(); let n = if names.iter().any(|m| m.1 == n) { String::new() } else { n }; names.push((a.at, n)) }
+    let card = keys::card(cfg, &names);
     for (a, label) in acts.iter().zip(&card) {
         let r = Rect::new(10.0 * s + (a.at % 5) as f32 * cell, grid.y + 11.0 * s + (a.at / 5) as f32 * cell, cell - 4.0 * s, cell - 4.0 * s);
         let rich = g.afford(&a.cost);
-        if ui.icon(art, r, a.spr, team, a.on, a.lit) { chosen = Some(a.act) }
+        let hit = if let Do::Form(shape) = a.act {
+            let hit = ui.toggle(art, r, "", a.on, a.lit);
+            // Where the men stand, seen from above.
+            let (across, deep, gap) = match shape { Shape::Line => (5, 2, 7.0), Shape::Box => (3, 3, 7.0), Shape::Loose => (3, 2, 13.0) };
+            for i in 0..across * deep {
+                let at = |n: i32, of: i32| (n as f32 - (of - 1) as f32 / 2.0) * gap * s;
+                art.rect(r.x + r.w / 2.0 + at(i % across, across) - 2.0 * s, r.y + r.h / 2.0 + at(i / across, deep) - 2.0 * s, 4.0 * s, 4.0 * s, INK);
+            }
+            hit
+        } else { ui.icon(art, r, a.spr, team, a.on, a.lit) };
+        if hit { chosen = Some(a.act) }
         if a.on && !rich { art.rect(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 4.0, Color::new(0.35, 0.0, 0.0, 0.35)) }
         art.text(label, r.x + 4.0 * s, r.y + r.h - 4.0 * s, 13.0 * s, GOLD_C, false);
         if a.on && !typing && !g.menu && keys::pressed_text(label) { chosen = Some(a.act) }
@@ -300,6 +394,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
 
     // ---- Selection ----
     let info = Rect::new(grid.w + 4.0 * s, sh - h, (mini_box.x - grid.w - 8.0 * s).min(620.0 * s), h);
+    group_chips(g, ui, art, info);
     let groups = by_kind(g);
     if g.market && g.w.can_trade(g.me) { market_panel(g, ui, art, audio, info) } else if !groups.is_empty() { selection_panel(g, ui, art, audio, info, &groups) } else if g.market {
         g.market = false;
@@ -320,14 +415,27 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         let a = (g.view.time - t) as f32;
         if a < 4.0 { art.ring(to_mini(x, y), 4.0 + (a * 3.0).fract() * 12.0, 2.0, BAD) }
     }
-    if ui.over(mini_box) && ui.focus == 0 {
+    for (born, at, c) in g.signals() { art.ring(to_mini(at.x, at.y), 3.0 + ((g.view.time - born) as f32 * 1.4).fract() * 16.0, 2.5, c) }
+    let flag = Rect::new(mini_box.x + 8.0 * s, mini_box.y + 8.0 * s, 34.0 * s, 34.0 * s);
+    if g.replay.is_none() {
+        let i = art.get("i_flag");
+        if ui.icon(art, flag, i, team, true, g.talk.aiming) { g.talk.aiming = !g.talk.aiming }
+        ui.hint(flag, [(format!("Signal  ({})", keys::label(cfg, "signal")), GOLD_C), ("Then click a place on the map or here: your allies see it flash and hear a horn".to_string(), INK)]);
+    }
+    if matches!(g.link, Link::Net { .. }) {
+        let b = Rect::new(mini_box.x + mini_box.w - 58.0 * s, mini_box.y + 8.0 * s, 50.0 * s, 28.0 * s);
+        if ui.button(art, b, "Chat", true) { talk::open(g, ui, false) }
+        ui.hint(b, [(format!("Chat  ({}, to allies {})", keys::label(cfg, "chat"), keys::label(cfg, "chat_allies")), GOLD_C), ("Also shows what was said, and mutes players".to_string(), INK)]);
+    }
+    if ui.over(mini_box) && ui.focus == 0 && !(ui.over(flag) && g.replay.is_none()) {
         let d = ui.mouse - c;
         let (a, b) = (d.x / rad, d.y / rad * 2.0);
         let (tx, ty) = (((a + b + 1.0) / 2.0 * n).clamp(0.0, n - 1.0), ((b - a + 1.0) / 2.0 * n).clamp(0.0, n - 1.0));
-        if is_mouse_button_down(MouseButton::Left) { g.focus(tx, ty) }
-        if is_mouse_button_pressed(MouseButton::Right) {
+        // On release, or the button still held would move the view next.
+        if g.talk.aiming { if is_mouse_button_released(MouseButton::Left) { g.signal(vec2(tx, ty), audio) } } else if is_mouse_button_down(MouseButton::Left) { g.focus(tx, ty) }
+        if is_mouse_button_pressed(MouseButton::Right) && g.replay.is_none() {
             let shift = is_key_down(KeyCode::LeftShift);
-            g.order(Act::Move { x: (tx * FP as f32) as i32, y: (ty * FP as f32) as i32, fx: 0, fy: 0, attack: g.aiming, width: 0 }, shift);
+            g.order(Act::Move { x: (tx * FP as f32) as i32, y: (ty * FP as f32) as i32, fx: 0, fy: 0, attack: g.aiming == Some(Aim::Attack), width: 0 }, shift);
         }
     }
 
@@ -346,8 +454,11 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         if ui.over(r) { art.rect(r.x, r.y, r.w, r.h, Color::new(1.0, 1.0, 1.0, 0.07)) }
         let away = net.is_some_and(|n| n.online >> p & 1 == 0) && g.w.players[p as usize].ai.is_none();
         let col = if alive { TEAM[p as usize % 8] } else { DIM };
-        let name = format!("{}{}", g.name(p), if !alive { " (out)" } else if away { " (away)" } else { "" });
-        art.text(&name, r.x + 4.0 * s, r.y + 15.5 * s, 15.0 * s, col, false);
+        let name = format!("{}{}", g.name(p), if !alive { " (out)" } else if g.w.exile(p) { " (guest)" } else if away { " (away)" } else { "" });
+        let gift = Rect::new(r.x, r.y + 1.0 * s, 24.0 * s, row - 2.0 * s);
+        let gives = ally && alive && g.replay.is_none();
+        let troops = if gives { g.own(|e| !e.kind.is_building()) } else { vec![] };
+        art.text(&name, r.x + if !troops.is_empty() { 53.0 } else if gives { 27.0 } else { 4.0 } * s, r.y + 15.5 * s, 15.0 * s, col, false);
         let t = format!("{:.0}%", control as f32 / 10.0);
         let w = art.width(&t, 14.0 * s, false);
         art.text(&t, r.x + r.w - 58.0 * s - w, r.y + 15.5 * s, 14.0 * s, DIM, false);
@@ -355,36 +466,60 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         let w = art.width(&t, 15.0 * s, false);
         art.text(&t, r.x + r.w - 4.0 * s - w, r.y + 15.5 * s, 15.0 * s, INK, false);
         let mut tip = vec![(format!("{}, {} (team {})", g.name(p), CIVS[civ].name, tm + 1), GOLD_C), (format!("Controls {:.1}% of the land", control as f32 / 10.0), INK)];
-        if ally { tip.push(("Click to send resources".into(), GOOD)) }
+        if g.w.exile(p) { tip.push(("Lost the last town: lives with an ally until it has a town center again".into(), INK)) }
+        tip.push((if g.aiming == Some(Aim::Donate) && ally { "Click to give the selected units" } else if g.replay.is_some() { "Click to see this player's side" } else if p == g.me { "Click for your technology tree" } else if ally { "Click for your ally's technology tree" } else { "Click for what this people can develop and how to counter it" }.into(), GOOD));
         ui.hint(r, tip);
-        if ally && alive && ui.over(r) && ui.click {
-            ui.click = false;
+        if gives {
+            let i = art.get("i_gold");
+            ui.hint(gift, [(format!("Send resources to {}", g.name(p)), GOLD_C)]);
             // Selecting any building of the ally opens the tribute panel.
-            if let Some(id) = g.w.iter().find(|e| e.owner == p && e.kind.is_building()).map(|e| e.id) { g.sel.clear(); g.sel.insert(id); g.market = false }
+            if ui.icon(art, gift, i, WHITE, true, false) {
+                let id = g.w.iter().find(|e| e.owner == p && e.kind.is_building()).map(|e| e.id);
+                if id.is_some() { g.select(id, false) }
+            }
+            if !troops.is_empty() {
+                let b = Rect::new(gift.x + 26.0 * s, gift.y, gift.w, gift.h);
+                let i = art.get("i_pop");
+                ui.hint(b, [(format!("Give the selected units to {}", g.name(p)), GOLD_C), ("For good. They need housing there".to_string(), INK)]);
+                if ui.icon(art, b, i, WHITE, true, false) || g.aiming == Some(Aim::Donate) && ui.over(r) && ui.click { ui.click = false; g.donate(&troops, p); g.aiming = None }
+            }
+        }
+        if g.replay.is_some() && p == g.me { art.frame_rect(r, 1.0, GOLD_C) }
+        if ui.over(r) && ui.click {
+            ui.click = false;
+            if g.replay.is_some() { g.look_as(p, g.watch) } else { g.tree = Some(Tree::of(g, p)) }
         }
     }
 
     // ---- Messages ----
     let now = get_time();
     g.log.retain(|l| now - l.0 < 9.0);
-    for (i, (t, m, c)) in g.log.iter().enumerate() {
+    let (x, mut y) = (14.0 * s, bar_h + if g.replay.is_some() { 84.0 } else { 26.0 } * s);
+    for (t, m, c) in &g.log {
         let a = ((9.0 - (now - t)) as f32).min(1.0);
-        let (x, y) = (14.0 * s, bar_h + 26.0 * s + i as f32 * 22.0 * s);
-        art.text(m, x + 1.0, y + 1.0, 17.0 * s, Color::new(0.0, 0.0, 0.0, a * 0.9), false);
-        art.text(m, x, y, 17.0 * s, Color { a, ..*c }, false);
+        for l in wrap(art, m, 17.0 * s, sw * 0.6) {
+            art.text(&l, x + 1.0, y + 1.0, 17.0 * s, Color::new(0.0, 0.0, 0.0, a * 0.9), false);
+            art.text(&l, x, y, 17.0 * s, Color { a, ..*c }, false);
+            y += 22.0 * s;
+        }
     }
     let mut note = String::new();
     match &g.link {
-        Link::Local { paused: true, .. } => note = format!("Paused. {} or the button to go on", keys::label(cfg, "pause")),
+        _ if g.replay.is_some() => {}
+        Link::Local { paused: true, .. } => note = format!("Paused. {} to go on", keys::label(cfg, "pause")),
         Link::Local { speed, .. } if *speed != 1.0 => note = format!("Speed {speed}x"),
         _ => {}
+    }
+    if let Some(p) = g.pause {
+        let who = g.name(p.seat);
+        note = if p.resuming { format!("Paused by {who}. Play goes on in {}", p.left) } else { format!("Paused by {who} ({} left)", clock(p.left as u32 * 20)) }
     }
     if g.behind > 20 { note = format!("Catching up: {} seconds to go", g.behind / 20) }
     if let Some(n) = net {
         if !n.connected() { note = "Connection lost. Reconnecting...".into() }
         if n.desync { note = "This match has drifted out of step. Please report it.".into() }
     }
-    if g.placing.is_some_and(Kind::is_gate) { note = format!("{} or dragging turns the gate", keys::label(cfg, "rotate")) } else if g.placing.is_some_and(Kind::is_wall) { note = "Drag to draw the wall".into() } else if g.aiming { note = "Attack where?".into() }
+    if g.talk.aiming { note = "Signal which place?".into() } else if g.placing.is_some_and(Kind::is_gate) { note = format!("{} or dragging turns the gate", keys::label(cfg, "rotate")) } else if g.placing.is_some_and(Kind::is_wall) { note = "Drag to draw the wall".into() } else if let Some(a) = g.aiming { note = match a { Aim::Attack => "Attack where?", Aim::Patrol => "Patrol to where?", Aim::Garrison => "Garrison which building?", Aim::Donate => "Give to which ally?" }.into() }
     if !note.is_empty() {
         let w = art.width(&note, 24.0 * s, true);
         art.text(&note, (sw - w) / 2.0 + 1.5, bar_h + 41.5 * s, 24.0 * s, BLACK, true);
@@ -397,11 +532,47 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         for (i, t) in l.iter().enumerate() { art.text(t, 14.0 * s, sh - h - 14.0 * s - (l.len() - 1 - i) as f32 * 19.0 * s, 15.0 * s, INK, false); }
     }
     art.drawn = 0;
+    if g.replay.is_some() { replay_bar(g, ui, art, cfg, bar_h) }
     if g.ended.is_some() && !g.hide_end { end_panel(g, ui, art) }
+    talk::panel(g, ui, art, cfg, sh - h);
     if g.menu { menu_panel(g, ui, art, audio, cfg, net.is_some()) }
 }
 
 const HIGH_GROUND: &str = "High ground: +20% damage and longer shots against enemies below";
+
+fn face(g: &Game, art: &Art, e: &Ent) -> Spr {
+    if e.kind == Kind::Farm { art.get("i_plough") } else if e.kind.is_building() { front(art, &g.w, e.kind, e.owner, e.x, e.y) } else { portrait(art, sheet(e.kind), e.kind) }
+}
+
+/// The numbered groups in a row above the selection, and a "+" that makes the selection the next one.
+fn group_chips(g: &mut Game, ui: &mut Ui, art: &mut Art, below: Rect) {
+    g.muster();
+    let (s, shift) = (ui.s, keys::shift());
+    let size = 44.0 * s;
+    let mut r = Rect::new(below.x, below.y - size - 6.0 * s, size, size);
+    let modifier = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+    for i in [1, 2, 3, 4, 5, 6, 7, 8, 9, 0] {
+        // The strongest speaks for the group.
+        let Some(e) = g.groups[i].iter().filter_map(|id| g.w.get(*id)).max_by_key(|e| (e.kind.is_military(), g.w.stat(e).hp, e.id)) else { continue };
+        let (spr, n) = (face(g, art, e), g.groups[i].len());
+        let lit = n == g.sel.len() && g.groups[i].iter().all(|id| g.sel.contains(id));
+        ui.block(r);
+        if ui.icon(art, r, spr, TEAM[g.me as usize % 8], true, lit) { if keys::ctrl() { g.group(i, shift) } else { g.recall(i, shift) } }
+        art.text(&i.to_string(), r.x + 4.0 * s, r.y + 15.0 * s, 17.0 * s, GOLD_C, true);
+        let t = n.to_string();
+        art.text(&t, r.x + r.w - 4.0 * s - art.width(&t, 15.0 * s, true), r.y + r.h - 4.0 * s, 15.0 * s, WHITE, true);
+        ui.hint(r, [(format!("Group {i}"), GOLD_C), (format!("Press {i} to select it, twice to go there"), INK), (format!("{modifier}+{i} makes the selection group {i}; with Shift it joins it"), DIM)]);
+        r.x += size + 5.0 * s;
+    }
+    let mine = g.own(|_| true);
+    let grouped = mine.iter().all(|id| g.groups.iter().any(|v| v.contains(id)));
+    if let (false, Some(i)) = (grouped, [1, 2, 3, 4, 5, 6, 7, 8, 9, 0].into_iter().find(|i| g.groups[*i].is_empty())) {
+        r = Rect { y: r.y + size * 0.3, w: size * 1.5, h: size * 0.7, ..r };
+        ui.block(r);
+        if ui.button(art, r, "+ Group", true) { g.group(i, false) }
+        ui.hint(r, [(format!("Make this selection group {i} ({modifier}+{i})"), GOLD_C), (format!("Then press {i} to select it again, twice to go there"), INK)]);
+    }
+}
 
 fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, r: Rect, groups: &[(Kind, Vec<u32>)]) {
     ui.panel(art, r);
@@ -415,7 +586,7 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
             let per = ((r.w - 20.0 * s) / cell) as usize;
             let b = Rect::new(r.x + 10.0 * s + (i % per) as f32 * cell, r.y + 12.0 * s + (i / per) as f32 * (cell + 14.0 * s), cell - 6.0 * s, cell - 6.0 * s);
             let e = g.w.get(ids[0]).unwrap();
-            let spr = if k.is_building() { if *k == Kind::Farm { art.get("i_plough") } else { front(art, &g.w, e.kind, e.owner, e.x, e.y) } } else { portrait(art, sheet(*k), *k) };
+            let spr = face(g, art, e);
             if ui.icon(art, b, spr, TEAM[e.owner as usize % 8], true, false) { pick = Some((*k, shift)) }
             art.text(&ids.len().to_string(), b.x + 4.0 * s, b.y + b.h - 4.0 * s, 19.0 * s, WHITE, true);
             let (hp, max) = ids.iter().filter_map(|i| g.w.get(*i)).fold((0, 0), |a, e| (a.0 + e.hp, a.1 + g.w.stat(e).hp));
@@ -443,10 +614,18 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
     art.text(&title, tx, y, 22.0 * s, GOLD_C, true);
     y += 20.0 * s;
     if owner != g.me { art.text(&format!("{} ({})", g.name(owner), CIVS[g.w.players[owner as usize].civ].name), tx, y, 15.0 * s, TEAM[owner as usize % 8], false); y += 20.0 * s }
-    if owner != g.me && !g.w.hostile(owner, g.me) { return tribute_panel(g, ui, art, audio, Rect::new(tx, y, r.x + r.w - tx - 10.0 * s, r.y + r.h - y - 8.0 * s), owner) }
+    if owner != g.me && !g.w.hostile(owner, g.me) && g.replay.is_none() { return tribute_panel(g, ui, art, audio, Rect::new(tx, y, r.x + r.w - tx - 10.0 * s, r.y + r.h - y - 8.0 * s), owner) }
     if st.atk > 0 {
         let range = if st.range > 0 { format!("   Range {:.0}", st.range as f32 / 10.0) } else { String::new() };
-        art.text(&format!("Attack {}{range}   Armour {}/{}", st.atk, st.armor[0], st.armor[1]), tx, y, 15.0 * s, INK, false);
+        let arrows = if owner == g.me && room(e.kind) > 0 { format!("   Arrows {}", g.w.volley(&e)) } else { String::new() };
+        art.text(&format!("Attack {}{arrows}{range}   Armour {}/{}", st.atk, st.armor[0], st.armor[1]), tx, y, 15.0 * s, INK, false);
+        y += 19.0 * s;
+        if BASE[e.kind as usize].aim < 100 { art.text(&format!("Accuracy {}% at full range{}", st.aim, if st.lead > 0 { ", aims ahead of walkers" } else { "" }), tx, y, 15.0 * s, INK, false); y += 19.0 * s }
+    }
+    let h = g.w.edge(&e);
+    let edge: Vec<String> = [(h.hp, "% health"), (h.atk, "% attack"), (h.hit, " attack")].into_iter().filter(|x| x.0 > 0).map(|(n, t)| format!("+{n}{t}")).chain((h.armor != [0; 2]).then(|| format!("+{}/{} armour", h.armor[0], h.armor[1]))).collect();
+    if !edge.is_empty() && !e.kind.is_livestock() {
+        art.text(&format!("Home ground: {}", edge.join(", ")), tx, y, 15.0 * s, GOOD, false);
         y += 19.0 * s;
     }
     if owner == g.me && e.kind.is_military() && !e.kind.is_ship() && g.w.height_at(e.x, e.y) >= sim::combat::HILL {
@@ -466,6 +645,12 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
         art.text(if e.locked { "Locked: nobody passes" } else if e.ajar > 0 { "Open" } else { "Closed, opens for you and your allies" }, tx + 25.0 * s, y, 15.0 * s, if e.locked { BAD } else { GOOD }, false);
         y += 21.0 * s;
     }
+    if let (Kind::Embassy, Some(q)) = (e.kind, e.host.checked_sub(1)) {
+        let k = CIVS[g.w.players[q as usize].civ].unique;
+        art.text(&format!("With {}: {}", g.name(q), k.name()), tx, y, 15.0 * s, TEAM[q as usize % 8], false);
+        y += 19.0 * s;
+    }
+    let guests = if owner == g.me { garrison_row(g, ui, art, r, &e) } else { false };
     if owner == g.me && !e.prod.is_empty() {
         let need = match e.prod[0] { Item::Unit(k) => g.mine().stats[k as usize].time, Item::Tech(t) => TECHS[t as usize].time, Item::DeepMine => DEEP_TIME } * GSEC;
         let q = 40.0 * s;
@@ -473,16 +658,16 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
         for (i, item) in e.prod.iter().enumerate() {
             let b = Rect::new(tx + i as f32 * (q + 3.0 * s), y, q, q);
             if b.x + q > r.x + r.w - 6.0 * s { break }
-            let (spr, name) = match item { Item::Unit(k) => (portrait(art, sheet(*k), *k), k.name()), Item::Tech(t) => (art.get(TECHS[*t as usize].icon), TECHS[*t as usize].name), Item::DeepMine => (art.get("i_pick"), "Deep mine") };
+            let (spr, name) = match item { Item::Unit(k) => (portrait(art, sheet(*k), *k), k.name().to_string()), Item::Tech(t) => (art.get(TECHS[*t as usize].icon), tech_name(g.mine().civ, *t as usize)), Item::DeepMine => (art.get("i_pick"), "Deep mine".into()) };
             if ui.icon(art, b, spr, TEAM[owner as usize % 8], true, i == 0) { cancel = Some(i) }
-            ui.hint(b, [(name.to_string(), GOLD_C), ("Click to cancel for a full refund".to_string(), DIM)]);
+            ui.hint(b, [(name, GOLD_C), ("Click to cancel for a full refund".to_string(), DIM)]);
         }
         if let Some(i) = cancel { g.out.push(Command::Cancel { at: e.id, slot: i as u8 }) }
         let k = e.prog as f32 / need.max(1) as f32;
         bar(art, tx, y + q + 6.0 * s, 200.0 * s, k, Some(GOLD_C));
         let blocked = matches!(e.prod[0], Item::Unit(k) if !k.is_livestock()) && g.mine().pop >= g.mine().cap && e.prog == 0;
-        if blocked { art.text("Build more houses", tx + 208.0 * s, y + q + 13.0 * s, 15.0 * s, BAD, false); }
-    } else {
+        if blocked { art.text(if g.w.exile(g.me) { "Your host has room for no more" } else { "Build more houses" }, tx + 208.0 * s, y + q + 13.0 * s, 15.0 * s, BAD, false); }
+    } else if !guests {
         // A line or two of advice fills the space.
         let mut cur = String::new();
         let mut lines = vec![];
@@ -494,6 +679,27 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
         lines.push(cur);
         for l in lines { art.text(&l, tx, y + 4.0 * s, 15.0 * s, DIM, false); y += 18.0 * s }
     }
+}
+
+/// Who is inside a building, along the bottom of its panel. A click lets one out.
+fn garrison_row(g: &mut Game, ui: &mut Ui, art: &mut Art, r: Rect, b: &Ent) -> bool {
+    let s = ui.s;
+    let mut kinds: Vec<(Kind, u32, usize)> = vec![];
+    for e in b.guests.iter().filter_map(|i| g.w.get(*i)) {
+        match kinds.iter_mut().find(|k| k.0 == e.kind) { Some(k) => k.2 += 1, None => kinds.push((e.kind, e.id, 1)) }
+    }
+    if kinds.is_empty() { return false }
+    let q = 34.0 * s;
+    let y = r.y + r.h - q - 6.0 * s;
+    art.text(&format!("Inside {}/{}", b.guests.len(), room(b.kind)), r.x + 12.0 * s, y + 22.0 * s, 15.0 * s, GOLD_C, false);
+    for (i, (k, id, n)) in kinds.into_iter().enumerate() {
+        let c = Rect::new(r.x + 104.0 * s + i as f32 * (q + 4.0 * s), y, q, q);
+        if c.x + q > r.x + r.w - 6.0 * s { break }
+        if ui.icon(art, c, portrait(art, sheet(k), k), TEAM[b.owner as usize % 8], true, false) { g.out.push(Command::Release { at: b.id, who: id }) }
+        art.text(&n.to_string(), c.x + 3.0 * s, c.y + q - 3.0 * s, 14.0 * s, WHITE, true);
+        ui.hint(c, [(k.name().to_string(), GOLD_C), ("Click to let one out".to_string(), DIM)]);
+    }
+    true
 }
 
 fn tribute_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, r: Rect, to: u8) {
@@ -512,6 +718,12 @@ fn tribute_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, r:
         if ui.button(art, b, "Ask for", true) { g.out.push(Command::Ask(res as u8)); audio.play(Sfx::Click, 0.5) }
         ui.hint(b, [(format!("Ask allies for {}", RES_NAME[res].to_lowercase()), GOLD_C), ("Computer allies send half of what they can spare".to_string(), INK)]);
     }
+    let troops: Vec<u32> = g.troops.iter().copied().filter(|i| g.w.get(*i).is_some_and(|e| e.owner == g.me)).collect();
+    let b = Rect::new(r.x + 4.0 * (w + 6.0 * s) + 4.0 * s, r.y + 14.0 * s, 112.0 * s, 38.0 * s);
+    if b.x + b.w > r.x + r.w { return }
+    if ui.button(art, b, &format!("Give {} unit{}", troops.len(), if troops.len() == 1 { "" } else { "s" }), !troops.is_empty()) { g.donate(&troops, to) }
+    let p = &g.w.players[to as usize];
+    ui.hint(b, [("Give units for good".to_string(), GOLD_C), ("The units you had selected before you clicked this ally. They keep their wounds".to_string(), INK), (format!("{} has housing for {}", g.name(to), (p.cap - p.pop).max(0)), DIM)]);
 }
 
 fn market_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, r: Rect) {
@@ -525,8 +737,8 @@ fn market_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, r: 
         let y = r.y + 40.0 * s + row as f32 * 42.0 * s;
         let i = art.get(RES[res]);
         art.icon(i, Rect::new(r.x + 14.0 * s, y + 3.0 * s, 28.0 * s, 28.0 * s), WHITE, 1.0);
-        let m = &g.w.market;
-        let (buy, sell, stock, price) = (m.buy_cost(res), m.sell_gain(res), m.stock[res], m.price[res]);
+        let (m, fee) = (&g.w.market, g.mine().eco.fee);
+        let (buy, sell, stock, price) = (m.buy_cost(res, fee), m.sell_gain(res, fee), m.stock[res], m.price[res]);
         let old = m.history.get(m.history.len().saturating_sub(7)).map_or(price, |h| h[res]);
         let trend = if price > old + 3 { ("rising", BAD) } else if price + 3 < old { ("falling", GOOD) } else { ("steady", DIM) };
         art.text(&price.to_string(), r.x + 52.0 * s, y + 18.0 * s, 20.0 * s, INK, true);
@@ -551,6 +763,28 @@ fn market_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, r: 
     }
 }
 
+/// Speed and point of view while watching a finished match.
+fn replay_bar(g: &mut Game, ui: &mut Ui, art: &mut Art, cfg: &Config, top: f32) {
+    let s = ui.s;
+    let (ends, who) = (g.replay.as_ref().map_or(0, |r| r.ends), g.name(g.me));
+    let r = Rect::new((screen_width() - 640.0 * s) / 2.0, top + 6.0 * s, 640.0 * s, 56.0 * s);
+    ui.panel(art, r);
+    let Link::Local { speed, paused, .. } = &mut g.link else { return };
+    let b = Rect::new(r.x + 10.0 * s, r.y + 9.0 * s, 74.0 * s, 28.0 * s);
+    if ui.toggle(art, b, if *paused { "Play" } else { "Pause" }, true, *paused) { *paused = !*paused }
+    ui.hint(b, [(format!("Pause or go on  ({})", keys::label(cfg, "pause")), GOLD_C)]);
+    for (i, v) in [1.0, 2.0, 4.0, 8.0].into_iter().enumerate() {
+        let b = Rect::new(r.x + (92.0 + 48.0 * i as f32) * s, r.y + 9.0 * s, 44.0 * s, 28.0 * s);
+        if ui.toggle(art, b, &format!("{v}x"), true, *speed == v) { *speed = v }
+        ui.hint(b, [(format!("Speed  ({} and {})", keys::label(cfg, "slower"), keys::label(cfg, "faster")), GOLD_C)]);
+    }
+    let b = Rect::new(r.x + 292.0 * s, r.y + 9.0 * s, 210.0 * s, 28.0 * s);
+    if ui.toggle(art, b, &if g.watch { "Seeing: everything".to_string() } else { format!("Seeing: as {who}") }, true, !g.watch) { g.look_as(g.me, !g.watch) }
+    ui.hint(b, [("What you see".to_string(), GOLD_C), ("Everything, or only what one player saw. Click a player in the list to choose whose side it is.".to_string(), INK)]);
+    art.text(&format!("{} of {}", clock(g.w.tick), clock(ends)), r.x + 514.0 * s, r.y + 29.0 * s, 16.0 * s, INK, false);
+    bar(art, r.x + 10.0 * s, r.y + 43.0 * s, r.w - 20.0 * s, g.w.tick as f32 / ends.max(1) as f32, Some(GOLD_C));
+}
+
 fn dim(ui: &mut Ui, art: &mut Art) {
     art.layer();
     art.rect(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.0, 0.45));
@@ -565,7 +799,8 @@ fn end_panel(g: &mut Game, ui: &mut Ui, art: &mut Art) {
     let r = Rect::new((screen_width() - w) / 2.0, (screen_height() - h) / 2.0, w, h);
     ui.panel(art, r);
     let won = g.ended == Some(true);
-    let t = if won { "Victory" } else { "Defeat" };
+    // One player can fall while the side fights on.
+    let t = if g.replay.is_some() { "End of the replay" } else if won { "Victory" } else if g.w.over.is_none() && g.allies() { "You are out, your allies fight on" } else { "Defeat" };
     let tw = art.width(t, 46.0 * s, true);
     art.text(t, r.x + (w - tw) / 2.0, r.y + 54.0 * s, 46.0 * s, if won { GOLD_C } else { BAD }, true);
     let cols = [0.0, 190.0, 280.0, 370.0, 470.0, 570.0, 660.0].map(|c| r.x + 24.0 * s + c * s);
@@ -603,17 +838,29 @@ fn menu_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: 
         if ui.button(art, Rect::new(r.x + 24.0 * s, r.y + h - 50.0 * s, 130.0 * s, 36.0 * s), "Back", true) { ui.focus = 0 } else { g.shortcuts = Some(e) }
         return;
     }
-    let (w, h) = (360.0 * s, 492.0 * s);
+    let (w, h) = (360.0 * s, 584.0 * s);
     let r = Rect::new((screen_width() - w) / 2.0, (screen_height() - h) / 2.0, w, h);
     ui.panel(art, r);
     art.text("Game menu", r.x + 24.0 * s, r.y + 40.0 * s, 20.0 * s, GOLD_C, true);
     let row = |i: usize| Rect::new(r.x + 24.0 * s, r.y + (60.0 + 46.0 * i as f32) * s, w - 48.0 * s, 38.0 * s);
     if ui.button(art, row(0), "Return to the game", true) { g.menu = false }
-    settings_rows(ui, art, audio, cfg, |i| row(i + 1));
-    if ui.button(art, row(8), "Keyboard shortcuts", true) { g.shortcuts = Some(Default::default()) }
-    let out = g.ended.is_some() || !g.mine().alive;
-    if ui.button(art, row(6), if out { "Leave" } else if online { "Resign" } else { "Resign the match" }, true) { if out { g.leave = true } else { g.out.push(Command::Resign); g.menu = false } }
-    if ui.button(art, row(7), if online { "Leave (you can rejoin)" } else { "Quit to the main menu" }, true) { g.leave = true }
+    let mut at = 1;
+    if let Link::Local { paused, .. } = &mut g.link {
+        // The match rests while the menu is open; this keeps it so, to look around and give orders.
+        if ui.button(art, row(at), &format!("{} ({})", if *paused { "Go on" } else { "Pause" }, keys::label(cfg, "pause")), true) { *paused = !*paused; g.menu = false }
+        at += 1;
+    } else if g.mine().alive && g.ended.is_none() {
+        let text = match g.pause { Some(_) => format!("Go on ({})", keys::label(cfg, "pause")), None => format!("Pause ({}), {} left", keys::label(cfg, "pause"), g.pauses) };
+        ui.hint(row(at), [("Stops the match for everyone, three minutes at most".to_string(), GOLD_C), ("You can look around, chat and give orders; they are carried out when the match goes on".to_string(), INK)]);
+        if ui.button(art, row(at), &text, g.pause.map_or(g.pauses > 0, |p| !p.resuming)) { g.ask_pause(); g.menu = false }
+        at += 1;
+    }
+    settings_rows(ui, art, audio, cfg, |i| row(i + at));
+    if ui.button(art, row(at + 5), "Keyboard shortcuts", true) { g.shortcuts = Some(Default::default()) }
+    let out = g.replay.is_some() || g.ended.is_some() || !g.mine().alive;
+    if ui.button(art, row(at + 6), if online { "Save (single player only)" } else { "Save the match" }, !online && !out) { (g.save_now, g.menu) = (true, false) }
+    if ui.button(art, row(at + 7), if out { "Leave" } else if online { "Resign" } else { "Resign the match" }, true) { if out { g.leave = true } else { g.out.push(Command::Resign); g.menu = false } }
+    if !out && ui.button(art, row(at + 8), if online { "Leave (you can rejoin)" } else { "Save and quit to the main menu" }, true) { g.leave = true }
 }
 
 pub fn settings_rows(ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mut Config, row: impl Fn(usize) -> Rect) {
