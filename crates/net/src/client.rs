@@ -1,0 +1,184 @@
+use crate::*;
+use std::{
+    collections::VecDeque,
+    io,
+    net::{SocketAddr, ToSocketAddrs, UdpSocket},
+    time::{Duration, Instant},
+};
+
+/// Artificial network trouble, for testing.
+#[derive(Clone, Copy, Default)]
+pub struct Chaos { pub loss_pct: u32, pub dup_pct: u32, pub lag_ms: u32, pub jitter_ms: u32 }
+
+pub struct Client {
+    sock: UdpSocket,
+    server: SocketAddr,
+    secret: u64,
+    session: u64,
+    name: String,
+    cookie: u64,
+    token: u64,
+    start: Instant,
+    last_send: Option<Instant>,
+    last_heard: Instant,
+    // Lobby
+    reqs: VecDeque<(u32, LobbyReq)>,
+    next_req: u32,
+    /// Newest lobby snapshot seen.
+    seen: u32,
+    pub room: Option<RoomView>,
+    pub rating: i32,
+    /// Seconds spent in the matchmaking queue, plus one; 0 when not queued.
+    pub waiting: u16,
+    pub error: String,
+    // Match
+    cmds: VecDeque<(u32, Command)>,
+    next_cmd: u32,
+    pub entries: Vec<(u32, u8, Command)>,
+    /// Turns below this are complete.
+    pub turns: u32,
+    pub playout: Playout,
+    pub hash: (u32, u64),
+    pub winner: Option<u8>,
+    pub online: u8,
+    pub desync: bool,
+    pub rtt_ms: f32,
+    /// Bytes sent and received, without IP and UDP headers.
+    pub traffic: (u64, u64),
+    pub chaos: Chaos,
+    dice: u64,
+    held_in: Vec<(Instant, Vec<u8>)>,
+    held_out: Vec<(Instant, Vec<u8>)>,
+}
+
+/// Unpredictable number from the standard library's per-process random hash keys.
+pub fn random() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    std::collections::hash_map::RandomState::new().build_hasher().finish()
+}
+
+impl Client {
+    pub fn connect(server: &str, secret: u64, name: &str) -> io::Result<Client> {
+        let addr = server.to_socket_addrs().or_else(|_| (server, PORT).to_socket_addrs())?.next().ok_or(io::ErrorKind::NotFound)?;
+        let sock = UdpSocket::bind(if addr.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })?;
+        sock.set_nonblocking(true)?;
+        let now = Instant::now();
+        Ok(Client {
+            sock, server: addr, secret, session: random(), name: name.chars().take(20).collect(), cookie: 0, token: 0, start: now, last_send: None, last_heard: now,
+            reqs: VecDeque::new(), next_req: 1, seen: 0, room: None, rating: 1000, waiting: 0, error: String::new(), cmds: VecDeque::new(), next_cmd: 1,
+            entries: vec![], turns: 0, playout: Playout::default(), hash: (0, 0), winner: None, online: 0, desync: false, rtt_ms: 0.0,
+            traffic: (0, 0), chaos: Chaos::default(), dice: secret | 1, held_in: vec![], held_out: vec![],
+        })
+    }
+
+    pub fn ms(&self) -> f64 { self.start.elapsed().as_secs_f64() * 1000.0 }
+    pub fn connected(&self) -> bool { self.token != 0 && self.last_heard.elapsed() < Duration::from_secs(3) }
+    pub fn in_game(&self) -> bool { self.room.as_ref().is_some_and(|r| r.game.is_some()) }
+
+    pub fn ask(&mut self, r: LobbyReq) {
+        self.reqs.push_back((self.next_req, r));
+        self.next_req += 1;
+        self.last_send = None;
+    }
+    pub fn command(&mut self, c: Command) {
+        self.cmds.push_back((self.next_cmd, c));
+        self.next_cmd += 1;
+        // Send straight away: waiting for the next interval would add up to 50 ms of input lag.
+        self.last_send = None;
+    }
+
+    /// Call every frame.
+    pub fn poll(&mut self) {
+        let mut buf = [0u8; 2048];
+        while let Ok((n, from)) = self.sock.recv_from(&mut buf) {
+            if from != self.server { continue }
+            self.traffic.1 += n as u64;
+            for due in self.trouble() { self.held_in.push((due, buf[..n].to_vec())) }
+        }
+        let now = Instant::now();
+        let (due, wait): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held_in).into_iter().partition(|h| h.0 <= now);
+        self.held_in = wait;
+        for (_, b) in due { if let Some(m) = decode(&b) { self.receive(m) } }
+
+        if self.last_send.is_none_or(|t| t.elapsed() >= Duration::from_millis(TURN_MS)) {
+            self.last_send = Some(now);
+            // An unanswered session may have been dropped by a server restart; greet again.
+            if self.last_heard.elapsed() > Duration::from_secs(4) { self.token = 0 }
+            let b = encode(&self.outgoing());
+            self.traffic.0 += b.len() as u64;
+            for due in self.trouble() { self.held_out.push((due, b.clone())) }
+        }
+        // Asked again, or a packet made just above would wait for the next frame.
+        let now = Instant::now();
+        let (due, wait): (Vec<_>, Vec<_>) = std::mem::take(&mut self.held_out).into_iter().partition(|h| h.0 <= now);
+        self.held_out = wait;
+        for (_, b) in due { let _ = self.sock.send_to(&b, self.server); }
+    }
+
+    fn outgoing(&self) -> ToServer {
+        if self.token == 0 { return ToServer::Hello { version: VERSION, cookie: self.cookie, secret: self.secret, session: self.session, name: self.name.clone() } }
+        if self.in_game() && self.reqs.is_empty() {
+            let mut size = 60;
+            let cmds = self.cmds.iter().take_while(|c| { size += encode(*c).len(); size < PACKET }).cloned().collect();
+            return ToServer::Play { token: self.token, entries: self.entries.len() as u32, turn: self.turns, cmds, clock: self.ms() as u32, hash: self.hash, winner: self.winner };
+        }
+        ToServer::Lobby { token: self.token, reqs: self.reqs.iter().take(4).cloned().collect() }
+    }
+
+    fn receive(&mut self, m: ToClient) {
+        self.last_heard = Instant::now();
+        match m {
+            // Also sent when our address changed under us; greeting again takes one round trip.
+            ToClient::Challenge { cookie } => if cookie != self.cookie { (self.cookie, self.token, self.last_send) = (cookie, 0, None) },
+            ToClient::Welcome { token } => { (self.token, self.seen, self.last_send) = (token, 0, None) }
+            ToClient::Reject(why) => { self.error = why; if self.token != 0 { self.token = 0 } }
+            ToClient::Lobby { seq, ack, rating, waiting, room, error } => {
+                if seq <= self.seen { return }
+                self.seen = seq;
+                while self.reqs.front().is_some_and(|r| r.0 <= ack) { self.reqs.pop_front(); }
+                // A new match (or none) means the old log is meaningless.
+                let game = |r: &Option<RoomView>| r.as_ref().and_then(|r| r.game.as_ref().map(|g| (r.code.clone(), g.seed)));
+                if game(&room) != game(&self.room) {
+                    self.entries.clear();
+                    self.turns = 0;
+                    self.playout = Playout::default();
+                    self.cmds.clear();
+                    self.hash = (0, 0);
+                    self.winner = None;
+                    self.desync = false;
+                }
+                (self.rating, self.waiting, self.room, self.error) = (rating, waiting, room, error);
+            }
+            ToClient::Turns { first, entries, upto, turn, ack, clock, online, desync } => {
+                let have = self.entries.len() as u32;
+                if first <= have { self.entries.extend(entries.into_iter().skip((have - first) as usize)) }
+                if self.entries.len() as u32 >= upto && turn > self.turns {
+                    self.turns = turn;
+                    let now = self.ms();
+                    self.playout.arrived(turn, now);
+                }
+                while self.cmds.front().is_some_and(|c| c.0 <= ack) { self.cmds.pop_front(); }
+                if clock != 0 {
+                    let rtt = (self.ms() as u32).saturating_sub(clock) as f32;
+                    self.rtt_ms = if self.rtt_ms == 0.0 { rtt } else { self.rtt_ms * 0.9 + rtt * 0.1 };
+                }
+                self.online = online;
+                self.desync |= desync;
+            }
+        }
+    }
+
+    /// When a packet should get through: never if it is lost, twice if the network copies it.
+    fn trouble(&mut self) -> Vec<Instant> {
+        let c = self.chaos;
+        let mut roll = |n: u32| { self.dice ^= self.dice << 13; self.dice ^= self.dice >> 7; self.dice ^= self.dice << 17; (self.dice >> 20) as u32 % n.max(1) };
+        let copies = if roll(100) < c.loss_pct { 0 } else { 1 + (roll(100) < c.dup_pct) as usize };
+        (0..copies).map(|_| Instant::now() + Duration::from_millis((c.lag_ms + roll(c.jitter_ms + 1)) as u64)).collect()
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        if self.token != 0 { let _ = self.sock.send_to(&encode(&ToServer::Bye { token: self.token }), self.server); }
+    }
+}

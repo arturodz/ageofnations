@@ -1,0 +1,85 @@
+# Approved look (30 December 2026)
+
+`art/kit/approved.png` is the picture the owner approved. What made it work: **everything is seen by one camera**.
+The ground is a parallel 2:1 view, so buildings, walls, units and ships must be too. A painter left to itself invents
+its own tilt and perspective, and the result looks pasted however good the painting is. So:
+
+1. Build plain blocks in Blender (`art/kit`, one file per region) and render them through the game's camera.
+2. The painter paints over that picture and may not move an edge. `make.py` prints how well it kept to it.
+3. Shadows are baked from the same blocks: light on the ground under and around the building, and a height picture so
+   that a shadow crossing the building (a tree's, say) bends over it.
+4. The sun travels (0.80, -0.25, -1) in (screen right, away from the viewer, up): shadows fall right and slightly down.
+5. The ground is never painted into a sprite; it shows through yards, sheds and gateways.
+
+How to: the header of `art/kit/make.py`. Pattern to copy: `art/kit/west_sample.py`. Prompt text: `art/kit/look.txt`.
+Units are 3D figures rendered through the same camera (`art/blender`), never mirrored.
+Walls: `art/kit/paint_walls.py`. Long stretches are painted in one go and cut into tiles that all begin and end with the same
+strip, so every piece joins every other; one brightness for sunlit, shaded and flat stone is set for all pieces of a style.
+
+# Earlier notes
+
+# The look
+
+Realistic, as if pre-rendered from 3D models. Never an illustration, never a sticker on a lawn. This page settles the art
+prompts and what the renderer must do; new art and drawing code follow it.
+
+## Three rules for all art
+
+1. **Ground is never painted into a sprite.** Yards, arcades, open sheds, gateways and fence gaps are holes: the real terrain, its
+   shadows and the units standing there show through. The same goes for water under piers and hulls.
+2. **Shadows are never painted into a sprite.** The game draws them.
+3. **Team colour is clean, flat magenta cloth.** Mud, wear and patches go on other clothes, or recolouring leaves pink spots.
+
+## Prompt
+
+A prompt is LOOK + the block for the kind of thing + the sheet layout + (for units) the movement + one line per subject.
+Only the last part changes between assets of a kind.
+
+**LOOK**
+
+> Sprites for a realistic historical strategy game, as if pre-rendered from detailed 3D models with a ray tracer: physically plausible materials, NOT an illustration, NOT concept art, no outlines, no ink lines. Orthographic isometric camera, 30 degrees above the horizon. One warm sun from the upper left: surfaces facing left are softly sunlit, surfaces facing right are in clear cool shade at about half the brightness, dark soft occlusion in every recess. Restrained natural low-saturation colours; low contrast inside each surface, clear contrast between lit and shaded sides. Genuinely transparent background, no ground plane, no cast shadow on the ground, no glow, no text, no grid lines, no borders.
+
+**Buildings: open ground**
+
+> THE GROUND IS NEVER PAINTED. Each building is a cut-out of only the solid things: walls, posts, roofs, steps, fences and loose objects. Wherever one would see the ground - inside open yards, between fence posts, between the posts of open sheds and arcades, under raised floors, through open gateways - the image is fully transparent, a real hole through which the game terrain will show. No floor, no soil, no mud, no grass, no paving, no dirt patch, no shadow on the ground. Objects standing in a yard are separate islands surrounded by transparency. Interiors deep under a roof may fade to dark shade at the back wall only. A few sparse grass tufts and stones touch the foot of the walls, with gaps between them, so walls end unevenly.
+
+**Buildings: form and wear**
+
+> Every building stands on an exactly square plan, drawn as a 2:1 diamond with one corner toward the viewer at bottom centre and both front sides equally long. The plan is broken up, with wings, lean-tos, gaps and an open working yard, not one closed box. Weathered and lived-in: patchy sun-bleached roofs with a little moss and mismatched repairs, slightly sagging ridges, stained walls, grey old timber, soot. Details few and large enough to read at 200 pixels. Two clearly visible player-colour cloths (banner or awning) in pure clean flat magenta (#FF00FF); no other pink or purple.
+
+**People**
+
+> Real adult human proportions, 7.5 heads tall, small head and hands, lean working bodies, natural relaxed weight. NOT stocky, NOT heroic, NOT chibi. Coarse undyed wool, linen and leather, worn, creased, faded, patched and muddy at the hem. The player-colour garment only is flat pure magenta (#FF00FF) shaded by light and folds; no magenta, pink or purple anywhere else.
+
+**Unit sheet**
+
+> Sprite sheet, landscape 1536x1024, strict grid of exactly 8 columns and 4 rows, 32 evenly spaced complete figures, all exactly the same size, each centred in its cell with the hips at the same height and clear empty space around it, never touching neighbours or image edges.
+
+**Walk, side view**
+
+> One continuous natural walk cycle seen in strict LEFT side profile, walking to the left at an easy pace. The 8 columns are 8 equal time steps of the same step cycle: 1 right heel strikes the ground ahead, left toe behind; 2 weight sinks onto the bent right leg; 3 left leg passes under the body, right leg straight; 4 body highest, left knee swings forward; 5 left heel strikes ahead, right toe behind; 6 weight sinks onto the bent left leg; 7 right leg passes under the body; 8 body highest, right knee swings forward. Arms hang free and swing opposite to the legs, elbows slightly bent; shoulders turn against the hips; head rises and falls slightly. No two columns alike.
+
+Text alone gets the side view right. In diagonal views the same foot stays in front, so every other direction needs a pose
+reference: a plain 3D figure rendered in the wanted step and direction.
+
+## Renderer
+
+| Technique | Here |
+|---|---|
+| Terrain blending | Weights per corner with irregular edges in the ground shader. No tile edge may show. |
+| Foundation decals | One per building, shaped to its own plan (yard, doorstep, path), chosen by terrain, 5-15% past the footprint, drawn under the shadows. Not one shared diamond. |
+| Ambient occlusion | Sprites have no depth, so there is no screen-space pass. Occlusion is a soft dark copy of the sprite's own outline at its foot, and shade under roofs and in yards from its estimated height. |
+| Cast shadows | One sun, one buffer. Each sprite pixel throws its shadow by its height above the ground, so posts, fences and open roofs cast their real shape. A solid block is wrong for open buildings. |
+| Shadow in yards | Lighter than under a roof: open ground stays readable, units in it are shaded like the ground. |
+| Edge smoothing | Premultiplied alpha and mipmaps for sprites as well as ground, so edges stay soft at every zoom. |
+| One grade | Terrain and sprites share one grading function. The interface is left out. |
+| Ground stays behind | Lower contrast, finer detail and slightly lighter than what stands on it, or buildings blur into it. |
+
+Light graphics keep all of these in cheaper form: smaller shadow buffer, fewer decals, half-size sprites.
+
+## Painting units (proved on the woman villager's walk, 30 December 2026)
+
+Take the rendered frames of art/raw/units (work/motion), 8 columns x 4 rows per picture, cropped to 96x128 and enlarged
+to 1536x1024 on light blue (169,212,255); ask for "a finished, detailed figure over each one in place: same position, same size, same
+outline, same limb positions, same turn of head and body". The painter keeps every pose. It drifts from magenta toward
+crimson, so take the team-colour mask from the 3D frame, not from the painting.

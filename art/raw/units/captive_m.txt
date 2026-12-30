@@ -1,0 +1,12 @@
+cell 163 163 55
+stride 0.775
+scale 0.975
+clip idle 4
+clip walk 8
+clip ore 8
+clip chop 8
+clip mine 8
+clip farm 8
+clip build 8
+clip forage 8
+clip die 6

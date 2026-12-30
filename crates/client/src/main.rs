@@ -1,0 +1,534 @@
+//! Age of Nations, the game client.
+//!   ageofnations [--profile NAME] [--server HOST[:PORT]] [--low | --full]
+//!   ageofnations --smoke --server HOST   plays, drops and rejoins a short online match
+//!   ageofnations --bench            render benchmark, prints frame times
+//!   ageofnations --soundtrack DIR   saves every song as a WAV file
+//!   ageofnations --shot FILE ...    see `shots` below
+//! These four run without a window on macOS; add --window to watch.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod art;
+mod fire;
+mod game;
+mod hud;
+mod keys;
+mod llm;
+mod menu;
+mod motion;
+#[cfg(target_os = "macos")]
+mod quiet;
+mod music;
+mod orders;
+mod sound;
+mod town;
+mod ui;
+mod view;
+mod walls;
+mod water;
+
+use art::*;
+use game::*;
+use macroquad::prelude::*;
+use menu::*;
+use net::Client;
+use serde::{Deserialize, Serialize};
+use sim::*;
+use std::{collections::BTreeMap, path::PathBuf};
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(default)]
+pub struct Config {
+    pub name: String,
+    pub server: String,
+    /// Identifies this installation to the server; it is what makes reconnecting automatic.
+    secret: u64,
+    pub volume: f32,
+    pub music: f32,
+    pub ui_scale: f32,
+    pub edge_scroll: bool,
+    pub fullscreen: bool,
+    /// None decides from the machine.
+    pub low: Option<bool>,
+    /// Shortcuts the player changed, by action.
+    pub keys: BTreeMap<String, String>,
+    /// Command buttons use letters by name instead of the position grid.
+    pub classic: bool,
+    /// Always show the building grid.
+    pub grid: bool,
+    #[serde(skip)]
+    path: PathBuf,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Config { name: "Player".into(), server: format!("127.0.0.1:{}", net::PORT), secret: net::random(), volume: 0.75, music: 0.5, ui_scale: 1.0, edge_scroll: true, fullscreen: false, low: None, keys: BTreeMap::new(), classic: false, grid: false, path: PathBuf::new() }
+    }
+}
+impl Config {
+    fn load(profile: &str) -> Config {
+        let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
+        let dir = if cfg!(windows) { env("APPDATA") } else if cfg!(target_os = "macos") { env("HOME").map(|h| h.join("Library/Application Support")) } else { env("XDG_CONFIG_HOME").or(env("HOME").map(|h| h.join(".config"))) };
+        // The profile becomes part of a file name.
+        let profile: String = profile.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        let path = dir.unwrap_or_default().join("ageofnations").join(format!("settings{profile}.json"));
+        let known = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Config>(&b).ok());
+        let c = Config { path, ..known.clone().unwrap_or_default() };
+        if known.is_none() { c.save() }
+        c
+    }
+    pub fn save(&self) {
+        if let Some(d) = self.path.parent() { let _ = std::fs::create_dir_all(d); }
+        if let Err(e) = std::fs::write(&self.path, serde_json::to_vec_pretty(self).unwrap()) { eprintln!("Settings were not saved: {e}") }
+    }
+}
+
+fn arg(name: &str) -> Option<String> { let a: Vec<String> = std::env::args().collect(); a.iter().position(|x| x == name).map(|i| a.get(i + 1).cloned().unwrap_or_default()) }
+fn flag(name: &str) -> bool { std::env::args().any(|a| a == name) }
+
+/// Light graphics unless the machine clearly has room: older laptops have few cores and share memory with the GPU.
+fn is_low(cfg: &Config) -> bool {
+    if flag("--low") { return true }
+    if flag("--full") { return false }
+    cfg.low.unwrap_or_else(|| std::thread::available_parallelism().map_or(true, |n| n.get() <= 4))
+}
+
+fn conf() -> macroquad::conf::Conf {
+    #[cfg(target_os = "macos")]
+    if ["--shot", "--bench", "--smoke", "--soundtrack"].into_iter().any(flag) && !flag("--window") { quiet::hide() }
+    let cfg = Config::load(&arg("--profile").unwrap_or_default());
+    // A size given by hand is meant in pixels of the screen.
+    let (w, h) = arg("--size").and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).unwrap_or((1366, 768));
+    macroquad::conf::Conf {
+        miniquad_conf: Conf {
+            window_title: "Age of Nations".into(), window_width: w, window_height: h, high_dpi: !is_low(&cfg) && arg("--size").is_none(), fullscreen: cfg.fullscreen,
+            platform: macroquad::miniquad::conf::Platform { swap_interval: Some(if flag("--bench") { 0 } else { 1 }), linux_wm_class: "ageofnations", ..Default::default() },
+            ..Default::default()
+        },
+        draw_call_vertex_capacity: 6000, draw_call_index_capacity: 9000, ..Default::default()
+    }
+}
+
+#[macroquad::main(conf)]
+async fn main() {
+    let mut cfg = Config::load(&arg("--profile").unwrap_or_default());
+    if let Some(s) = arg("--server") { cfg.server = s }
+    clear_background(BLACK);
+    draw_text("Loading...", 40.0, 60.0, 32.0, WHITE);
+    next_frame().await;
+    if let Some(dir) = arg("--soundtrack") {
+        for (i, m) in music::MOODS.into_iter().enumerate() { std::fs::write(PathBuf::from(&dir).join(format!("{} {}.wav", i + 1, music::title(m))), music::record(m, i % 8)).expect("could not write the song") }
+        std::process::exit(0);
+    }
+    let mut art = Art::load(is_low(&cfg));
+    let mut audio = sound::Audio::new(if flag("--bench") || flag("--shot") { 0.0 } else { cfg.volume }).await;
+    if flag("--smoke") { return smoke(&mut art, &mut audio, cfg).await }
+    if flag("--bench") { return bench(&mut art, &mut audio, cfg).await }
+    if let Some(f) = arg("--shot") { return shot(&mut art, &mut audio, cfg, &f).await }
+    let mut tunes = music::Music::default();
+    let mut ui = ui::Ui::new(cfg.ui_scale);
+    let mut menu = Menu::new();
+    let mut net: Option<Client> = None;
+    let mut game: Option<Game> = None;
+    // Online matches already left on purpose, so the lobby does not pull the player straight back in.
+    let mut left: Option<u64> = None;
+    loop {
+        ui.begin();
+        let dt = get_frame_time();
+        if let Some(n) = &mut net { n.poll() }
+        if game.is_none() {
+            game = net.as_ref().and_then(|n| online_game(n, left, menu.llm));
+        }
+        if let Some(g) = &mut game {
+            frame(g, &mut ui, &mut art, &mut audio, &mut cfg, net.as_mut(), dt);
+            let online = matches!(g.link, Link::Net { .. });
+            let gone = online && net.as_ref().is_some_and(|n| n.connected() && !n.in_game());
+            if g.leave || gone {
+                if online {
+                    // A finished match is left for good; an unfinished one can be rejoined from the online screen.
+                    if g.ended.is_some() { left = net.as_ref().and_then(|n| n.room.as_ref()?.game.as_ref().map(|s| s.seed)); if let Some(n) = &mut net { n.ask(net::LobbyReq::Leave) } } else { net = None; menu.tab = Tab::Home }
+                }
+                game = None;
+                ui.focus = 0;
+            }
+        } else {
+            match menu.draw(&mut ui, &mut art, &mut audio, &mut cfg, &mut net) {
+                Go::Solo(setup, llm) => {
+                    let names = setup.seats.iter().enumerate().map(|(i, s)| if i == 0 { cfg.name.clone() } else { format!("{} AI", CIVS[s.civ as usize].name) }).collect();
+                    game = Some(Game::new(&setup, 0, names, Link::Local { acc: 0.0, speed: 1.0, paused: false, pending: vec![] }, llm));
+                }
+                Go::Connect => { menu.note.clear(); net = Client::connect(&cfg.server, cfg.secret, &cfg.name).ok() }
+                Go::Disconnect => net = None,
+                // Returning from `main` would leave the window open.
+                Go::Quit => std::process::exit(0),
+                Go::Stay => {}
+            }
+            ui.draw_tip(&mut art);
+        }
+        art.layer();
+        let (mood, civ) = game.as_mut().map_or((music::Mood::Menu, 0), |g| (g.mood(), g.w.players[g.me as usize].civ));
+        tunes.update(mood, civ, cfg.music, dt).await;
+        next_frame().await
+    }
+}
+
+/// The match this client's room is playing, from its first turn; earlier turns are replayed.
+fn online_game(n: &Client, left: Option<u64>, llm: bool) -> Option<Game> {
+    let r = n.room.as_ref()?;
+    let setup = r.game.as_ref().filter(|g| left != Some(g.seed))?;
+    Some(Game::new(setup, r.me, r.seats.iter().map(|s| s.name.clone()).collect(), Link::Net { cursor: 0 }, r.host && llm))
+}
+
+/// `--smoke` plays a short online match against a computer through the given server, drops the connection midway,
+/// rejoins, and checks that the rebuilt world is the one that was left.
+async fn smoke(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config) {
+    let mut ui = ui::Ui::new(1.0);
+    cfg.edge_scroll = false;
+    let mut before: Option<(u32, usize)> = None;
+    for round in 0..2 {
+        let mut n = Client::connect(&cfg.server, cfg.secret, &cfg.name).expect("no such server");
+        let (mut game, mut asked, t0): (Option<Game>, u32, f64) = (None, 0, get_time());
+        loop {
+            ui.begin();
+            n.poll();
+            if game.is_none() { game = online_game(&n, None, false) }
+            if n.connected() && game.is_none() && round == 0 {
+                let seats = n.room.as_ref().map_or(0, |r| r.seats.len());
+                // One request per step; each waits for the room to show the last one.
+                if asked == 0 { n.ask(net::LobbyReq::Create { map: MapKind::Lake, pop: 200 }); asked = 1 }
+                else if asked == 1 && seats == 1 { n.ask(net::LobbyReq::AddAi { level: 3 }); asked = 2 }
+                else if asked == 2 && seats == 2 { n.ask(net::LobbyReq::Start); asked = 3 }
+            }
+            if let Some(g) = &mut game {
+                if round == 0 && g.w.tick == 40 {
+                    let (tc, v) = (g.own_kind(Kind::TownCenter), g.own_kind(Kind::Villager));
+                    g.out.push(Command::Train { at: tc[0], kind: Kind::Villager, n: 2 });
+                    let tree = g.w.map.res.iter().position(|r| *r == R_TREE).unwrap();
+                    g.out.push(Command::Order { ids: v, act: Act::Gather(tree as u32), queued: false });
+                }
+                frame(g, &mut ui, art, audio, &mut cfg, Some(&mut n), get_frame_time());
+                assert!(!n.desync, "the server reported a desync");
+                if round == 0 && g.w.tick > 400 {
+                    before = Some((g.w.tick, g.own_kind(Kind::Villager).len()));
+                    println!("left at tick {} with {} villagers, round trip {:.1} ms, delay {:.0} ms", g.w.tick, before.unwrap().1, n.rtt_ms, n.playout.delay_ms());
+                    break;
+                }
+                if round == 1 && g.behind < 3 && g.w.tick > before.unwrap().0 + 200 {
+                    println!("rejoined at tick {} with {} villagers after {:.1} s", g.w.tick, g.own_kind(Kind::Villager).len(), get_time() - t0);
+                    assert!(g.own_kind(Kind::Villager).len() >= before.unwrap().1);
+                    println!("online match and rejoin: OK");
+                    std::process::exit(0);
+                }
+            }
+            if get_time() - t0 > 60.0 { println!("timed out: connected {}, room {}, error {:?}", n.connected(), n.room.is_some(), n.error); std::process::exit(1) }
+            next_frame().await;
+        }
+        drop(n);
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+}
+
+fn frame(g: &mut Game, ui: &mut ui::Ui, art: &mut Art, audio: &mut sound::Audio, cfg: &mut Config, mut net: Option<&mut Client>, dt: f32) {
+    if g.menu || (g.ended.is_some() && !g.hide_end) { if is_key_pressed(KeyCode::Escape) && ui.focus == 0 { if g.shortcuts.take().is_none() { g.menu = !g.menu } } } else { g.input(ui, cfg, audio) }
+    g.update(dt, net.as_deref_mut(), audio, art);
+    clear_background(BLACK);
+    g.draw(art, dt, ui.mouse);
+    art.begin(1.0);
+    hud::hud(g, ui, art, audio, cfg, net.as_deref());
+    ui.draw_tip(art);
+    art.layer();
+}
+
+fn demo(seats: usize, pop: u16, map: MapKind, seed: u64) -> Game {
+    let s = Setup { map, seed, pop, seats: (0..seats).map(|i| Seat { civ: i as u8 % 8, team: (i % 2) as u8, ai: 3 }).collect() };
+    let names = s.seats.iter().map(|x| format!("{} AI", CIVS[x.civ as usize].name)).collect();
+    let mut g = Game::new(&s, 0, names, Link::Local { acc: 0.0, speed: 1.0, paused: false, pending: vec![] }, false);
+    g.watch = true;
+    g
+}
+
+/// Renders the worst case, 8 players at 500 population brawling mid-screen, and reports frame times.
+async fn bench(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config) {
+    cfg.edge_scroll = false;
+    let mut ui = ui::Ui::new(1.0);
+    let mut g = demo(8, 500, MapKind::River, 7);
+    let homes: Vec<(i32, i32)> = (0..8).map(|p| g.w.iter().find(|e| e.owner == p && e.kind == Kind::TownCenter).map(|e| (e.x, e.y)).unwrap()).collect();
+    let kinds = [Kind::Militia, Kind::Spearman, Kind::Archer, Kind::Knight, Kind::Skirmisher, Kind::HorseArcher];
+    let c = g.w.map.n * FP / 2;
+    for (p, h) in homes.iter().enumerate() {
+        let p = p as u8;
+        for i in 0..200 { g.w.add_unit(p, Kind::Villager, h.0 + i % 20 * 700, h.1 + 3 * FP + i / 20 * 700); }
+        let at = |v: i32| c + (v - c) / 5;
+        let ids: Vec<u32> = (0..290).map(|i| g.w.add_unit(p, kinds[i as usize % 6], at(h.0) + i % 20 * 800, at(h.1) + i / 20 * 800)).collect();
+        g.w.step(&ids.chunks(60).map(|x| (p, Command::Order { ids: x.to_vec(), act: Act::Move { x: c, y: c, fx: 0, fy: 0, attack: true, width: 0 }, queued: false })).collect::<Vec<_>>());
+    }
+    println!("{} entities, {}x{} window, light graphics: {}", g.w.iter().count(), screen_width(), screen_height(), is_low(&cfg));
+    for (label, zoom) in [("close", 0.8), ("far", 0.34)] {
+        g.focus(c as f32 / FP as f32, c as f32 / FP as f32);
+        g.view.cam.zoom = zoom;
+        let (mut cpu, mut all) = (vec![], vec![]);
+        for i in 0..420 {
+            ui.begin();
+            let t = std::time::Instant::now();
+            // Wall time drives the simulation, exactly as in play.
+            frame(&mut g, &mut ui, art, audio, &mut cfg, None, get_frame_time());
+            cpu.push(t.elapsed().as_secs_f64() * 1000.0);
+            let _ = i;
+            next_frame().await;
+            all.push(t.elapsed().as_secs_f64() * 1000.0);
+            if i < 20 { cpu.clear(); all.clear() }
+        }
+        for v in [&mut cpu, &mut all] { v.sort_by(f64::total_cmp) }
+        let at = |v: &[f64], q: f64| v[((v.len() - 1) as f64 * q) as usize];
+        let avg = all.iter().sum::<f64>() / all.len() as f64;
+        println!("{label:6} {:.0} fps average; frame median {:.1} ms, 99th percentile {:.1} ms; game code {:.1} ms median, {:.1} ms 99th; tick {:.1} ms", 1000.0 / avg, at(&all, 0.5), at(&all, 0.99), at(&cpu, 0.5), at(&cpu, 0.99), g.step_ms);
+    }
+    std::process::exit(0)
+}
+
+/// A fixed scene for judging the art: the same things on grass, sand and earth, a walled town, a fire and a fight.
+fn stage(g: &mut Game) {
+    let c = g.w.map.n / 2;
+    let w = &mut g.w;
+    for (x, y) in (-24..24).flat_map(|y| (-24..24).map(move |x| (x, y))) {
+        let t = w.map.idx(c + x, c + y);
+        if w.map.occ[t] != 0 { continue }
+        w.map.res[t] = match (x, y) { (-9 | 0 | 9, 11) => R_TREE, (-7 | 2 | 11, 11) => R_GOLD, (-5 | 4 | 13, 11) => R_BERRY, _ => R_NONE };
+        if w.map.res[t] != R_NONE { w.map.amount[t] = 200 }
+        w.map.terrain[t] = if y < 4 || x - y / 2 < -7 { GRASS } else if x - y / 2 < 2 { SAND } else { DIRT };
+    }
+    for (i, x) in [-10, -1, 8].into_iter().enumerate() {
+        w.add_building(0, Kind::House, c + x, c + 7, true);
+        for (j, k) in [Kind::Villager, Kind::Spearman, Kind::Knight, Kind::Archer].into_iter().enumerate() {
+            let id = w.add_unit(0, k, (c + x + 3) * FP, (c + 6 + j as i32) * FP);
+            // Every facing, mirrored ones included.
+            w.get_mut(id).unwrap().face = [(1024, 0), (0, 1024), (724, -724), (-724, 724), (0, -1024), (-1024, 0)][(i + j) % 6];
+        }
+    }
+    // A walled town with a tower, a damaged stretch, one gate open to friends and one locked, and diagonals beside it.
+    let lay = |w: &mut World, p: u8, k: Kind, a: (i32, i32), b: (i32, i32)| for (x, y) in command::wall_tiles((c + a.0, c + a.1), (c + b.0, c + b.1)) {
+        let t = w.map.idx(x, y);
+        if w.map.occ[t] == 0 && w.map.terrain[t] != WATER { w.add_building(p, k, x, y, true); }
+    };
+    w.add_building(0, Kind::Tower, c + 9, c - 15, true);
+    w.add_gate(0, Kind::Gate, 0, c, c + 1, true);
+    let locked = w.add_gate(0, Kind::Gate, 1, c - 9, c - 7, true);
+    w.get_mut(locked).unwrap().locked = true;
+    for (a, b) in [((-9, -15), (9, -15)), ((-9, 1), (9, 1)), ((-9, -15), (-9, 1)), ((9, -15), (9, 1))] { lay(w, 0, Kind::Wall, a, b) }
+    for (k, gate, dir, x, y) in [(Kind::Wall, Kind::Gate, 5, 15, -4), (Kind::Palisade, Kind::PalisadeGate, 0, 15, -14), (Kind::Palisade, Kind::PalisadeGate, 3, -16, -8)] {
+        w.add_gate(0, gate, dir, c + x, c + y, true);
+        let (from, to) = match dir { 0 => ((x - 5, y), (x + 5, y)), 3 => ((x - 4, y - 4), (x + 5, y + 5)), _ => ((x - 5, y + 5), (x + 5, y - 5)) };
+        lay(w, 0, k, from, to);
+    }
+    // The other players' styles, for games with more of them.
+    for p in 1..w.players.len() as i32 {
+        let (x, y) = (-22 + p % 3 * 12, 15 + p / 3 * 4);
+        w.add_gate(p as u8, Kind::Gate, 0, c + x + 5, c + y, true);
+        lay(w, p as u8, Kind::Wall, (x, y), (x + 10, y));
+    }
+    let spoilt: Vec<u32> = w.iter().filter(|e| e.kind.is_wall() && !e.kind.is_gate() && ((e.y / FP == c + 1 && (3..7).contains(&(e.x / FP - c))) || (e.x / FP - e.y / FP == -8 && e.x / FP > c - 14))).map(|e| e.id).collect();
+    for id in spoilt { let e = w.get_mut(id).unwrap(); e.hp /= 4 }
+    for (i, x) in (10..15).enumerate() {
+        let id = w.add_building(0, Kind::Wall, c + x, c + 1, false);
+        let e = w.get_mut(id).unwrap();
+        e.work = e.need * i as i32 / 5;
+    }
+    for (k, x, y) in [(Kind::Castle, -7, -12), (Kind::Monastery, 0, -12), (Kind::Market, 4, -8), (Kind::Barracks, -3, -6), (Kind::House, -7, -5), (Kind::House, 5, -12), (Kind::House, 2, -3), (Kind::House, -6, -2)] { w.add_building(0, k, c + x, c + y, true); }
+    let burning: Vec<u32> = w.iter().filter(|e| matches!(e.kind, Kind::Barracks | Kind::Market)).map(|e| e.id).collect();
+    for id in burning { let e = w.get_mut(id).unwrap(); e.hp /= 4 }
+    for i in 0..60 {
+        w.add_unit((i % 2) as u8, [Kind::Militia, Kind::Knight, Kind::Archer][i as usize % 3], (c - 5) * FP + i % 10 * 900, (c + 3) * FP + i / 10 * 500);
+    }
+    for i in 0..9 { w.add_unit(0, Kind::Spearman, (c - 6 + i % 3 * 5) * FP, (c - 13 + i / 3 * 5) * FP); }
+    g.view = view::View::new(&g.w);
+    for _ in 0..30 { g.view.remember(&g.w); g.w.step(&[]) }
+    // Someone on his way through every gate that is not locked.
+    let walks = [((1, -2), (1, 5)), ((13, -6), (18, -1)), ((16, -16), (16, -11)), ((-14, -10), (-19, -5))].map(|(a, b)| {
+        let id = g.w.add_unit(0, Kind::Villager, (c + a.0) * FP, (c + a.1) * FP);
+        (0, Command::Order { ids: vec![id], act: Act::Move { x: (c + b.0) * FP, y: (c + b.1) * FP, fx: 0, fy: 0, attack: false, width: 0 }, queued: false })
+    });
+    g.view.remember(&g.w);
+    g.w.step(&walks);
+    g.focus(c as f32, c as f32);
+}
+
+/// A scout on a round of five places, a villager with three jobs in a row, and soldiers sent at an enemy.
+fn errands(g: &mut Game) {
+    let c = g.w.map.n / 2;
+    let foe = g.w.add_unit(1, Kind::Militia, (c + 7) * FP, (c - 3) * FP);
+    let tree = (0..g.w.map.res.len()).filter(|t| g.w.map.res[*t] == sim::map::R_TREE).min_by_key(|t| { let (x, y) = g.w.map.xy(*t); (x - c).abs() + (y - c).abs() }).unwrap();
+    let (scout, man) = (g.w.add_unit(0, Kind::Scout, (c - 3) * FP, c * FP), g.w.add_unit(0, Kind::Villager, c * FP, (c + 3) * FP));
+    let troop: Vec<u32> = (0..6).map(|i| g.w.add_unit(0, Kind::Spearman, (c + 1) * FP + i * 500, (c - 6) * FP)).collect();
+    let order = |ids: &[u32], act, queued| (0, Command::Order { ids: ids.to_vec(), act, queued });
+    let mut all: Vec<_> = [(-7, -3), (-4, -8), (3, -9), (9, 1), (4, 7)].iter().enumerate().map(|(i, p)| order(&[scout], Act::Move { x: (c + p.0) * FP, y: (c + p.1) * FP, fx: 0, fy: 0, attack: false, width: 0 }, i > 0)).collect();
+    all.push(order(&[man], Act::Gather(tree as u32), false));
+    all.push(order(&troop, Act::Target(foe), false));
+    g.view.remember(&g.w);
+    g.w.step(&all);
+    g.sel = [scout, man].into_iter().chain(troop).collect();
+    if let Some(i) = arg("--errand").and_then(|s| s.parse::<usize>().ok()) { g.sel = [scout, man, foe].get(i).copied().into_iter().collect() }
+    let (x, y) = g.w.map.xy(tree);
+    g.view.pings.push(view::Ping { x: x as f32 + 0.5, y: y as f32 + 0.5, born: g.view.time + 2.6, color: ui::GOLD_C, icon: Some("i_wood"), size: 0.9 });
+    g.focus(c as f32, c as f32);
+}
+
+/// The same for water and fire: a harbour on a beach, ships under way in every heading, and buildings at every stage of ruin.
+fn harbour(g: &mut Game) {
+    let c = g.w.map.n / 2;
+    let w = &mut g.w;
+    for (x, y) in (-24..24).flat_map(|y| (-24..24).map(move |x| (x, y))) {
+        let t = w.map.idx(c + x, c + y);
+        // The shore bends, with a ford in the far corner.
+        let d = x + [0, 1, 1, 2, 2, 1, 0, -1, -2, -2, -1, 0][(y + 24) as usize / 2 % 12];
+        w.map.terrain[t] = if d < -4 { GRASS } else if d < -2 { SAND } else if y < -13 && x < 9 { SHALLOW } else { WATER };
+        if w.map.occ[t] == 0 { w.map.res[t] = match (x, y) { (5, 9) | (9, -4) | (3, 1) => R_FISH, _ => R_NONE } }
+        if w.map.res[t] != R_NONE { w.map.amount[t] = 200 }
+    }
+    for y in [-8, 6] { w.add_building(0, Kind::Dock, c - 4, c + y, true); }
+    for (i, k) in [Kind::House, Kind::House, Kind::Barracks, Kind::Market, Kind::Castle, Kind::House, Kind::Stable, Kind::Mill].into_iter().enumerate() {
+        let id = w.add_building(0, k, c - if i % 2 == 0 { 9 } else { 14 }, c - 12 + i as i32 * 3, true);
+        let e = w.get_mut(id).unwrap();
+        e.hp = e.hp * [90, 60, 40, 22, 55, 12, 30, 100][i] / 100;
+    }
+    let kinds = [Kind::FishingShip, Kind::Galley, Kind::FireShip, Kind::DemoShip];
+    let ids: Vec<(u32, (i32, i32))> = (0..16).map(|i| {
+        let (x, y) = (3 + i % 4 * 4, -10 + i / 4 * 5);
+        let to = [(9, 0), (0, 9), (6, 6), (6, -6), (0, -9), (-7, 5), (-9, 0), (-5, -7)][i as usize % 8];
+        (w.add_unit(0, kinds[(i / 4 + i) as usize % 4], (c + x) * FP, (c + y) * FP), ((c + x + to.0) * FP, (c + y + to.1) * FP))
+    }).collect();
+    for (i, k) in [Kind::Spearman, Kind::Knight, Kind::Villager, Kind::Archer].into_iter().enumerate() { w.add_unit(0, k, (c + i as i32 * 2) * FP, (c - 18 + i as i32 % 2) * FP); }
+    g.view = view::View::new(&g.w);
+    // Every fourth ship lies at anchor.
+    let orders: Vec<_> = ids.iter().enumerate().filter(|(i, _)| i % 4 != 3).map(|(_, &(id, (x, y)))| (0, Command::Order { ids: vec![id], act: Act::Move { x, y, fx: 0, fy: 0, attack: false, width: 0 }, queued: false })).collect();
+    g.view.remember(&g.w);
+    g.w.step(&orders);
+    g.focus(c as f32, c as f32);
+}
+
+/// Every building of the first player's people beside trees and neighbours that shade it, a slope, building sites and a ruin.
+fn quarter(g: &mut Game) {
+    let c = g.w.map.n / 2;
+    let w = &mut g.w;
+    let row = w.map.n as usize + 1;
+    for (x, y) in (-24..24).flat_map(|y| (-24..24).map(move |x| (x, y))) {
+        let t = w.map.idx(c + x, c + y);
+        (w.map.terrain[t], w.map.height[(c + y) as usize * row + (c + x) as usize]) = (GRASS, (x - 9).max(0) as u8 * 2);
+        if w.map.occ[t] == 0 { w.map.res[t] = R_NONE; w.map.forest[t] = false }
+    }
+    use Kind::*;
+    let rows: [&[Kind]; 6] = [&[TownCenter, Castle, Market, House, House], &[Barracks, ArcheryRange, Stable, SiegeWorkshop, House], &[Pasture, Blacksmith, Monastery, Tower, Mill], &[House, House, House, House, LumberCamp, MiningCamp], &[House, Barracks, TownCenter, Tower], &[House, Tower, House, Castle]];
+    for (j, kinds) in rows.into_iter().enumerate() {
+        let (mut x, y) = (-13, -13 + [0, 5, 9, 13, 16, 21][j]);
+        for (i, &k) in kinds.iter().enumerate() {
+            let size = BASE[k as usize].size;
+            // Trees stand up the light: to the upper left of what they shade.
+            for (a, b) in [(-1, size - 1), (0, size)] { let t = w.map.idx(c + x + a, c + y + b); if i % 2 == 0 && w.map.occ[t] == 0 { (w.map.res[t], w.map.amount[t]) = (R_TREE, 100) } }
+            let id = w.add_building(0, k, c + x, c + y, j != 4);
+            if j == 4 { let e = w.get_mut(id).unwrap(); e.work = e.need / 2 }
+            x += size + if i % 2 == 0 { 1 } else { 2 };
+        }
+    }
+    for i in 0..14 { w.add_unit(0, [Villager, Spearman, Knight, Archer][i as usize % 4], (c - 13) * FP + i * 2100, (c + 2) * FP - i % 3 * 300); }
+    g.view = view::View::new(&g.w);
+    g.view.remember(&g.w);
+    g.w.step(&[]);
+    g.focus(c as f32, c as f32);
+}
+
+/// Open sea: every ship in every heading at anchor, and below them fishing, a fire ship and a powder ship at their work.
+fn fleet(g: &mut Game) {
+    let c = g.w.map.n / 2;
+    let w = &mut g.w;
+    // A computer player would send them about its own business.
+    for p in &mut w.players { p.ai = None }
+    for (x, y) in (-24..24).flat_map(|y| (-24..24).map(move |x| (x, y))) {
+        let t = w.map.idx(c + x, c + y);
+        w.map.terrain[t] = WATER;
+        if w.map.occ[t] == 0 { w.map.res[t] = R_NONE }
+    }
+    // Rows and columns of the screen, not of the map.
+    let at = |col: i32, row: i32| ((c * 2 + row + col) * FP / 2, (c * 2 + row - col) * FP / 2);
+    let kinds = [Kind::FishingShip, Kind::Galley, Kind::FireShip, Kind::DemoShip];
+    for (i, k) in kinds.into_iter().enumerate() {
+        for d in 0..8 {
+            let (x, y) = at(d * 4 - 14, i as i32 * 7 - 18);
+            let id = w.add_unit(0, k, x, y);
+            let e = w.get_mut(id).unwrap();
+            e.hold = true;
+            e.face = [(724, 724), (0, 1024), (-724, 724), (-1024, 0), (-724, -724), (0, -1024), (724, -724), (1024, 0)][d as usize];
+        }
+    }
+    let shoal = at(-10, 14);
+    let t = w.map.tile_at(shoal.0, shoal.1);
+    (w.map.res[t], w.map.amount[t]) = (R_FISH, full_amount(R_FISH));
+    let mut orders = vec![];
+    for (k, a, b) in [(Kind::FishingShip, (-14, 12), None), (Kind::FishingShip, (-6, 14), None), (Kind::FireShip, (-2, 12), Some((3, 14))), (Kind::Galley, (3, 10), Some((3, 14))), (Kind::DemoShip, (13, 16), Some((9, 14)))] {
+        let (from, to) = (at(a.0, a.1), b.map(|b| at(b.0, b.1)));
+        let id = w.add_unit(0, k, from.0, from.1);
+        let act = match to {
+            Some(to) => {
+                let there = w.iter().find(|e| e.owner == 1 && (e.x, e.y) == to).map(|e| e.id);
+                Act::Target(there.unwrap_or_else(|| w.add_unit(1, Kind::Galley, to.0, to.1)))
+            }
+            None => Act::Gather(t as u32),
+        };
+        orders.push((0, Command::Order { ids: vec![id], act, queued: false }));
+    }
+    g.view = view::View::new(&g.w);
+    g.view.remember(&g.w);
+    g.w.step(&orders);
+    g.focus(c as f32, c as f32);
+}
+
+/// Saves a picture of a computer match for checking the art and interface:
+/// `--shot FILE [--minutes N] [--players N] [--map 0..2] [--zoom Z] [--select KIND | army] [--menu TAB] [--stage | --harbour | --fleet | --quarter] [--civ N] [--age N] [--warm N] [--frames N]`.
+/// With `--frames` the last N of them, a twentieth of a second apart, go to FILE with a number before the extension.
+async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &str) {
+    cfg.edge_scroll = false;
+    let num = |n: &str, d: f32| arg(n).and_then(|s| s.parse().ok()).unwrap_or(d);
+    let mut ui = ui::Ui::new(1.0);
+    if let Some(tab) = arg("--menu") {
+        let mut m = Menu::new();
+        m.tab = match tab.as_str() { "solo" => Tab::Solo, "civs" => Tab::Civs, "settings" => Tab::Settings, "keys" => Tab::Keys, "online" => Tab::Online, _ => Tab::Home };
+        for _ in 0..3 { next_frame().await; ui.begin(); m.draw(&mut ui, art, audio, &mut cfg, &mut None); art.layer() }
+    } else {
+        let mut g = demo(num("--players", 2.0) as usize, 300, MAP_KINDS[num("--map", 0.0) as usize % 3], num("--seed", 1.0) as u64);
+        g.watch = flag("--reveal");
+        // The first player's architecture.
+        g.w.players[0].civ = num("--civ", 0.0) as usize % CIVS.len();
+        for _ in 0..(num("--minutes", 0.0) * 1200.0) as u32 { g.view.remember(&g.w); g.w.step(&[]) }
+        if flag("--stage") { stage(&mut g) }
+        if flag("--quarter") { quarter(&mut g) }
+        if flag("--fleet") { fleet(&mut g) }
+        if flag("--harbour") {
+            harbour(&mut g);
+            // Two buildings and a ship come down as the picture starts.
+            if flag("--fall") { let c = g.w.map.n / 2 * FP; for (k, x, y) in [(Kind::House, 18, -6), (Kind::TownCenter, 18, 4), (Kind::Galley, -4, 9)] { g.view.fell(art, &g.w, k, 0, c - x * FP, c + y * FP, (1024, 0)) } }
+        }
+        if flag("--orders") { errands(&mut g) }
+        if let (true, game::Link::Local { paused, .. }) = (flag("--paused"), &mut g.link) { *paused = true }
+        if let Some(a) = arg("--age") { g.w.players[0].age = a.parse().unwrap() }
+        g.counts = view::tally(&g.w, 0);
+        g.view.cam.zoom = num("--zoom", view::ZOOM);
+        g.stats = flag("--stats");
+        if let Some(k) = arg("--select") {
+            let hit = |e: &&Ent| e.owner == 0 && if k == "army" { e.kind.is_military() } else { e.kind.name().eq_ignore_ascii_case(&k) };
+            let ids: Vec<u32> = g.w.iter().filter(hit).map(|e| e.id).collect();
+            let ids = if k == "army" || flag("--all") { ids } else { ids.into_iter().take(1).collect() };
+            if let Some(e) = ids.first().and_then(|i| g.w.get(*i)) { let (x, y) = (e.x as f32 / FP as f32, e.y as f32 / FP as f32); g.focus(x, y) }
+            g.sel = ids.into_iter().collect();
+            g.market = k.eq_ignore_ascii_case("market");
+        }
+        if let Some(k) = arg("--place") { g.placing = hud::ECONOMY.iter().chain(&hud::MILITARY).find(|b| b.name() == k).copied(); g.page = Page::Economy }
+        cfg.grid = flag("--grid");
+        cfg.classic = flag("--classic");
+        if flag("--page") { g.page = Page::Military }
+        if flag("--ally") { let id = g.w.iter().find(|e| e.owner == 2 && e.kind.is_building()).map(|e| e.id); g.sel = id.into_iter().collect() }
+        if flag("--end") { g.ended = Some(true) }
+        if let (Some(x), Some(y)) = (arg("--x"), arg("--y")) { g.focus(x.parse().unwrap(), y.parse().unwrap()) }
+        let (frames, warm) = (num("--frames", 0.0) as usize, num("--warm", 40.0) as usize);
+        for i in 0..warm + frames {
+            if i >= warm { get_screen_data().export_png(&file.replace(".png", &format!("{:02}.png", i - warm))) }
+            next_frame().await; ui.begin(); ui.mouse = vec2(num("--mx", 640.0), num("--my", 360.0)); frame(&mut g, &mut ui, art, audio, &mut cfg, None, 0.05)
+        }
+    }
+    get_screen_data().export_png(file);
+    std::process::exit(0)
+}

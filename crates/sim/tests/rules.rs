@@ -1,0 +1,442 @@
+use sim::*;
+
+fn world(ai: u8) -> World {
+    World::new(&Setup { map: MapKind::Plains, seed: 5, pop: 200, seats: vec![Seat { civ: 0, team: 0, ai }, Seat { civ: 1, team: 1, ai }] })
+}
+fn run(w: &mut World, n: u32) { for _ in 0..n { w.step(&[]) } }
+fn home(w: &World, p: u8) -> (i32, i32) { w.iter().find(|e| e.owner == p && e.kind == Kind::TownCenter).map(|e| (e.x, e.y)).unwrap() }
+/// Open ground halfway between the bases with nothing nearby.
+fn arena(w: &mut World) -> (i32, i32) {
+    let c = w.map.n / 2;
+    for t in 0..w.map.res.len() {
+        let (x, y) = w.map.xy(t);
+        if (x - c).abs() < 12 && (y - c).abs() < 12 { if w.map.res[t] != 0 { w.map.clear_res(t) } w.map.cover[t] = 0 }
+    }
+    w.map.height.fill(0);
+    (c * FP, c * FP)
+}
+
+#[test]
+fn identical_inputs_give_identical_worlds() {
+    let (mut a, mut b) = (world(3), world(3));
+    for _ in 0..6000 { a.step(&[]); b.step(&[]); }
+    assert_eq!(a.hash(), b.hash());
+}
+
+#[test]
+fn computer_builds_an_economy() {
+    let mut w = world(3);
+    run(&mut w, 9000);
+    assert!(w.players.iter().any(|p| p.age >= 1), "nobody reached the Feudal Age");
+    assert!(w.count(0, Kind::Villager) + w.count(1, Kind::Villager) > 25);
+}
+
+/// Two allies with nobody to fight: whatever holds them back is their own economy.
+#[test]
+fn computer_economy_grows_past_two_hundred() {
+    let mut w = World::new(&Setup { map: MapKind::Plains, seed: 5, pop: 300, seats: (0..2).map(|civ| Seat { civ, team: 0, ai: 3 }).collect() });
+    run(&mut w, 28 * 60 * 20);
+    for p in &w.players {
+        assert!(p.pop >= 200, "only {} people, stockpile {:?}", p.pop, p.res);
+        assert!(p.res.iter().all(|&r| r < 4000), "hoarding {:?}", p.res);
+    }
+}
+
+/// Whether `n` of one kind beat `n` of another in an open fight.
+fn duel(att: Kind, n: i32, def: Kind) -> bool {
+    let mut w = world(0);
+    let (x, y) = arena(&mut w);
+    let a: Vec<u32> = (0..n).map(|i| w.add_unit(0, att, x - 3 * FP, y + i * 500)).collect();
+    let d: Vec<u32> = (0..n).map(|i| w.add_unit(1, def, x + 3 * FP, y + i * 500)).collect();
+    let go = |ids: &Vec<u32>, x| Command::Order { ids: ids.clone(), act: Act::Move { x, y, fx: 0, fy: 0, attack: true, width: 0 }, queued: false };
+    w.step(&[(0, go(&a, x + 3 * FP)), (1, go(&d, x - 3 * FP))]);
+    run(&mut w, 1500);
+    let alive = |v: &Vec<u32>| v.iter().filter(|i| w.get(**i).is_some()).count();
+    alive(&a) > alive(&d)
+}
+
+#[test]
+fn counters_hold() {
+    assert!(duel(Kind::Spearman, 8, Kind::Scout), "spears beat light cavalry");
+    assert!(duel(Kind::Skirmisher, 8, Kind::Archer), "skirmishers beat archers");
+    assert!(duel(Kind::Knight, 8, Kind::Militia), "knights beat infantry");
+    assert!(duel(Kind::Camel, 8, Kind::Knight), "camels beat knights");
+    assert!(duel(Kind::Militia, 8, Kind::Spearman), "swords beat spears");
+}
+
+#[test]
+fn position_changes_damage() {
+    let mut w = world(0);
+    let (x, y) = arena(&mut w);
+    let id = w.add_unit(1, Kind::Militia, x, y);
+    w.get_mut(id).unwrap().face = (1024, 0);
+    let t = w.get(id).unwrap();
+    let from = |dx: i32, dy: i32| Prof { kind: Kind::Militia, owner: 0, src: 0, atk: 4, pierce: false, bonus: [(0, 0); 3], splash: 0, pos: (x + dx, y + dy), charge: false, capture: false };
+    let front = combat::tactics(&w, t, &from(FP, 0), 1).0;
+    let side = combat::tactics(&w, t, &from(0, FP), 1).0;
+    let rear = combat::tactics(&w, t, &from(-FP, 0), 1).0;
+    assert!(front < side && side < rear, "{front} {side} {rear}");
+}
+
+#[test]
+fn capture_needs_melee_and_housing() {
+    for (kind, housed, expect) in [(Kind::Militia, true, true), (Kind::Militia, false, false), (Kind::Archer, true, false)] {
+        let mut w = world(0);
+        let (x, y) = arena(&mut w);
+        for _ in 0..if housed { 0 } else { 6 } { w.add_unit(0, Kind::Scout, 9 * FP, 9 * FP); }
+        let s = w.add_unit(0, kind, x, y);
+        let v = w.add_unit(1, Kind::Villager, x + FP, y);
+        w.step(&[(0, Command::Order { ids: vec![s], act: Act::Capture(true), queued: false }), (0, Command::Order { ids: vec![s], act: Act::Target(v), queued: false })]);
+        run(&mut w, 600);
+        assert_eq!(w.get(v).is_some_and(|e| e.owner == 0 && e.captive == 2), expect, "{kind:?} housed {housed}");
+    }
+}
+
+#[test]
+fn monks_convert_ships_and_soldiers_outright() {
+    let mut w = world(0);
+    let (x, y) = arena(&mut w);
+    let monk = w.add_unit(0, Kind::Monk, x, y);
+    let foe = w.add_unit(1, Kind::Skirmisher, x + 6 * FP, y);
+    w.get_mut(foe).unwrap().hp = 500;
+    w.step(&[(0, Command::Order { ids: vec![monk], act: Act::Target(foe), queued: false })]);
+    run(&mut w, 200);
+    let e = w.get(foe).unwrap();
+    assert_eq!((e.owner, e.captive), (0, 0));
+}
+
+#[test]
+fn deep_mines_only_save_seams_that_are_left() {
+    let mut w = world(0);
+    // A fresh pair of seams on open ground, so the test does not depend on the map.
+    let (x, y) = arena(&mut w);
+    let spot = (x / FP, y / FP);
+    for i in 0..2 { let t = w.map.idx(spot.0 + 3, spot.1 + i); w.map.res[t] = R_GOLD; w.map.amount[t] = full_amount(R_GOLD) }
+    let camp = w.add_building(0, Kind::MiningCamp, spot.0, spot.1, true);
+    w.players[0].res = [9000; 4];
+    assert!(!w.can_deep_mine(0, camp), "needs the technology");
+    w.grant(0, DEEP_MINING);
+    let seams = w.deep_seams(camp);
+    let lost = seams[0];
+    w.step(&[(0, Command::DeepMine { at: camp })]);
+    w.map.clear_res(lost);
+    run(&mut w, (DEEP_TIME * GSEC) as u32 + 2);
+    assert_eq!(w.map.res[lost], R_NONE);
+    assert_eq!(w.map.amount[seams[1]], 3 * full_amount(w.map.res[seams[1]]));
+    assert!(!w.can_deep_mine(0, camp), "only once");
+}
+
+#[test]
+fn hoards_push_prices_down() {
+    let price = |wood: i32| { let mut w = world(0); w.players[0].res[WOOD] = wood; run(&mut w, 1500); w.market.price[WOOD] };
+    assert!(price(5000) * 2 < price(0), "{} vs {}", price(5000), price(0));
+}
+
+#[test]
+fn trading_back_and_forth_never_profits() {
+    let mut w = world(0);
+    w.players[0].res = [2000; 4];
+    let (hx, hy) = home(&w, 0);
+    w.add_building(0, Kind::Market, hx / FP + 5, hy / FP - 6, true);
+    run(&mut w, 1);
+    for _ in 0..5 { w.step(&[(0, Command::Buy(FOOD as u8)), (0, Command::Sell(FOOD as u8))]) }
+    assert_eq!(w.players[0].res[FOOD], 2000);
+    assert!(w.players[0].res[GOLD] < 2000);
+}
+
+#[test]
+fn commands_cannot_touch_other_players() {
+    let mut w = world(0);
+    let foe: Vec<u32> = w.iter().filter(|e| e.owner == 1).map(|e| e.id).collect();
+    let n = foe.len();
+    w.step(&[(0, Command::Delete { ids: foe }), (0, Command::Tribute { to: 1, res: 0, amount: 50 }), (9, Command::Resign), (0, Command::Train { at: 12345, kind: Kind::House, n: 255 }), (0, Command::Buy(200)), (0, Command::Ask(77)), (0, Command::Research { at: 1, tech: 255 }), (0, Command::WallLine { ids: vec![], kind: Kind::Wall, from: (i32::MIN, 0), to: (i32::MAX, 0), queued: false })]);
+    assert_eq!(w.iter().filter(|e| e.owner == 1).count(), n);
+    assert_eq!(w.players[1].res[FOOD], 350);
+    assert!(!w.can_place(0, Kind::House, i32::MAX, 5) && !w.can_place(0, Kind::House, 5, i32::MAX), "off the map");
+}
+
+#[test]
+fn right_click_on_a_camp_drops_off_and_gates_replace_walls() {
+    let mut w = World::new(&Setup { map: MapKind::Plains, seed: 5, pop: 200, seats: vec![Seat { civ: 0, team: 0, ai: 0 }, Seat { civ: 1, team: 1, ai: 0 }] });
+    let (tc, v) = (w.iter().find(|e| e.owner == 0 && e.kind == Kind::TownCenter).unwrap().clone(), w.iter().find(|e| e.owner == 0 && e.kind == Kind::Villager).unwrap().id);
+    let (x, y) = (tc.x / FP, tc.y / FP);
+    let spot = (0..400).map(|i| (x - 10 + i % 20, y - 10 + i / 20)).find(|&(x, y)| w.can_place(0, Kind::LumberCamp, x, y)).unwrap();
+    let camp = w.add_building(0, Kind::LumberCamp, spot.0, spot.1, true);
+    let e = w.get_mut(v).unwrap();
+    (e.carry, e.carry_res) = (5 * SC, R_TREE);
+    w.step(&[(0, Command::Order { ids: vec![v], act: Act::Target(camp), queued: false })]);
+    assert_eq!(w.get(v).unwrap().order, Order::DropOff(camp));
+
+    w.grant(0, 0);
+    let spot = (0..400).map(|i| (x - 10 + i % 20, y - 10 + i / 20)).find(|&(x, y)| w.can_place(0, Kind::Wall, x, y)).unwrap();
+    let wall = w.add_building(0, Kind::Wall, spot.0, spot.1, true);
+    w.step(&[(0, Command::Place { ids: vec![v], kind: Kind::Gate, x: spot.0, y: spot.1, queued: false })]);
+    assert!(w.get(wall).is_none());
+    assert_eq!(w.get(w.map.occ[w.map.idx(spot.0, spot.1)]).unwrap().kind, Kind::Gate);
+}
+
+#[test]
+fn altitude_favours_the_higher_side() {
+    let mut w = world(0);
+    let (x, y) = arena(&mut w);
+    // A slope falling along x, five steps of height per tile.
+    let n = w.map.n;
+    for i in 0..w.map.height.len() { let tx = i as i32 % (n + 1); w.map.height[i] = ((n / 2 + 3 - tx) * 5).clamp(0, 28) as u8 }
+    let (up, down) = (w.add_unit(0, Kind::Archer, x - 2 * FP, y), w.add_unit(1, Kind::Archer, x + 2 * FP, y));
+    let (u, d) = (w.get(up).unwrap(), w.get(down).unwrap());
+    assert!(w.reach(u, d) > w.reach(d, u) + FP);
+    let shot = |e: &Ent| Prof { kind: e.kind, owner: e.owner, src: e.id, atk: 4, pierce: true, bonus: [(0, 0); 3], splash: 0, pos: (e.x, e.y), charge: false, capture: false };
+    let face = |w: &mut World, id, f| w.get_mut(id).unwrap().face = f;
+    let (a, b) = (shot(u), shot(d));
+    face(&mut w, up, (1024, 0));
+    face(&mut w, down, (-1024, 0));
+    let high = combat::tactics(&w, w.get(down).unwrap(), &a, 1);
+    let low = combat::tactics(&w, w.get(up).unwrap(), &b, 1);
+    assert!(high.0 >= 120 && high.1 == "High ground" && low.0 <= 80, "{high:?} {low:?}");
+
+    // Marching down is quicker than marching up.
+    let walk = |w: &mut World, from: i32, to: i32| {
+        let id = w.add_unit(0, Kind::Militia, from, y + 4 * FP);
+        let go = Act::Move { x: to, y: y + 4 * FP, fx: 0, fy: 0, attack: false, width: 0 };
+        w.step(&[(0, Command::Order { ids: vec![id], act: go, queued: false })]);
+        run(w, 30);
+        (w.get(id).unwrap().x - from).abs()
+    };
+    let (fall, climb) = (walk(&mut w, x - 2 * FP, x + 3 * FP), walk(&mut w, x + 3 * FP, x - 2 * FP));
+    assert!(fall > climb * 5 / 4, "down {fall}, up {climb}");
+}
+
+/// How close the closest pair stands, as a percentage of the distance their sizes ask for, and the average of each unit's closest.
+fn crowding(w: &World) -> (i32, i32) {
+    let v: Vec<&Ent> = w.iter().filter(|e| e.kind.is_military()).collect();
+    let near: Vec<i32> = v.iter().map(|a| v.iter().filter(|b| b.id != a.id).map(|b| dist(a.x - b.x, a.y - b.y) * 100 / (units::body(a.kind) + units::body(b.kind))).min().unwrap()).collect();
+    (*near.iter().min().unwrap(), near.iter().map(|n| *n.min(&100)).sum::<i32>() / near.len() as i32)
+}
+const MIXED: [Kind; 5] = [Kind::Militia, Kind::Knight, Kind::Archer, Kind::Spearman, Kind::Mangonel];
+
+#[test]
+fn settled_groups_do_not_overlap_or_jitter() {
+    let mut w = world(0);
+    let (x, y) = arena(&mut w);
+    // All on one spot, the worst start there is, and nobody told to move.
+    for i in 0..40 { w.add_unit(0, MIXED[i % 5], x, y); }
+    run(&mut w, 400);
+    let (worst, _) = crowding(&w);
+    assert!(worst >= 90, "closest pair at {worst}% of its distance");
+    let at = |w: &World| w.iter().filter(|e| e.kind.is_military()).map(|e| (e.x, e.y)).collect::<Vec<_>>();
+    let before = at(&w);
+    run(&mut w, 100);
+    let moved = before.iter().zip(at(&w)).map(|(a, b)| dist(a.0 - b.0, a.1 - b.1)).max().unwrap();
+    assert!(moved < FP / 8, "still drifting: {moved}");
+}
+
+/// A wall from one edge of the map to the other along x, with one gate of player 0 at y.
+fn wall_off(w: &mut World, x: i32, y: i32) -> u32 {
+    let gate = w.add_gate(0, Kind::Gate, 1, x, y, true);
+    for i in 0..w.map.n { if w.map.occ[w.map.idx(x, i)] == 0 { w.add_building(0, Kind::Wall, x, i, true); } }
+    gate
+}
+fn send(w: &mut World, p: u8, id: u32, x: i32, y: i32) { w.step(&[(p, Command::Order { ids: vec![id], act: Act::Move { x, y, fx: 0, fy: 0, attack: false, width: 0 }, queued: false })]) }
+
+#[test]
+fn a_gate_opens_for_friends_and_closes_behind_them() {
+    let mut w = world(0);
+    let (x, y) = arena(&mut w);
+    let gate = wall_off(&mut w, x / FP, y / FP);
+    let (friend, foe) = (w.add_unit(0, Kind::Villager, x - 5 * FP, y), w.add_unit(1, Kind::Villager, x - 5 * FP, y + 6 * FP));
+    send(&mut w, 1, foe, x + 5 * FP, y);
+    run(&mut w, 500);
+    assert!(w.get(foe).unwrap().x < x && w.get(gate).unwrap().ajar == 0, "a shut gate stops an enemy");
+    send(&mut w, 1, foe, x - 9 * FP, y + 9 * FP);
+    run(&mut w, 200);
+    send(&mut w, 0, friend, x + 5 * FP, y);
+    let mut open = false;
+    for _ in 0..300 {
+        run(&mut w, 1);
+        let t = w.map.tile_at(w.get(friend).unwrap().x, y);
+        if w.map.occ[t] == gate { assert_eq!(w.get(gate).unwrap().ajar, SWING, "nobody walks through a shut door"); open = true }
+    }
+    assert!(open && w.get(friend).unwrap().x > x + 4 * FP);
+    assert_eq!(w.get(gate).unwrap().ajar, 0, "closes again");
+}
+
+#[test]
+fn a_locked_gate_stops_its_owner_and_an_unlocked_one_lets_him_through_again() {
+    let mut w = world(0);
+    let (x, y) = arena(&mut w);
+    let gate = wall_off(&mut w, x / FP, y / FP);
+    let u = w.add_unit(0, Kind::Knight, x - 8 * FP, y);
+    send(&mut w, 0, u, x + 8 * FP, y);
+    // Locked while he is already on his way.
+    run(&mut w, 20);
+    w.step(&[(1, Command::Lock { ids: vec![gate], on: true })]);
+    assert!(!w.get(gate).unwrap().locked, "only the owner has the key");
+    w.step(&[(0, Command::Lock { ids: vec![gate], on: true })]);
+    run(&mut w, 600);
+    assert!(w.get(u).unwrap().x < x && w.get(gate).unwrap().ajar == 0);
+    w.step(&[(0, Command::Lock { ids: vec![gate], on: false })]);
+    send(&mut w, 0, u, x + 8 * FP, y);
+    run(&mut w, 600);
+    assert!(w.get(u).unwrap().x > x + 6 * FP);
+}
+
+#[test]
+fn an_enemy_can_slip_in_while_the_gate_is_open() {
+    let mut w = world(0);
+    let (x, y) = arena(&mut w);
+    let gate = wall_off(&mut w, x / FP, y / FP);
+    let (friend, foe) = (w.add_unit(0, Kind::Villager, x - 3 * FP, y), w.add_unit(1, Kind::Villager, x - 3 * FP, y + FP));
+    send(&mut w, 0, friend, x + 6 * FP, y);
+    while w.get(gate).unwrap().ajar < SWING { run(&mut w, 1) }
+    send(&mut w, 1, foe, x + 5 * FP, y + 3 * FP);
+    run(&mut w, 400);
+    assert!(w.get(foe).unwrap().x > x + FP);
+}
+
+#[test]
+fn a_ring_with_a_gate_in_any_direction_is_no_dead_end() {
+    for dir in 0..GATE_DIRS {
+        for locked in [false, true] {
+            let mut w = world(0);
+            let (x, y) = arena(&mut w);
+            let (cx, cy) = (x / FP, y / FP);
+            w.grant(0, 0);
+            w.players[0].res = [9000; 4];
+            // A closed diamond of stairs, or a closed square for the gates along an axis.
+            let c = if dir < 2 { [(-7, -7), (7, -7), (7, 7), (-7, 7)] } else { [(0, -8), (8, 0), (0, 8), (-8, 0)] };
+            for i in 0..4 { for (a, b) in command::wall_tiles((cx + c[i].0, cy + c[i].1), (cx + c[(i + 1) % 4].0, cy + c[(i + 1) % 4].1)) { if w.map.occ[w.map.idx(a, b)] == 0 { w.add_building(0, Kind::Wall, a, b, true); } } }
+            let v = w.add_unit(0, Kind::Villager, x, y);
+            run(&mut w, 6);
+            // Wherever this direction replaces nothing but wall.
+            let spot = (-9..=9).flat_map(|b| (-9..=9).map(move |a| (cx + a, cy + b))).find(|&(a, b)| {
+                w.can_gate(0, Kind::Gate, dir, a, b) && gate_tiles(dir, a, b).iter().all(|&(a, b)| w.map.occ[w.map.idx(a, b)] != 0)
+            }).unwrap_or_else(|| panic!("no wall runs in direction {dir}"));
+            assert_eq!(w.fit_gate(0, Kind::Gate, spot.0, spot.1), Some(dir));
+            w.step(&[(0, Command::Place { ids: vec![v], kind: Kind::Gate, x: spot.0, y: spot.1, queued: false })]);
+            let gate = w.map.occ[w.map.idx(spot.0, spot.1)];
+            run(&mut w, 700);
+            assert!(w.get(gate).is_some_and(|g| g.done && g.dir == dir), "built over the wall");
+            w.step(&[(0, Command::Lock { ids: vec![gate], on: locked })]);
+            send(&mut w, 0, v, x + 11 * FP, y - 11 * FP);
+            run(&mut w, 900);
+            let e = w.get(v).unwrap();
+            assert_eq!((e.x - x).abs().max((e.y - y).abs()) > 9 * FP, !locked, "direction {dir}, locked {locked}");
+        }
+    }
+}
+
+#[test]
+fn a_gate_can_be_battered_down() {
+    let mut w = world(0);
+    let (x, y) = arena(&mut w);
+    let gate = wall_off(&mut w, x / FP, y / FP);
+    let ram = w.add_unit(1, Kind::Ram, x - 4 * FP, y);
+    w.step(&[(1, Command::Order { ids: vec![ram], act: Act::Target(gate), queued: false })]);
+    run(&mut w, 1500);
+    assert!(w.get(gate).is_none() && !w.map.occ.contains(&gate));
+    send(&mut w, 1, ram, x + 5 * FP, y);
+    run(&mut w, 600);
+    assert!(w.get(ram).unwrap().x > x);
+}
+
+#[test]
+fn the_computer_walls_its_town_and_can_still_leave_it() {
+    let mut w = world(3);
+    run(&mut w, 22000);
+    let p = (0..2).max_by_key(|&p| w.count(p, Kind::Palisade) + w.count(p, Kind::Wall)).unwrap();
+    assert!(w.count(p, Kind::Palisade) + w.count(p, Kind::Wall) > 30 && w.count(p, Kind::Gate) + w.count(p, Kind::PalisadeGate) > 1, "{} {} {:?}", w.count(p, Kind::Palisade), w.count(p, Kind::PalisadeGate), w.players[p as usize].res);
+    let team = w.players[p as usize].team;
+    let ((hx, hy), c) = (home(&w, p), w.map.n * FP / 2);
+    let (from, to) = (w.nearest_open(hx, hy, team), w.nearest_open(c, c, team));
+    let goal = w.map.tile_at(to.0, to.1);
+    let mut nav = nav::Nav::default();
+    assert!(matches!(nav.step(&w.map, (goal as u32, false, team), w.map.tile_at(from.0, from.1), 0, || vec![goal]), nav::Step::To(_)));
+}
+
+#[test]
+fn groups_pass_a_gate_in_both_directions_and_reform() {
+    for both in [false, true] {
+        let mut w = world(0);
+        let (x, y) = arena(&mut w);
+        // A wall from one edge of the map to the other, with one gate.
+        let (cx, cy) = (x / FP, y / FP);
+        wall_off(&mut w, cx, cy);
+        let mut go = |side: i32| -> Vec<u32> {
+            let ids: Vec<u32> = (0..40).map(|i| w.add_unit(0, MIXED[i % 5], x + side * (9 * FP - i as i32 % 6 * 900), y - 3 * FP + i as i32 / 6 * 900)).collect();
+            w.step(&[(0, Command::Order { ids: ids.clone(), act: Act::Move { x: x - side * 7 * FP, y, fx: 0, fy: 0, attack: false, width: 0 }, queued: false })]);
+            ids
+        };
+        let (east, west) = (go(-1), if both { go(1) } else { vec![] });
+        run(&mut w, 1000);
+        let through = east.iter().filter(|i| w.get(**i).unwrap().x > x + FP).count() + west.iter().filter(|i| w.get(**i).unwrap().x < x).count();
+        assert_eq!(through, east.len() + west.len(), "still waiting, both ways: {both}");
+        assert!(crowding(&w).0 >= 90, "{:?}", crowding(&w));
+    }
+}
+
+#[test]
+fn melee_keeps_its_distance() {
+    for kind in [Kind::Militia, Kind::Knight] {
+        let mut w = world(0);
+        let (x, y) = arena(&mut w);
+        let mut go = |p: u8, side: i32| {
+            let ids = (0..24).map(|i| w.add_unit(p, kind, x + side * (4 + i % 4) * FP, y + (i / 4 - 3) * FP)).collect();
+            w.step(&[(p, Command::Order { ids, act: Act::Move { x: x - side * 4 * FP, y, fx: 0, fy: 0, attack: true, width: 0 }, queued: false })]);
+        };
+        go(0, -1);
+        go(1, 1);
+        let (mut n, mut sum) = (0, 0);
+        for _ in 0..300 {
+            run(&mut w, 1);
+            if w.iter().any(|e| e.kind == kind && e.anim == Anim::Fight) { n += 1; sum += crowding(&w).1 }
+        }
+        assert!(sum / n >= 85, "{kind:?}: {}% of the proper distance on average", sum / n);
+    }
+}
+
+/// Ten people sent to one tree spread out over the wood and do not stand inside each other.
+#[test]
+fn a_crew_spreads_out_at_work() {
+    let mut w = World::new(&Setup { map: MapKind::Plains, seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 0 }).collect() });
+    let (hx, hy) = w.iter().find(|e| e.owner == 0 && e.kind == Kind::TownCenter).map(|e| (e.x, e.y)).unwrap();
+    let at = |w: &World, t: usize| { let (x, y) = w.map.xy(t); (x * FP + FP / 2, y * FP + FP / 2) };
+    let tree = (0..w.map.res.len()).filter(|t| w.map.res[*t] == sim::map::R_TREE).min_by_key(|t| { let p = at(&w, *t); dist(p.0 - hx, p.1 - hy) }).unwrap();
+    let ids: Vec<u32> = (0..10).map(|i| w.add_unit(0, Kind::Villager, hx + 3 * FP, hy + (i - 5) * 300)).collect();
+    w.step(&[(0, Command::Order { ids: ids.clone(), act: Act::Gather(tree as u32), queued: false })]);
+    let mut working = 0;
+    for _ in 0..600 {
+        w.step(&[]);
+        let at_work: Vec<&Ent> = ids.iter().filter_map(|i| w.get(*i)).filter(|e| e.anim == Anim::Work).collect();
+        working = working.max(at_work.len());
+    }
+    let spots: Vec<(i32, i32)> = ids.iter().filter_map(|i| w.get(*i)).filter(|e| e.anim == Anim::Work).map(|e| (e.x, e.y)).collect();
+    assert!(working >= 7, "{working} at work");
+    for (i, a) in spots.iter().enumerate() { for b in &spots[..i] { assert!(dist(a.0 - b.0, a.1 - b.1) > 250, "{spots:?}") } }
+}
+
+/// New villagers take up the work at the rally point, also when the tree there is gone, and eat what stands there.
+#[test]
+fn new_villagers_work_at_the_rally_point() {
+    for what in 0..3 {
+        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 0 }).collect() });
+        let tc = w.iter().find(|e| e.owner == 0 && e.kind == Kind::TownCenter).unwrap();
+        let (tc, hx, hy) = (tc.id, tc.x, tc.y);
+        let tree = (0..w.map.res.len()).filter(|t| w.map.res[*t] == sim::map::R_TREE).min_by_key(|t| { let (x, y) = w.map.xy(*t); dist(x * FP - hx, y * FP - hy) }).unwrap();
+        let (tx, ty) = w.map.xy(tree);
+        let sheep = w.add_unit(0, Kind::Sheep, hx + 4 * FP, hy);
+        let (x, y) = if what == 2 { (hx + 4 * FP, hy) } else { (tx * FP + FP / 2, ty * FP + FP / 2) };
+        let old: Vec<u32> = w.iter().map(|e| e.id).collect();
+        w.step(&[(0, Command::Rally { at: tc, x, y }), (0, Command::Train { at: tc, kind: Kind::Villager, n: 1 })]);
+        if what == 1 { w.map.clear_res(tree) }
+        for _ in 0..1200 { w.step(&[]) }
+        let new = w.iter().find(|e| e.owner == 0 && e.kind == Kind::Villager && !old.contains(&e.id)).expect("trained");
+        if what == 2 {
+            assert!(new.order == Order::Butcher(sheep), "{:?}", new.order);
+            assert!(w.get(sheep).unwrap().carcass());
+            let place = (w.get(sheep).unwrap().x, w.get(sheep).unwrap().y);
+            w.step(&[(0, Command::Order { ids: vec![sheep], act: Act::Move { x: hx, y: hy, fx: 0, fy: 0, attack: false, width: 0 }, queued: false })]);
+            for _ in 0..40 { w.step(&[]) }
+            assert!(w.get(sheep).is_none_or(|s| (s.x, s.y) == place), "dead sheep do not walk");
+        } else { assert!(matches!(new.order, Order::Gather { r: sim::map::R_TREE, .. }), "{what}: {:?}", new.order) }
+    }
+}

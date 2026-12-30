@@ -1,0 +1,121 @@
+"""Paints over the rendered unit sheets (art/blender -> art/raw/units) without moving a limb.
+  uv run --with pillow --with numpy python -I art/kit/paint_units.py SRC OUT WORK [plan | NAME...]
+SRC holds NAME.png (8 rows of directions by all frames) and NAME.txt; OUT gets NAME.png of the same size and layout.
+Safe to stop and start again: finished pictures in WORK are kept."""
+import sys, os, glob, subprocess, threading, shutil
+from concurrent.futures import ThreadPoolExecutor
+import numpy as np
+from PIL import Image, ImageFilter, ImageDraw
+SRC,OUT,WORK=map(os.path.abspath,sys.argv[1:4]); WANT=sys.argv[4:]; H=os.path.dirname(os.path.abspath(__file__)); SKY=(169,212,255); PW,PH=1536,1024
+LOOK=[l for l in open(f'{H}/look.txt').read().split('\n') if l.strip()][0]; SLOTS=threading.Semaphore(int(os.environ.get('PAINTERS','8')))
+WHO=dict(villager_m="peasant man, short brown hair and short beard, natural face, sleeveless wool tunic in the team colour over a linen shirt, leather belt, brown hose, ankle shoes",
+ villager_f="peasant woman, natural face, linen headscarf with soft folds, linen shirt sleeves pushed up, wool bodice and skirt in the team colour, worn undyed linen apron, leather belt, ankle shoes",
+ captive_m="poor captive labourer, thin tired man with unkempt hair and beard, patched undyed sackcloth, barefoot, narrow sash in the team colour",
+ captive_f="poor captive labourer, thin tired woman with long dark hair, patched undyed sackcloth dress, barefoot, narrow sash in the team colour",
+ militia="medieval swordsman, iron helmet over a mail coif, mail sleeves, surcoat in the team colour, round wooden shield, sword", spearman="medieval spearman, kettle hat, padded gambeson in the team colour, long spear",
+ archer="medieval archer, dark green hood, tunic in the team colour, leather bracers, quiver, wooden bow", skirmisher="medieval skirmisher, leather jerkin, cap, clothes partly in the team colour, small round shield, javelin",
+ longbowman="English longbowman, kettle hat, livery coat in the team colour, mail sleeves, very tall longbow", axe_thrower="Frankish warrior, blond hair and beard, bare arms, tunic in the team colour, throwing axe",
+ berserk="Viking berserker, long red-brown beard, fur over the shoulders, kilt in the team colour, large axe", samurai="Japanese samurai, laced lamellar armour in the team colour, kabuto helmet, katana",
+ repeater="Song dynasty crossbowman, lamellar vest, iron helmet, robe in the team colour, repeating crossbow", monk="monk, tonsure, coarse brown wool habit, narrow stole in the team colour, wooden staff with a simple gold ornament",
+ scout="light scout on a brown horse, leather jerkin, cap, cloak in the team colour, sword", knight="knight in plate and mail with a great helm on a dark warhorse with caparison in the team colour, sword, shield",
+ camel="camel rider on a dromedary, white turban, robe in the team colour, curved sword, round shield", horse_archer="horse archer on a chestnut horse, scale armour, conical helmet, sleeves and coat in the team colour, bow",
+ cataphract="Byzantine cataphract, horse and rider in bronze scale armour, cape and plume in the team colour, mace", mangudai="Mongol horse archer on a dark horse, fur-trimmed coat in the team colour, pointed helmet, bow",
+ mameluke="Mamluk on a pale camel with drapery in the team colour, gilded helmet, scimitar", sheep="woolly sheep, dense curly off-white fleece, dark face, small collar in the team colour", cow="brown and white cow, natural hide, collar in the team colour",
+ ram="wheeled battering ram, roof of weathered planks and raw hides with stripes of cloth in the team colour, iron-headed log", mangonel="wheeled wooden mangonel, worn oak beams, ropes, iron fittings, small pennant in the team colour",
+ trebuchet="counterweight trebuchet of worn oak beams, ropes, iron fittings, pennant in the team colour")
+ORDER=[n for n in WHO if os.path.exists(f'{SRC}/{n}.txt')]
+def load(n):
+    t=open(f'{SRC}/{n}.txt').read().split('\n'); w,h,_=map(int,t[1].split()[1:]) if t[1].startswith('cell') else [int(v) for l in t if l.startswith('cell') for v in l.split()[1:]]
+    im=Image.open(f'{SRC}/{n}.png').convert('RGBA'); clips=[(l.split()[1],int(l.split()[2])) for l in t if l.startswith('clip')]; assert im.size==(w*sum(c for _,c in clips),h*8),(n,im.size); return im,w,h,clips
+def plan(n):
+    """Pictures as (columns, rows, crop box in the cell, [(column, direction)...]); each group of clips gets the grid that suits its size."""
+    im,w,h,clips=load(n); A=np.asarray(im)[...,3]>20; out=[]; run=[]; c=0
+    for name,k in clips:
+        kind=name
+        if not run or run[-1][0]!=kind: run.append((kind,[]))
+        run[-1][1].extend((c+f,d) for d in range(8) for f in range(k)); c+=k
+    for _,cells in run:
+        occ=np.zeros((h,w),bool)
+        for x,d in cells: occ|=A[d*h:d*h+h,x*w:x*w+w]
+        ys,xs=np.nonzero(occ); b=(max(0,xs.min()-5),max(0,ys.min()-5),min(w,xs.max()+6),min(h,ys.max()+6)); best=(8,4)
+        for g in ((8,4),(8,3),(7,4),(6,4),(6,3),(5,3),(4,3),(4,2),(3,2)):
+            best=g
+            if min(PW/g[0]/(b[2]-b[0]),PH/g[1]/(b[3]-b[1]))>=1.6: break
+        q=best[0]*best[1]; out+=[(*best,b,cells[i:i+q]) for i in range(0,len(cells),q)]
+    return im,w,h,out
+def place(g,i): cols,rows,b,_=g; z=min(PW/cols/(b[2]-b[0]),PH/rows/(b[3]-b[1])); W,H_=round((b[2]-b[0])*z),round((b[3]-b[1])*z); return round((i%cols+.5)*PW/cols-W/2),round((i//cols+.5)*PH/rows-H_/2),W,H_
+def cut(im,w,h,g,i): x,d=g[3][i]; b=g[2]; return im.crop((x*w+b[0],d*h+b[1],x*w+b[2],d*h+b[3]))
+def paint(n,k,im,w,h,g,ref):
+    D=f'{WORK}/{n}/{k:02d}'; os.makedirs(D,exist_ok=True); done=f'{D}/ok.png'
+    if os.path.exists(done): return done
+    G=Image.new('RGBA',(PW,PH),SKY+(255,))
+    for i in range(len(g[3])): x,y,W,H_=place(g,i); c=cut(im,w,h,g,i).resize((W,H_),Image.LANCZOS); G.alpha_composite(c,(x,y))
+    G.convert('RGB').save(f'{D}/guide.png'); args=['-i','guide.png']
+    if ref: shutil.copy(ref,f'{D}/reference.png'); args=['-i','guide.png','-i','reference.png']
+    m=len(g[3]); ask=f"""Use the built-in image_gen tool exactly once, with the attached picture{'s as its input images' if ref else ' as its input image'}, then copy the generated file to ./paint.png. Do not write code, do not post-process, do nothing else. Image prompt: {LOOK} THE FIRST ATTACHED PICTURE IS THE EXACT GEOMETRY: {m} separate frames of the same subject in a grid of {g[0]} columns and {g[1]} rows{'' if m==g[0]*g[1] else ' (the last cells are empty and stay empty)'}. Paint a finished, detailed figure over each one in place: same position, same size, same outline, same limb positions, same turn of head and body, same tools and weapons, for every single figure. Do not move, straighten, enlarge, swap or repeat any figure; figures that lie fallen stay fallen. {'THE SECOND PICTURE shows the finished look of the very same subject: same face, clothes, colours and materials, but take no pose from it. ' if ref else ''}Subject: {WHO[n]}. Real adult proportions, natural skin, hair, fur, wool, leather, wood and metal with fine folds and wear, muted natural colours. Everything that is magenta in the guide is the team colour: clean pure magenta (#FF00FF), never crimson, shaded only by folds and light; no magenta anywhere else. The plain light blue backdrop becomes fully transparent; no ground, no shadow on the ground, no text. Landscape 1536x1024."""
+    for t in range(5):
+        p=f'{D}/paint.png'
+        if t==0 and not os.path.exists(p): continue      # try 0: a picture left by an earlier run
+        if t and os.path.exists(p): os.remove(p)
+        with SLOTS:
+            try: r=t and subprocess.run(['codex','exec','--ephemeral','--skip-git-repo-check','-s','workspace-write','-C',D,*args,'-'],input=ask,text=True,capture_output=True,timeout=900); t and open(f'{D}/log','w').write(r.stdout[-3000:]+r.stderr[-3000:])
+            except subprocess.TimeoutExpired: continue
+        if os.path.exists(p):
+            a=Image.open(p).convert('RGBA').resize((PW,PH),Image.LANCZOS); s=score(a,im,w,h,g)
+            if s<.97: a=align(a,G); s=score(a,im,w,h,g)
+            print(f'{n} {k:02d} try {t}: match {s:.3f}',flush=True)
+            if s>(.93 if t<3 else .88): a.save(done); return done
+    print(f'{n} {k:02d} FAILED, keeps the plain render',flush=True); return None
+def alpha(a): return np.clip((np.asarray(a).astype(float)[...,3]/255-.25)/.65,0,1)
+def align(a,G):
+    """The painter sometimes shifts or stretches the whole picture a little: lay it back on the guide."""
+    W,H_=384,256; g=np.asarray(G.convert('RGB').resize((W,H_))).astype(int); g=np.abs(g-np.array(SKY)).sum(-1)>40; T=np.fft.rfft2(g); best=(0,)
+    for kx in np.arange(.94,1.061,.01):
+        for ky in np.arange(.94,1.061,.01):
+            z=(round(W*kx),round(H_*ky)); q=Image.new('L',(W,H_)); q.paste(a.getchannel('A').resize(z),((W-z[0])//2,(H_-z[1])//2)); q=np.asarray(q)>140
+            c=np.fft.fftshift(np.fft.irfft2(T*np.conj(np.fft.rfft2(q)),g.shape))[H_//2-20:H_//2+21,W//2-20:W//2+21]; i=np.unravel_index(c.argmax(),c.shape); v=c.max()/(g.sum()+q.sum()-c.max())
+            if v>best[0]+1e-3: best=(v,z,i[1]-20,i[0]-20)
+    if not best[0]: return a
+    _,z,dx,dy=best; k=PW//W; o=Image.new('RGBA',(PW,PH)); o.paste(a.resize((z[0]*k,z[1]*k),Image.LANCZOS),((PW-z[0]*k)//2+dx*k,(PH-z[1]*k)//2+dy*k)); return o
+def score(a,im,w,h,g):
+    A=alpha(a)>.5; r=[]
+    for i in range(len(g[3])):
+        x,y,W,H_=place(g,i); G=np.asarray(cut(im,w,h,g,i).resize((W,H_),Image.LANCZOS))[...,3]>128; P=A[y:y+H_,x:x+W]
+        if G.any(): r.append(1-((G&(grow(P,7)==0)).sum()+(P&(grow(G,7)==0)).sum())/G.sum())   # three pixels of outline are allowed
+    return float(np.percentile(r,8))    # one badly placed figure must not hide among good ones
+def grow(m,k): return np.asarray(Image.fromarray((m*255).astype('uint8')).filter(ImageFilter.MaxFilter(k)))/255.
+def finish(n,im,w,h,P,files):
+    out=np.asarray(im).copy()
+    for g,f in zip(P,files):
+        if not f: continue
+        S=Image.open(f).convert('RGBA')
+        for i,(cx,d) in enumerate(g[3]):
+            x,y,W,H_=place(g,i); b=g[2]; G=np.asarray(cut(im,w,h,g,i).resize((W,H_),Image.LANCZOS)).astype(float); ga=G[...,3]/255; best=(-1,)
+            for dy in range(-5,6):
+                for dx in range(-5,6):
+                    p=S.crop((x+dx,y+dy,x+dx+W,y+dy+H_)) if (dx,dy)!=(0,0) else S.crop((x,y,x+W,y+H_)); v=alpha(p)>.5; v=((ga>.5)&v).sum()/max(1,((ga>.5)|v).sum())
+                    if v>best[0]+1e-4: best=(v,p)
+            p=np.asarray(best[1]).astype(float); pa=alpha(best[1])*np.clip(grow(ga>.4,5),0,1); c=p[...,:3]
+            fill=(ga>.5)&(np.asarray(Image.fromarray(((pa>.4)*255).astype('uint8')).filter(ImageFilter.MaxFilter(3)))==0); c=np.where(fill[...,None],G[...,:3],c); pa=np.where(fill,ga,pa)   # thin spears the painter lost
+            pink=lambda q:np.clip(((np.minimum(q[...,0],q[...,2])-q[...,1])/np.maximum(q[...,:3].max(-1),1)-.04)/.14,0,1); team=grow(pink(G)*(ga>.4)>.5,5); m=(pink(c)*team)[...,None]; stray=(pink(c)*(1-team))[...,None]
+            v=c.max(-1,keepdims=True); c=c*(1-m)+v*np.array((1,.06,1))*m; l=c.mean(-1,keepdims=True)*np.array((1.02,1,.95)); c=c*(1-stray)+l*stray
+            q=np.dstack([c,pa*255]).clip(0,255).astype('uint8'); q=np.asarray(Image.fromarray(q,'RGBA').resize((b[2]-b[0],b[3]-b[1]),Image.BOX if W>(b[2]-b[0])*1.9 else Image.LANCZOS)).astype(float)   # Pillow weighs colours by their alpha itself
+            cell=out[d*h+b[1]:d*h+b[3],cx*w+b[0]:cx*w+b[2]]; cell[:]=q.clip(0,255)
+    os.makedirs(OUT,exist_ok=True); Image.fromarray(out).save(f'{OUT}/{n}.png'); shutil.copy(f'{SRC}/{n}.txt',f'{OUT}/{n}.txt'); print(f'{n} DONE {sum(map(bool,files))}/{len(files)}',flush=True)
+def unit(n):
+    im,w,h,P=plan(n); first=paint(n,0,im,w,h,P[0],None); ref=None
+    if first:                          # four figures of the first picture show the others who this is
+        ref=f'{WORK}/{n}/ref.png'; s=Image.open(first); m=len(P[0][3]); c=[s.crop((x,y,x+W,y+H_)) for x,y,W,H_ in (place(P[0],i) for i in (0,m//3,2*m//3,m-1))]; r=Image.new('RGBA',(sum(q.width for q in c)+20,c[0].height),SKY+(255,)); x=0
+        for q in c: r.alpha_composite(q,(x,0)); x+=q.width+5
+        r.convert('RGB').resize((r.width*2,r.height*2),Image.LANCZOS).save(ref)
+    with ThreadPoolExecutor(16) as e: rest=list(e.map(lambda t:paint(n,t[0],im,w,h,t[1],ref),list(enumerate(P))[1:]))
+    finish(n,im,w,h,P,[first]+rest)
+if WANT==['plan']:
+    T=0
+    for n in ORDER: P=plan(n)[3]; T+=len(P); print(n,len(P),[(g[0],g[1],round(min(PW/g[0]/(g[2][2]-g[2][0]),PH/g[1]/(g[2][3]-g[2][1])),2)) for g in P][:9])
+    print('pictures',T); sys.exit()
+names=WANT or ORDER
+def safe(n):
+    try: unit(n)
+    except Exception as e: import traceback; traceback.print_exc(); print(n,'ERROR',e,flush=True)
+with ThreadPoolExecutor(8) as e: list(e.map(safe,names))

@@ -1,0 +1,6 @@
+/target
+/ratings.bin
+*.log
+.DS_Store
+/art/raw/units/paint/*.card.png
+__pycache__

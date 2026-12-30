@@ -1,0 +1,162 @@
+//! Every piece of art in the game but the buildings, which `art/kit` makes: what to ask Codex for, and how to cut the answer up.
+
+pub enum Cut {
+    /// Several different subjects in a grid, each scaled to its own width in px.
+    Items { cols: usize, rows: usize, names: Vec<(String, u32)> },
+    /// Ground texture, made seamless and written as its own file.
+    Texture,
+    /// One picture per name in art/raw/<sheet>/, already at atlas size on a common canvas with the ground point at (x, y).
+    Renders { names: Vec<String>, at: (u32, u32) },
+}
+
+pub struct Art {
+    pub name: String,
+    pub prompt: String,
+    pub cut: Cut,
+}
+
+const STYLE: &str = "Isometric real-time-strategy game asset, pre-rendered 3D look like classic medieval RTS games, camera 30 degrees above horizon, sunlight from upper left, crisp realistic materials, rich earthy palette, original design. Genuinely transparent background, no ground, no cast shadow, no glow, no text, no grid lines, no borders. All player-colour cloth is pure flat magenta (#FF00FF); no magenta, purple or pink anywhere else.";
+
+/// For nature and small things. Asks for a render of old, used things with one clear light, because the
+/// general style gives evenly lit, spotless ones that look pasted on.
+const REAL: &str = "Sprites for a realistic historical strategy game, as if pre-rendered from detailed 3D models with a ray tracer: physically plausible materials, NOT an illustration, NOT concept art, no outlines, no ink lines. Orthographic isometric camera, 30 degrees above the horizon. One warm sun from the upper left: surfaces facing left are softly sunlit, surfaces facing right are in clear cool shade at about half the brightness, dark soft occlusion in every recess. Restrained natural low-saturation colours; low contrast inside each surface, clear contrast between lit and shaded sides. Genuinely transparent background, no ground plane, no cast shadow on the ground, no glow, no text, no grid lines, no borders.";
+
+fn items(name: &str, cols: usize, rows: usize, intro: &str, list: &[(&str, u32, &str)]) -> Art {
+    let desc: Vec<String> = list.iter().enumerate().map(|(i, (_, _, d))| format!("row {} column {}: {}", i / cols + 1, i % cols + 1, d)).collect();
+    Art {
+        name: name.into(),
+        prompt: format!("{STYLE} Asset sheet, {}, strict grid of exactly {cols} columns and {rows} rows with {} separate objects, each centred in its cell with wide clear empty space around it, never touching neighbours or image edges. {intro} {}.", if cols == rows { "square 1024x1024" } else { "landscape 1536x1024" }, list.len(), desc.join("; ")),
+        cut: Cut::Items { cols, rows, names: list.iter().map(|(n, w, _)| (n.to_string(), *w)).collect() },
+    }
+}
+
+fn real(sheet: Art, extra: &str) -> Art { Art { prompt: sheet.prompt.replacen(STYLE, &format!("{REAL} {extra}"), 1), ..sheet } }
+
+fn texture(name: &str, what: &str) -> Art {
+    Art {
+        name: name.into(),
+        prompt: format!("Seamless tileable ground texture for a realistic medieval RTS game, square 1024x1024, viewed straight from above, perfectly even flat lighting, no shadows, no vignette, no focal objects, low contrast, uniform density, fine detail. Opaque, fills the whole image. {what}"),
+        cut: Cut::Texture,
+    }
+}
+
+/// What a figure of `art/blender/units.py` is, for painting its skin. Mounts carry their rider's name.
+pub fn skin(tag: &str) -> &'static str {
+    match tag {
+        "villager_m" => "a medieval peasant man with a leather cap and beard, linen shirt, sleeveless magenta wool tunic, woollen trousers, laced boots",
+        "villager_f" => "a medieval peasant woman with a linen headscarf, magenta wool dress with linen sleeves, a worn linen apron",
+        "captive_m" => "a poor captive labourer, thin and bearded, in ragged patched undyed sackcloth, barefoot, a torn magenta sash round his waist",
+        "captive_f" => "a poor captive woman with dark braided hair, in a ragged patched undyed sackcloth dress, barefoot, a torn magenta sash round her waist",
+        "militia" => "a medieval swordsman with an iron nasal helmet and mail coif, mail sleeves, magenta surcoat with leather belt",
+        "spearman" => "a medieval spearman with a dented iron kettle hat over a linen coif, quilted magenta gambeson with vertical stitching",
+        "archer" => "a medieval archer with a dark green wool hood, brown sleeves, leather bracers, magenta tunic, quiver on his back",
+        "skirmisher" => "a light javelin skirmisher with a leather cap, laced brown leather jerkin, magenta sleeves and magenta tunic skirt, linen leggings",
+        "longbowman" => "an English longbowman with an iron kettle helmet and mail coif, mail sleeves, magenta livery coat, quiver on his back",
+        "axe_thrower" => "a Frankish warrior with fair hair and moustache, short-sleeved magenta tunic with woven trim, bare muscular arms, leg wraps",
+        "berserk" => "a Viking berserker with a bear pelt over head and shoulders, red beard, leather jerkin, bare muscular arms, magenta wool kilt",
+        "samurai" => "a Japanese samurai in magenta laced lamellar armour with black sleeves, dark kabuto helmet with golden horns and laced neck guard, dark face mask",
+        "repeater" => "a Chinese Song dynasty crossbowman with an iron helmet with magenta plume, brown lamellar vest over a long magenta robe",
+        "monk" => "a tonsured medieval monk in a coarse brown wool habit with rope belt and a magenta stole",
+        "scout" => "a light cavalry rider with a leather cap, studded leather jerkin, linen sleeves, magenta cape and tunic skirt",
+        "knight" => "a medieval knight in polished steel plate arms and greaves with a great helm, magenta surcoat",
+        "camel" => "a desert camel rider with a wound linen turban, dark beard, long magenta robe with linen sleeves",
+        "horse_archer" => "a steppe horse archer with a pointed iron helmet, brown leather lamellar vest, magenta sleeves and coat skirt, quiver",
+        "cataphract" => "a Byzantine cataphract covered in bronze scale armour, bronze helmet with magenta plume, magenta cape",
+        "mangudai" => "an elite Mongol horse archer with a fur-trimmed pointed steel helmet, magenta wool deel coat with fur collar, quiver",
+        "mameluke" => "a Mamluk warrior with an ornate gilded pointed helmet and mail coif, gilded mail sleeves, magenta robe, cream wool cloak",
+        "scout_mount" => "a saddled brown riding horse with a felt saddle blanket",
+        "knight_mount" => "a dark warhorse with steel plate armour on neck and head and a long magenta cloth caparison with embroidered gold hem",
+        "camel_mount" => "a dromedary camel with shaggy tan hair and a magenta tasselled saddle cloth over the hump",
+        "horse_archer_mount" => "a chestnut steppe horse with leather saddle and magenta saddle blanket",
+        "cataphract_mount" => "a dark horse in full bronze scale armour over body, neck and head",
+        "mangudai_mount" => "a black steppe horse with thick mane, wooden saddle and brown felt blanket",
+        "mameluke_mount" => "a cream-white dromedary camel under a large magenta drapery with gold tassels",
+        "sheep_mount" => "a woolly cream sheep with thick curled fleece, dark face and legs, magenta collar",
+        "cow_mount" => "a brown and white dairy cow, only its own bare short-haired hide with large irregular white patches, no blanket, no cloth and no harness on the body, just a narrow magenta collar round the neck",
+        _ => "a medieval figure",
+    }
+}
+
+pub fn skin_prompt(who: &[&str]) -> String {
+    format!("This is a turnaround of simple 3D mannequins, one subject per row; columns are front, side facing left, back, side facing right. {}. Repaint every one as a highly realistic, richly detailed historical subject with real materials: worn woven cloth with folds, seams and stitching, dirt at the hems, creased leather, real metal with scratches, real faces, hair, hands, fur and muscles. KEEP EXACTLY the same position, size, outline, pose, limb angles and proportions, everything in exactly the same place, so that the result can be laid over the original pixel for pixel. Add no weapons, tools or objects. Even soft diffuse light without cast shadows, natural matte earthy colours with good contrast. The purple cloth stays pure strong magenta (#D010D0) hue with natural folds and wear; no other purple or pink. Plain flat grey background (#8c8c8c), no text.",
+        who.iter().enumerate().map(|(i, w)| format!("Row {}: {w}", i + 1)).collect::<Vec<_>>().join(". "))
+}
+
+pub fn all() -> Vec<Art> {
+    let mut v = vec![
+        items("locks", 3, 1, "Painted square-ish game interface icons, bold and readable at tiny size, realistic painted style, not isometric:", &[
+            ("i_lock", 64, "large closed iron padlock with a brass face and a dark keyhole"), ("i_unlock", 64, "the same iron padlock with a brass face, shackle clearly swung open to the side"), ("i_rotate", 64, "two curved golden arrows forming a circle"),
+        ]),
+        items("wild", 3, 2, "Wild animals and fish, realistic:", &[
+            ("game0", 80, "red deer stag standing"), ("game1", 76, "deer doe grazing"), ("game2", 80, "wild boar"),
+            ("fish0", 84, "shoal of many tiny silver sardines leaping, small splash"), ("fish1", 90, "two large blue tuna leaping, splash"), ("fish2", 96, "big salmon shoal with orange-pink scales kept salmon-orange, splashing"),
+        ]),
+        items("resources", 3, 2, "Natural resources:", &[
+            ("", 128, "cluster of rocks with bright gold ore veins, low and wide"),
+            ("", 128, "cluster of pale grey quarry boulders, low and wide"),
+            ("", 120, "green forage bush full of red berries"),
+            ("fish", 90, "three silver fish leaping, small splash"),
+            ("", 150, "low pile of building rubble, broken timber and stone"),
+            ("stump", 60, "cut tree stump"),
+        ]),
+        real(items("trees", 3, 3, "Nine complete single wild trees, natural muted greens, airy irregular crowns with gaps and visible dark branches, trunk flaring into a few roots at the bottom:", &[
+            ("tree0", 124, "old broad oak"), ("tree1", 104, "oak, taller and darker"), ("tree2", 86, "Scots pine with a bare reddish trunk and flat crown"),
+            ("tree3", 88, "narrow dark spruce"), ("tree4", 100, "birch, white trunk, thin hanging twigs"), ("tree5", 116, "field maple, dull yellow-green"),
+            ("tree6", 100, "spruce, broader, lower branches drooping"), ("tree7", 92, "slim ash tree, light crown"), ("tree8", 84, "young beech, bushy to the ground"),
+        ]), "Vegetation is matte, never glossy or bright."),
+        real(items("ores", 3, 2, "Natural resources lying in the wild, each a low wide group with an irregular foot half sunk in earth and weeds:", &[
+            ("gold", 136, "low outcrop of dark grey-brown rock split open by broad bands and thick lumps of yellow natural gold that cover about a third of the visible surface, so that it reads as gold at a glance; metal rich but not glowing"), ("gold1", 136, "another such gold-bearing outcrop, different shape, again with a third of the surface in thick yellow gold"),
+            ("stone", 136, "low outcrop of pale grey limestone with loose broken blocks"), ("stone1", 136, "another such pale limestone outcrop, different shape"),
+            ("berries", 116, "wild bramble bush, dark green, with many clearly visible small red berries"), ("berries1", 108, "another such berry bush, rounder"),
+        ]), "Rocks are weathered, with lichen and rounded edges, not faceted."),
+        // Land plants have a sheet of their own ("weeds"); an empty name is left out of the atlas.
+        items("flora", 4, 3, "Small natural ground plants for scattering over a landscape, each a single low cluster growing from bare transparent ground, no soil patch:", &[
+            ("", 44, "short tuft of green meadow grass"), ("", 50, "taller tuft of dry golden grass"), ("", 50, "small patch of white daisies in grass"), ("", 50, "small patch of yellow buttercups in grass"),
+            ("", 48, "a few red poppies in grass"), ("", 58, "green forest fern"), ("", 76, "low round leafy green shrub"), ("", 84, "wild thorny shrub, olive green"),
+            ("reeds", 60, "clump of tall green reeds and brown cattails"), ("lilies", 66, "floating green water lily pads with two white flowers"), ("", 30, "three brown forest mushrooms"), ("", 60, "dense clump of ripe golden standing wheat"),
+        ]),
+        real(items("weeds", 3, 3, "Small wild land plants, each a single low irregular cluster growing from bare transparent ground, no soil patch:", &[
+            ("tuft0", 50, "ragged tuft of ordinary green-grey meadow grass"), ("tuft1", 52, "tuft of dry straw-coloured grass"), ("daisies", 50, "sparse patch of small white wild flowers in grass"),
+            ("buttercups", 50, "sparse patch of small dull yellow wild flowers in grass"), ("poppies", 48, "three small red poppies in thin grass"), ("fern", 58, "bracken fern, some fronds brown"),
+            ("shrub0", 78, "low round leafy bush, dark natural green"), ("shrub1", 84, "wild thorn bush, twiggy, grey-olive"), ("mushrooms", 40, "nettles and dock weeds"),
+        ]), "Vegetation is matte, dull and natural, never glossy or bright, stems thin and uneven."),
+        real(items("crops", 3, 2, "Six clumps of the same wheat crop at different stages, each one small upright clump of thin stalks growing from bare transparent ground, no soil patch, matte natural colours, low contrast, not glossy, not orange:", &[
+            ("wheat0", 52, "short sparse young wheat shoots, dull grey-green"), ("wheat1", 56, "knee-high green wheat with first pale green ears"), ("wheat2", 58, "half-ripe wheat, green stalks with pale yellow-green ears"),
+            ("wheat3", 58, "nearly ripe wheat, soft straw-beige ears with some green leaves"), ("wheat4", 60, "ripe wheat, pale straw-coloured, loosely bent by wind"), ("wheat5", 54, "cut stubble, short pale straw stalks with a little green regrowth"),
+        ]), "Sparse uneven stalks, grey-green and straw colours, each clump ragged at the foot."),
+        real(items("debris", 3, 3, "Small natural landscape details, each a single object with no soil patch:", &[
+            ("pebbles", 44, "a few scattered small grey pebbles"), ("rock0", 56, "single mossy grey boulder"), ("rock1", 92, "low jagged natural rock outcrop, weathered grey-brown"),
+            ("log", 88, "fallen mossy tree log"), ("branch", 60, "dry fallen branch"), ("snag", 70, "dead leafless small tree"),
+            ("crag0", 150, "steep natural cliff outcrop of layered grey-brown rock with grass on top"), ("crag1", 120, "broken cliff rocks with tufts of grass between"), ("driftwood", 64, "bleached driftwood"),
+        ]), "Matte, weathered, half sunk in the ground."),
+        real(items("clutter", 3, 3, "Small medieval village props, each a single object with no ground:", &[
+            ("barrels", 48, "three wooden barrels"), ("crates", 50, "stack of wooden crates and sacks"), ("haystack", 58, "round haystack with a pitchfork"),
+            ("handcart", 62, "wooden hand cart with vegetables"), ("", 56, "small stone water well with a timber roof"), ("woodpile", 58, "neat stack of split firewood"),
+            ("cabbages", 58, "short row of green cabbages in soil"), ("campfire", 44, "ring of stones with a small burning campfire"), ("fence", 80, "short length of rustic wooden rail fence"),
+        ]), "Old, used, matte. Bottom edges uneven, with a few weeds and a little earth."),
+        items("icons", 6, 5, "Painted square-ish game interface icons, bold and readable at tiny size, realistic painted style, not isometric:", &[
+            ("i_food", 64, "joint of roast meat with bread"), ("i_wood", 64, "bundle of logs"), ("i_gold", 64, "gold ingots"), ("i_stone", 64, "cut stone blocks"), ("i_pop", 64, "two villagers' heads"), ("i_age", 64, "ornate gold crown on a shield"),
+            ("i_forge", 64, "glowing sword on an anvil"), ("i_fletch", 64, "arrow with fletching"), ("i_infarmor", 64, "chainmail shirt"), ("i_cavarmor", 64, "horse head armour"), ("i_archarmor", 64, "padded leather vest"), ("i_axe", 64, "woodcutter's axe"),
+            ("i_plough", 64, "horse collar and plough"), ("i_pick", 64, "pickaxe with gold ore"), ("i_barrow", 64, "wheelbarrow with grain"), ("i_upgrade", 64, "upward pointing golden chevrons"), ("i_attack", 64, "crossed swords"), ("i_stop", 64, "raised open palm gauntlet"),
+            ("i_hold", 64, "tower shield planted in ground"), ("i_build", 64, "hammer and saw"), ("i_military", 64, "castle tower with flag"), ("i_back", 64, "curved arrow pointing left"), ("i_delete", 64, "skull"), ("i_reseed", 64, "sprouting wheat with circular arrow"),
+            ("i_buy", 64, "coin pouch with plus sign"), ("i_sell", 64, "coins on scales"), ("i_idle", 64, "sleeping peasant"), ("i_flag", 64, "rally flag on pole"), ("i_bell", 64, "bronze bell"), ("i_ship", 64, "ship's wheel"),
+        ]),
+        texture("t_grass", "Temperate meadow grass, muted natural olive green, tiny clover and dry blades."),
+        texture("t_forest", "Forest floor, dark brown leaf litter, moss patches, twigs, pine needles."),
+        texture("t_meadow", "Dry summer meadow, sun-bleached straw-coloured and pale olive grass."),
+        texture("t_pave", "Worn medieval village ground, irregular flat cobblestones half sunk in packed brown earth."),
+        texture("t_dirt", "Dry packed earth, light brown, small pebbles, sparse grass tufts."),
+        texture("t_sand", "Fine pale beach sand with faint ripples."),
+        texture("t_water", "Calm deep sea water, blue-teal, gentle small ripples."),
+        texture("t_farm", "Ploughed farm field with neat parallel vertical furrows and rows of young ripening wheat, golden green on brown soil."),
+    ];
+    // Made by art/kit/paint_walls.py.
+    let mut names: Vec<String> = ["palisade", "palisade_gate"].map(String::from).into();
+    for set in ["west", "east", "asia", "wood"] {
+        if set != "wood" { names.extend(["wall", "gate"].map(|n| format!("{set}_{n}"))) }
+        for part in ["wall_x", "wall_y", "wall_h", "wall_v", "post_s", "post_d", "pier_s", "pier_d"] { names.extend([format!("{set}_{part}"), format!("{set}_{part}_hurt")]) }
+        names.extend(["wallb_x", "wallb_y", "wallb_h", "wallb_v", "arm_e", "arm_w", "arm_s", "arm_n", "arch_x", "arch_y", "arch_h", "arch_v", "door"].map(|n| format!("{set}_{n}")));
+    }
+    v.push(Art { name: "walls".into(), prompt: String::new(), cut: Cut::Renders { names, at: (160, 264) } });
+    v
+}

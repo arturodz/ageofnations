@@ -1,0 +1,55 @@
+name: ci
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: linux }
+          - { os: macos-latest, name: macos }
+          - { os: windows-latest, name: windows }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release --locked --workspace
+      - run: cargo build --release --locked -p client -p server
+      - name: package
+        shell: bash
+        run: |
+          mkdir -p dist/ageofnations
+          cp -R assets README.md LICENSE THIRD_PARTY.txt dist/ageofnations/
+          for b in ageofnations server; do cp target/release/$b$([ "$RUNNER_OS" = Windows ] && echo .exe) dist/ageofnations/; done
+          # The archive keeps the executable bit, which artifact uploads drop.
+          tar -C dist -czf ageofnations-${{ matrix.name }}.tar.gz ageofnations
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ageofnations-${{ matrix.name }}
+          path: ageofnations-${{ matrix.name }}.tar.gz
+
+  # A version tag drafts a release; somebody looks it over and publishes it.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: gh release create "$TAG" ageofnations-*.tar.gz --draft --generate-notes --title "Age of Nations $TAG" --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
