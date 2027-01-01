@@ -385,8 +385,7 @@ fn a_rematch_takes_everybody_and_keeps_the_lobby() {
     b.net.ask(LobbyReq::Rematch(true));
     until(&mut [&mut a, &mut b, &mut c], 5, |p| p[..2].iter().all(|p| p.net.room.as_ref().is_some_and(|r| r.game.is_none() && r.code == code && r.rules == RULES && r.seats.len() == 2 && !r.ranked && r.seats.iter().all(|s| !s.again))));
     // Who watched the first match goes on with that one, to its end.
-    until(&mut [&mut a, &mut b, &mut c], 10, |p| p[2].world.as_ref().unwrap().over.is_some());
-    assert!(c.net.room.as_ref().unwrap().watch && c.net.room.as_ref().unwrap().code != code);
+    until(&mut [&mut a, &mut b, &mut c], 10, |p| p[2].world.as_ref().unwrap().over.is_some() && p[2].net.room.as_ref().is_some_and(|r| r.watch && r.code != code));
     for p in [&mut a, &mut b] { (p.world, p.at) = (None, 0); p.hashes.clear() }
     a.net.ask(LobbyReq::Start);
     until(&mut [&mut a, &mut b], 20, |p| p.iter().all(|p| p.hashes.len() >= 5));
