@@ -248,7 +248,7 @@ credentials are present, and it costs API credit:
 
 ## Develop
 
-    git tag v0.2.0 && git push --tags        # builds all three systems and drafts a release to look over and publish
+    git tag v0.2.0 && git push --tags        # drafts a release from what main has built, to look over and publish
     cargo test --release                     # rules, determinism, networking on a bad line, music
     cargo test --release -p server --test storm -- --ignored --nocapture    # a 32-minute match, command delay, server load
     cargo run --release -p client -- --bench            # drawing speed; add --low or --full

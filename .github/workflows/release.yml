@@ -1,0 +1,34 @@
+name: release
+# A version tag on a commit of main drafts a release from the installers that were built and tested there; somebody looks it over and publishes it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  actions: read
+  checks: read
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: wait for the build of this commit
+        run: |
+          run=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --branch main --event push --limit 1 --json databaseId -q '.[0].databaseId // empty')
+          test -n "$run" || { echo "::error::$GITHUB_SHA was never built on main"; exit 1; }
+          gh run watch "$run" --interval 20 --exit-status > /dev/null
+          gh run download "$run"
+      # The notes are the section of this version in the changelog; without one there is no release.
+      - name: draft the release
+        run: |
+          ls AgeOfNations-"${TAG#v}"-* ageofnations-*/AgeOfNations-"${TAG#v}"-* 2> /dev/null | tee files.txt
+          test "$(wc -l < files.txt)" -eq 5 || { echo "::error::the installers are not all of version ${TAG#v}"; exit 1; }
+          gh api "repos/$GH_REPO/contents/CHANGELOG.md?ref=$TAG" -H "Accept: application/vnd.github.raw" |
+            awk -v v="## ${TAG#v}" '/^## /{on = $0 == v; next} on' > notes.md
+          grep -q . notes.md
+          xargs gh release create "$TAG" --draft --notes-file notes.md --title "Age of Nations $TAG" < files.txt

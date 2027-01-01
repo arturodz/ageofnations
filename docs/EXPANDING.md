@@ -93,5 +93,5 @@ The film before the menu: `tools/intro.py` (costs money) makes `assets/intro.mpg
 
 ## Release
 
-Every change a player notices gets a line in `CHANGELOG.md` when it is made, under the next version. To release: version in `Cargo.toml`, `git tag vX.Y.Z`, push the tag: three systems are built and a release is drafted. Once it is published, every game since 0.2.0
+Every change a player notices gets a line in `CHANGELOG.md` when it is made, under the next version. To release: version in `Cargo.toml`, `git tag vX.Y.Z`, push the tag once the commit is on `main`: its installers, built and tested there, become the draft of a release. Once it is published, every game since 0.2.0
 offers it to its player (`update.rs`), so the names of the files must stay as they are. `packaging/` holds the installers.

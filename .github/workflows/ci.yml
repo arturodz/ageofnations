@@ -2,13 +2,29 @@ name: ci
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
 
 permissions:
   contents: read
 
 jobs:
+  # Tests and installers run side by side.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      # Optimising across crates again for every test program takes longer than it saves.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release --locked --workspace
+
   build:
     strategy:
       fail-fast: false
@@ -23,7 +39,6 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --release --locked --workspace
       - if: runner.os == 'Linux'
         run: sudo apt-get install -y rpm xvfb libgl1-mesa-dri
       - if: runner.os == 'Windows'
@@ -67,24 +82,3 @@ jobs:
           name: ageofnations-${{ matrix.name }}
           path: dist/AgeOfNations-*
           compression-level: 0
-
-  # A version tag drafts a release; somebody looks it over and publishes it.
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          merge-multiple: true
-      # The notes are the section of this version in the changelog; without one there is no release.
-      - run: |
-          gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$TAG" -H "Accept: application/vnd.github.raw" |
-            awk -v v="## ${TAG#v}" '/^## /{on = $0 == v; next} on' > notes.md
-          grep -q . notes.md
-          gh release create "$TAG" AgeOfNations-* --draft --notes-file notes.md --title "Age of Nations $TAG" --repo "$GITHUB_REPOSITORY"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
