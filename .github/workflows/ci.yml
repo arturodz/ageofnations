@@ -79,7 +79,12 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
-      - run: gh release create "$TAG" AgeOfNations-* --draft --generate-notes --title "Age of Nations $TAG" --repo "$GITHUB_REPOSITORY"
+      # The notes are the section of this version in the changelog; without one there is no release.
+      - run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$TAG" -H "Accept: application/vnd.github.raw" |
+            awk -v v="## ${TAG#v}" '/^## /{on = $0 == v; next} on' > notes.md
+          grep -q . notes.md
+          gh release create "$TAG" AgeOfNations-* --draft --notes-file notes.md --title "Age of Nations $TAG" --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}

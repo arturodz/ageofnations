@@ -12,7 +12,7 @@ ground, counter what your rivals build and stand by your allies. Play against cl
 | ![Khmer siege engines at the edge of a Rajput town](docs/temples.jpg) | ![A fleet leaves a burning harbour](docs/ships.jpg) |
 | ![Elephants, lions and hunters in the Rift Valley](docs/wild.jpg) | ![Choosing a map](docs/maps.jpg) |
 
-This is an early version: expect rough edges, and please [report them](https://github.com/arturodz/ageofnations/issues).
+What is new in each version: [CHANGELOG.md](CHANGELOG.md). This is an early version: expect rough edges, and please [report them](https://github.com/arturodz/ageofnations/issues).
 
 ## What is in it
 
