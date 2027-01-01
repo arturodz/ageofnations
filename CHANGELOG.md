@@ -24,7 +24,7 @@ Everybody in an online match needs the same version, so update together.
 
 - From 0.1.0 you have to install this one by hand once; your settings stay. Saved matches of 0.1.0 cannot be continued.
 - The installers are not signed: Windows shows "Windows protected your PC" (More info > Run anyway), and macOS needs System Settings > Privacy & Security > Open Anyway.
-- Nobody has tried the Windows version by hand on a real PC yet. It is built, installed, started and removed automatically. Please [report](https://github.com/arturodz/ageofnations/issues) what goes wrong.
+- Nobody has tried the Windows version by hand on a real PC yet. Our automatic check installs and removes it, but cannot start it. Please [report](https://github.com/arturodz/ageofnations/issues) what goes wrong.
 
 ## 0.1.0
 
