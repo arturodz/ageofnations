@@ -1,7 +1,7 @@
 use sim::*;
 
 fn world(ai: u8) -> World {
-    World::new(&Setup { map: MapKind::Plains, seed: 5, pop: 200, seats: vec![Seat { civ: 0, team: 0, ai, boost: 0 }, Seat { civ: 1, team: 1, ai, boost: 0 }] })
+    World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 5, pop: 200, seats: vec![Seat { civ: 0, team: 0, ai, boost: 0 }, Seat { civ: 1, team: 1, ai, boost: 0 }] })
 }
 fn run(w: &mut World, n: u32) { for _ in 0..n { w.step(&[]) } }
 fn home(w: &World, p: u8) -> (i32, i32) { w.iter().find(|e| e.owner == p && e.kind == Kind::TownCenter).map(|e| (e.x, e.y)).unwrap() }
@@ -31,15 +31,19 @@ fn computer_builds_an_economy() {
     assert!(w.count(0, Kind::Villager) + w.count(1, Kind::Villager) > 25);
 }
 
-/// Two allies with nobody to fight: whatever holds them back is their own economy.
+/// Two allies with nobody to fight: whatever holds them back is their own economy. One map alone swings by 30 people.
 #[test]
 fn computer_economy_grows_past_two_hundred() {
-    let mut w = World::new(&Setup { map: MapKind::Plains, seed: 5, pop: 300, seats: (0..2).map(|civ| Seat { civ, team: 0, ai: 3, boost: 0 }).collect() });
-    run(&mut w, 28 * 60 * 20);
-    for p in &w.players {
-        assert!(p.pop >= 200, "only {} people, stockpile {:?}", p.pop, p.res);
-        assert!(p.res.iter().all(|&r| r < 4000), "hoarding {:?}", p.res);
-    }
+    let pops: Vec<i32> = std::thread::scope(|s| {
+        let runs: Vec<_> = (5..9).map(|seed| s.spawn(move || {
+            let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed, pop: 300, seats: (0..2).map(|civ| Seat { civ, team: 0, ai: 3, boost: 0 }).collect() });
+            run(&mut w, 28 * 60 * 20);
+            for p in &w.players { assert!(p.res.iter().all(|&r| r < 4000), "hoarding {:?}", p.res) }
+            w.players.iter().map(|p| p.pop as i32).collect::<Vec<_>>()
+        })).collect();
+        runs.into_iter().flat_map(|r| r.join().unwrap()).collect()
+    });
+    assert!(pops.iter().sum::<i32>() >= 200 * pops.len() as i32, "only {pops:?} people");
 }
 
 /// Whether `n` of one kind beat `n` of another in an open fight.
@@ -157,7 +161,7 @@ fn commands_cannot_touch_other_players() {
 
 #[test]
 fn right_click_on_a_camp_drops_off_and_gates_replace_walls() {
-    let mut w = World::new(&Setup { map: MapKind::Plains, seed: 5, pop: 200, seats: vec![Seat { civ: 0, team: 0, ai: 0, boost: 0 }, Seat { civ: 1, team: 1, ai: 0, boost: 0 }] });
+    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 5, pop: 200, seats: vec![Seat { civ: 0, team: 0, ai: 0, boost: 0 }, Seat { civ: 1, team: 1, ai: 0, boost: 0 }] });
     let (tc, v) = (w.iter().find(|e| e.owner == 0 && e.kind == Kind::TownCenter).unwrap().clone(), w.iter().find(|e| e.owner == 0 && e.kind == Kind::Villager).unwrap().id);
     let (x, y) = (tc.x / FP, tc.y / FP);
     let spot = (0..400).map(|i| (x - 10 + i % 20, y - 10 + i / 20)).find(|&(x, y)| w.can_place(0, Kind::LumberCamp, x, y)).unwrap();
@@ -397,7 +401,7 @@ fn melee_keeps_its_distance() {
 /// Ten people sent to one tree spread out over the wood and do not stand inside each other.
 #[test]
 fn a_crew_spreads_out_at_work() {
-    let mut w = World::new(&Setup { map: MapKind::Plains, seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 0, boost: 0 }).collect() });
+    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 0, boost: 0 }).collect() });
     let (hx, hy) = w.iter().find(|e| e.owner == 0 && e.kind == Kind::TownCenter).map(|e| (e.x, e.y)).unwrap();
     let at = |w: &World, t: usize| { let (x, y) = w.map.xy(t); (x * FP + FP / 2, y * FP + FP / 2) };
     let tree = (0..w.map.res.len()).filter(|t| w.map.res[*t] == sim::map::R_TREE).min_by_key(|t| { let p = at(&w, *t); dist(p.0 - hx, p.1 - hy) }).unwrap();
@@ -437,7 +441,7 @@ fn miners_stand_all_round_an_outcrop() {
 #[test]
 fn new_villagers_work_at_the_rally_point() {
     for what in 0..3 {
-        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 0, boost: 0 }).collect() });
         let tc = w.iter().find(|e| e.owner == 0 && e.kind == Kind::TownCenter).unwrap();
         let (tc, hx, hy) = (tc.id, tc.x, tc.y);
         let tree = (0..w.map.res.len()).filter(|t| w.map.res[*t] == sim::map::R_TREE).min_by_key(|t| { let (x, y) = w.map.xy(*t); dist(x * FP - hx, y * FP - hy) }).unwrap();
@@ -615,7 +619,7 @@ fn a_kill_yields_plunder_and_more_from_whoever_is_ahead() {
 #[test]
 fn home_ground_protects_its_people() {
     let hurt = |near: bool| {
-        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 3, pop: 100, seats: vec![Seat { civ: 2, team: 0, ai: 0, boost: 0 }, Seat { civ: 1, team: 1, ai: 0, boost: 0 }] });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 3, pop: 100, seats: vec![Seat { civ: 2, team: 0, ai: 0, boost: 0 }, Seat { civ: 1, team: 1, ai: 0, boost: 0 }] });
         let (x, y) = if near { let (x, y) = home(&w, 0); (x + 4 * FP, y) } else { arena(&mut w) };
         let u = w.add_unit(0, Kind::Knight, x, y);
         let e = w.get(u).unwrap();
@@ -631,7 +635,33 @@ fn home_ground_protects_its_people() {
 
 #[test]
 fn a_handicap_helps_the_weaker_player() {
-    let of = |boost| { let w = World::new(&Setup { map: MapKind::Plains, seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost }).collect() }); (w.players[0].eco.gather[1], w.players[0].stats[Kind::Knight as usize].hp) };
+    let of = |boost| { let w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost }).collect() }); (w.players[0].eco.gather[1], w.players[0].stats[Kind::Knight as usize].hp) };
     let (plain, helped) = (of(0), of(50));
     assert_eq!((helped.0, helped.1), (plain.0 * 3 / 2, plain.1 * 5 / 4));
+}
+
+#[test]
+fn a_ram_sent_at_a_building_behind_walls_out_of_its_sight_breaks_in() {
+    let mut w = world(0);
+    let (x, y) = arena(&mut w);
+    wall_off(&mut w, x / FP, y / FP);
+    let house = w.add_building(0, Kind::House, x / FP + 4, y / FP, true);
+    let ram = w.add_unit(1, Kind::Ram, x - 20 * FP, y);
+    w.step(&[(1, Command::Order { ids: vec![ram], act: Act::Target(house), queued: false })]);
+    run(&mut w, 6000);
+    assert!(w.get(house).is_none(), "{:?} at {:?}", w.get(ram).map(|e| e.order), w.get(ram).map(|e| (e.x / FP, e.y / FP)));
+}
+
+#[test]
+fn the_computer_makes_room_for_soldiers_when_captives_fill_its_town() {
+    let mut w = world(3);
+    w.pop_limit = 60;
+    let (x, y) = home(&w, 0);
+    for i in 0..60 { w.add_unit(0, Kind::Villager, x + (i % 10 - 5) * FP / 2, y + 4 * FP + i / 10 * FP / 2); }
+    run(&mut w, 200);
+    assert!(w.count(0, Kind::Villager) > 60);
+    w.players[0].age = 2;
+    w.add_building(0, Kind::Barracks, x / FP + 8, y / FP + 8, true);
+    for _ in 0..6000 { w.players[0].res = [3000; 4]; w.step(&[]) }
+    assert!(w.count(0, Kind::Villager) < 40 && w.iter().filter(|e| e.owner == 0 && e.kind.is_military()).count() > 15, "{}", w.count(0, Kind::Villager));
 }

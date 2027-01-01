@@ -445,7 +445,7 @@ fn every_people_has_a_whole_tree() {
 #[test]
 fn opponents_show_only_what_is_possible() {
     let seat = |team| Seat { civ: 0, team, ai: 0, boost: 0 };
-    let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 200, seats: vec![seat(0), seat(0), seat(1)] });
+    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 200, seats: vec![seat(0), seat(0), seat(1)] });
     // Everybody is ahead of where they began, on the same civilization as the one looking.
     for p in &mut w.players { (p.age, p.done, p.pending) = (3, 0b1111, 1 << 5) }
     let all: Vec<Thing> = ALL.into_iter().filter(|k| *k != Kind::Camp).map(Thing::Kind).chain((0..TECHS.len()).map(Thing::Tech)).collect();

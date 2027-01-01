@@ -15,7 +15,9 @@ pub struct Market {
     pub history: Vec<[i32; 4]>,
 }
 
-const FAIR: [i32; 4] = [100, 100, 100, 130];
+const FAIR: [i32; 4] = [65, 60, 100, 75];
+/// Gold is the dearest there is: selling wood must never bring more of it than the same hands would mine.
+const DEAREST: i64 = 90;
 /// Merchant stock per player at the start, and the level caravans restore.
 const RESERVE: i32 = 400;
 pub const LOT: i32 = 100;
@@ -73,8 +75,8 @@ impl World {
         }
         for r in [FOOD, WOOD, STONE] {
             // Gold's own scarcity counts for half, so inflation is felt without swamping the rest.
-            let target = (FAIR[r] as i64 * scarcity[r] * 2 / (scarcity[GOLD] + 1000)).clamp(12, 500) as i32;
-            let step = (target - self.market.price[r]) / 20;
+            let target = (FAIR[r] as i64 * scarcity[r] * 2 / (scarcity[GOLD] + 1000)).clamp(12, DEAREST) as i32;
+            let step = (target - self.market.price[r]) / 60;
             self.market.price[r] += if step == 0 { (target - self.market.price[r]).signum() } else { step };
         }
         if self.tick % (10 * GSEC as u32) == 0 {

@@ -9,9 +9,11 @@ pub use client::{random, Chaos, Client};
 pub use playout::Playout;
 
 use serde::{Deserialize, Serialize};
-use sim::{command::MAX_IDS, Command, MapKind, Setup};
+use sim::{command::MAX_IDS, Command, MapKind, Setup, Size};
 
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 6;
+/// As the seat in a `Pause`: nobody paused, the match is about to begin and everybody is still loading.
+pub const START: u8 = u8::MAX;
 pub const PORT: u16 = 4655;
 /// Stays under every common path MTU.
 pub const PACKET: usize = 1200;
@@ -39,7 +41,7 @@ pub enum LobbyReq {
     SeatTeam { seat: u8, team: u8 },
     /// Handicap in percent, for anyone in a private game.
     SeatBoost { seat: u8, boost: u8 },
-    Rules { map: MapKind, pop: u16 },
+    Rules { map: MapKind, size: Size, pop: u16 },
     Start,
     /// During a match it can be for allies only.
     Chat { text: String, allies: bool },
@@ -69,7 +71,8 @@ pub enum ToServer {
     /// `session` changes whenever the program starts, telling the server that numbering begins anew.
     /// `cookie` is what the last `Challenge` said, or zero.
     Hello { version: u16, cookie: u64, secret: u64, session: u64, name: String },
-    Lobby { token: u64, reqs: Vec<(u32, LobbyReq)> },
+    /// `clock` and `ping` as in `Play`.
+    Lobby { token: u64, reqs: Vec<(u32, LobbyReq)>, clock: u32, ping: u16 },
     Play {
         token: u64,
         /// Log entries and turns received without gaps.
@@ -79,6 +82,8 @@ pub enum ToServer {
         cmds: Vec<(u32, Command)>,
         /// Echoed back to measure the round trip.
         clock: u32,
+        /// The round trip measured so far, for the others to see. Zero before the first.
+        ping: u16,
         hash: (u32, u64),
         winner: Option<u8>,
     },
@@ -93,6 +98,8 @@ pub struct SeatView {
     pub ai: u8,
     pub boost: u8,
     pub online: bool,
+    /// Milliseconds to the server and back, as this player measures them; zero while unknown and for computers.
+    pub ping: u16,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -107,6 +114,7 @@ pub struct Pause {
 pub struct RoomView {
     pub code: String,
     pub map: MapKind,
+    pub size: Size,
     pub pop: u16,
     pub seats: Vec<SeatView>,
     pub me: u8,
@@ -128,7 +136,7 @@ pub enum ToClient {
     Challenge { cookie: u64 },
     Welcome { token: u64 },
     /// `seq` grows with every snapshot, so one that was overtaken on the way can be ignored.
-    Lobby { seq: u32, ack: u32, rating: i32, waiting: u16, room: Option<RoomView>, error: String },
+    Lobby { seq: u32, ack: u32, clock: u32, rating: i32, waiting: u16, room: Option<RoomView>, error: String },
     Turns {
         /// Index of the first entry in this packet.
         first: u32,
@@ -137,6 +145,7 @@ pub enum ToClient {
         upto: u32,
         turn: u32,
         ack: u32,
+        /// The client's clock, moved on by the time it lay here, so that only the way counts.
         clock: u32,
         online: u8,
         desync: bool,

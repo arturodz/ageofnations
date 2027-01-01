@@ -381,7 +381,7 @@ mod tests {
     }
     #[test]
     fn arrows_end_in_the_near_wall_or_by_their_target() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let c = w.map.n / 2;
         let house = w.add_building(1, Kind::House, c, c, true);
         let man = w.add_unit(1, Kind::Militia, (c + 6) * FP, c * FP);

@@ -24,19 +24,49 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --release --locked --workspace
-      - run: cargo build --release --locked -p client -p server
-      - name: package
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y rpm xvfb libgl1-mesa-dri
+      - if: runner.os == 'Windows'
+        run: choco install innosetup --no-progress -y
+      - name: build the installer
         shell: bash
+        run: packaging/build.sh
+
+      # Each installer is used once as a player would. The assets of the checkout step aside, so only the installed ones count.
+      - if: runner.os == 'Linux'
+        name: install and start
         run: |
-          mkdir -p dist/ageofnations
-          cp -R assets README.md LICENSE THIRD_PARTY.txt dist/ageofnations/
-          for b in ageofnations server; do cp target/release/$b$([ "$RUNNER_OS" = Windows ] && echo .exe) dist/ageofnations/; done
-          # The archive keeps the executable bit, which artifact uploads drop.
-          tar -C dist -czf ageofnations-${{ matrix.name }}.tar.gz ageofnations
+          mv assets assets.off
+          sudo apt-get install -y ./dist/*.deb
+          xvfb-run -a ageofnations --shot shot.png --map 1 --minutes 1 --players 2
+          test -s shot.png
+          sudo apt-get remove -y ageofnations && test ! -e /usr/lib/ageofnations
+          docker run --rm -v "$PWD/dist:/dist:ro" fedora sh -c 'dnf install -y /dist/*.rpm && ! ldd /usr/bin/ageofnations | grep "not found"'
+      - if: runner.os == 'macOS'
+        name: open the disk image
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" dist/*.dmg
+          codesign --verify --deep --strict "$RUNNER_TEMP/disk/Age of Nations.app"
+          hdiutil detach "$RUNNER_TEMP/disk"
+      # No starting here: the machine has no graphics driver that can run the game.
+      - if: runner.os == 'Windows'
+        name: install and uninstall
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\aon"
+          $p = Start-Process (Get-Item dist\*.exe) "/VERYSILENT /SUPPRESSMSGBOXES /DIR=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup failed: $($p.ExitCode)" }
+          foreach ($f in "ageofnations.exe", "assets\atlas.txt", "unins000.exe") { if (!(Test-Path "$dir\$f")) { throw "missing $f" } }
+          if (!(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Age of Nations.lnk")) { throw "no Start menu entry" }
+          Start-Process "$dir\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
+          Start-Sleep 5
+          if (Test-Path "$dir\ageofnations.exe") { throw "still installed" }
+
       - uses: actions/upload-artifact@v7
         with:
           name: ageofnations-${{ matrix.name }}
-          path: ageofnations-${{ matrix.name }}.tar.gz
+          path: dist/AgeOfNations-*
+          compression-level: 0
 
   # A version tag drafts a release; somebody looks it over and publishes it.
   release:
@@ -49,7 +79,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
-      - run: gh release create "$TAG" ageofnations-*.tar.gz --draft --generate-notes --title "Age of Nations $TAG" --repo "$GITHUB_REPOSITORY"
+      - run: gh release create "$TAG" AgeOfNations-* --draft --generate-notes --title "Age of Nations $TAG" --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}

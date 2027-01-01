@@ -246,8 +246,8 @@ impl World {
                 if !ok { e.next() } else if e.kind == Kind::Monk { self.convert(e, id) } else if !self.strike(e, id) {
                     let stop = self.get(id).map_or(0, |t| self.reach(e, t)) * 9 / 10;
                     if self.travel(e, Goal::Ent(id), stop, 0) == Trip::Lost {
-                        let wall = self.spot(e, 14, true);
-                        if wall != 0 && wall != id { let o = e.order; e.queue.push_front(o); e.order = Order::Attack(wall); e.stuck = 0 } else { e.next() }
+                        let wall = self.breach(e);
+                        if wall != 0 && wall != id { let o = e.order; e.queue.push_front(o); e.order = Order::Attack(wall); e.stuck = 0 } else if wall != 0 || !self.near_up(e, id) { e.next() }
                     }
                 }
             }
@@ -274,10 +274,26 @@ impl World {
         e.hp > 0
     }
 
+    /// No way to a target and nothing in sight that bars it, as with a slow engine far from a wall: goes as near as possible to
+    /// look again from there. False if it stands there already.
+    fn near_up(&mut self, e: &mut Ent, id: u32) -> bool {
+        let Some((x, y)) = self.get(id).map(|t| (t.x / FP, t.y / FP)) else { return false };
+        let best = self.nav.closest(&self.map, self.map.tile_at(e.x, e.y), self.dom(e), x, y);
+        let (tx, ty) = self.map.xy(best);
+        let (x, y) = (tx * FP + FP / 2, ty * FP + FP / 2);
+        if dist(x - e.x, y - e.y) < 3 * FP { return false }
+        let order = e.order;
+        e.queue.push_front(order);
+        // Without a glance aside: an engine would take the whole wall down piece by piece.
+        e.order = Order::Go { x, y, gx: x, gy: y, face: (0, 0), cap: 0, attack: false };
+        e.stuck = 0;
+        true
+    }
+
     /// The way is blocked: breach it if attacking, otherwise get as close as possible.
     fn detour(&mut self, e: &mut Ent, x: i32, y: i32, cap: i32, attack: bool) {
         if attack {
-            let wall = self.spot(e, 14, true);
+            let wall = self.breach(e);
             if wall != 0 { let o = e.order; e.queue.push_front(o); e.order = Order::Attack(wall); e.stuck = 0; return }
         }
         let (start, dom) = (self.map.tile_at(e.x, e.y), self.dom(e));
@@ -414,7 +430,7 @@ impl World {
             R_BERRY => 258 * eco.gather[FOOD] / 100,
             R_GAME => 340 * eco.gather[FOOD] / 100,
             R_TREE => 325 * eco.gather[WOOD] / 100,
-            R_GOLD => 316 * eco.gather[GOLD] / 100,
+            R_GOLD => 221 * eco.gather[GOLD] / 100,
             R_STONE => 300 * eco.gather[STONE] / 100,
             _ => 390 * eco.fish / 100,
         };
@@ -794,7 +810,7 @@ impl World {
         let e = self.get(id).unwrap();
         let (k, dom) = (e.kind, self.dom(e));
         let mut t = self.map.tile_at(x, y);
-        let works = (k == Kind::Villager && r != R_NONE && r != R_FISH) || (k == Kind::FishingShip && r == R_FISH);
+        let works = (k == Kind::Villager && !matches!(r, R_NONE | R_FISH | R_ROCK | R_CLIFF)) || (k == Kind::FishingShip && r == R_FISH);
         if works && self.map.res[t] != r { t = self.find_res(t, r, 12, dom, 0).unwrap_or(t) }
         // A new building there wants hands, an animal wants eating.
         let house = self.get(self.map.occ[t]).filter(|b| b.owner == e.owner).map(|b| (b.id, b.kind, b.done));

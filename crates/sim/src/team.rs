@@ -1,7 +1,7 @@
 //! What allies do together: trade routes, joint sieges, gifts of troops, embassies, and shelter for whoever has lost his town.
 use crate::{data::*, map::*, units::*, world::*};
 
-/// Markets closer than this many tiles have nothing to offer each other; beyond it every tile is worth a gold.
+/// Markets closer than this many tiles have nothing to offer each other; beyond it ten tiles are worth 7 gold, slowed as much as mining was.
 pub const NEAR: i32 = 12;
 /// Ticks a blow against a building counts towards a joint siege: longer than an engine takes to reload.
 const TOGETHER: u32 = 12 * GSEC as u32;
@@ -14,7 +14,7 @@ impl World {
     // --- Trade ---
 
     /// Gold one trip between two markets earns `p`.
-    pub fn worth(&self, p: u8, a: &Ent, b: &Ent) -> i32 { (dist(a.x - b.x, a.y - b.y) / FP - NEAR).max(0) * self.players[p as usize].eco.trade / 100 }
+    pub fn worth(&self, p: u8, a: &Ent, b: &Ent) -> i32 { (dist(a.x - b.x, a.y - b.y) / FP - NEAR).max(0) * 7 * self.players[p as usize].eco.trade / 1000 }
 
     /// The route a cart takes through market `at`, or the best one there is if `at` is 0.
     pub fn trade(&self, e: &Ent, at: u32) -> Option<Order> {

@@ -1,4 +1,5 @@
 /target
+/dist
 /ratings.bin
 *.log
 .DS_Store

@@ -1,5 +1,5 @@
 //! Fighting: who to attack, how hard a blow lands, and the tactics that change it.
-use crate::{data::*, map::*, units::body, world::*};
+use crate::{data::*, forecast::{prize, value}, map::*, units::body, world::*};
 
 /// Hits older than this no longer count towards encirclement.
 const PRESSURE: u32 = 60;
@@ -85,6 +85,26 @@ impl World {
 
     /// Best enemy within `r` tiles that this unit should fight on its own initiative.
     pub(crate) fn spot(&self, e: &Ent, r: i32, buildings: bool) -> u32 {
+        let (foe, mates) = self.spot_foe(e, r);
+        if foe != 0 || !buildings { foe } else { self.spot_building(e, r, mates, false) }
+    }
+    /// The same when the way is blocked: then any building will do.
+    pub(crate) fn breach(&self, e: &Ent) -> u32 {
+        let (foe, mates) = self.spot_foe(e, 14);
+        if foe != 0 { foe } else { self.spot_building(e, 14, mates, true) }
+    }
+
+    /// What a soldier gives and takes a second by going for a building, in hundredths of a resource, with so many to share the arrows.
+    fn profit(&self, e: &Ent, b: &Ent, mates: i32) -> i32 {
+        let (s, t) = (self.stat(e), self.stat(b));
+        let given = damage(s.atk, s.pierce, &s.bonus, t) as i64 * s.arrows as i64 * 1000 / s.reload.max(1) as i64 * prize(b.kind, t) as i64 / b.hp.max(1) as i64;
+        let taken = if t.atk == 0 { 0 } else { damage(t.atk, t.pierce, &t.bonus, s) as i64 * self.volley(b) as i64 * t.aim as i64 * 10 / t.reload.max(1) as i64 * value(&s.cost) as i64 / (s.hp.max(1) * mates.max(1)) as i64 };
+        (given - taken) as i32
+    }
+
+    /// The best enemy soldier or villager in sight, and how many of our own soldiers are about.
+    fn spot_foe(&self, e: &Ent, r: i32) -> (u32, i32) {
+        let mut mates = 1;
         let team = self.players[e.owner as usize].team as usize;
         let s = self.stat(e);
         let ram = e.kind == Kind::Ram;
@@ -101,7 +121,8 @@ impl World {
                         let slot = i as usize - 1;
                         i = self.after[slot];
                         let Some(o) = &self.ents[slot] else { continue };
-                        if !self.hostile(e.owner, o.owner) || o.kind.is_livestock() || o.inside != 0 { continue }
+                        if !self.hostile(e.owner, o.owner) { mates += o.kind.is_military() as i32; continue }
+                        if o.kind.is_livestock() || o.inside != 0 { continue }
                         // Melee soldiers cannot reach ships from land, nor the reverse.
                         if o.kind.is_ship() != e.kind.is_ship() && s.range < 20 { continue }
                         let d = dist(o.x - e.x, o.y - e.y);
@@ -109,7 +130,7 @@ impl World {
                         let mut v = d;
                         let oc = BASE[o.kind as usize].class;
                         // Prefer the enemies this unit is made to beat.
-                        if s.bonus.iter().any(|b| b.0 & oc != 0 && b.1 > 2) { v -= FP * 3 / 2 }
+                        if s.bonus.iter().filter(|b| b.0 & oc != 0).map(|b| b.1).sum::<i32>() > 2 { v -= FP * 3 / 2 }
                         if o.kind == Kind::Villager { v += if e.capture { -FP } else { FP * 2 } }
                         if o.kind == Kind::Monk { v -= 2 * FP }
                         if v < best.0 { best = (v, o.id) }
@@ -117,18 +138,26 @@ impl World {
                 }
             }
         }
-        if best.1 == 0 && buildings {
-            for y in (cy - r).max(0)..=(cy + r).min(self.map.n - 1) {
-                for x in (cx - r).max(0)..=(cx + r).min(self.map.n - 1) {
-                    let t = self.map.idx(x, y);
-                    if self.map.occ[t] == 0 || self.vis[team][t] != 2 { continue }
-                    let Some(o) = self.get(self.map.occ[t]) else { continue };
-                    if !self.hostile(e.owner, o.owner) { continue }
-                    let d = self.gap(e.x, e.y, o);
-                    if d < min { continue }
-                    let v = d + if o.kind.is_wall() { 6 * FP } else if o.kind == Kind::Farm { 5 * FP } else if matches!(o.kind, Kind::Tower | Kind::Castle | Kind::TownCenter) { 0 } else { 2 * FP };
-                    if v < best.0 { best = (v, o.id) }
-                }
+        (best.1, mates)
+    }
+
+    /// The building in sight that pays best for the way there; none that costs more than it brings, unless `any` will do.
+    fn spot_building(&self, e: &Ent, r: i32, mates: i32, any: bool) -> u32 {
+        let team = self.players[e.owner as usize].team as usize;
+        let (cx, cy, min) = (e.x / FP, e.y / FP, self.stat(e).min_range * FP / 10);
+        let mut best = (i32::MAX, 0);
+        for y in (cy - r).max(0)..=(cy + r).min(self.map.n - 1) {
+            for x in (cx - r).max(0)..=(cx + r).min(self.map.n - 1) {
+                let t = self.map.idx(x, y);
+                if self.map.occ[t] == 0 || self.vis[team][t] != 2 { continue }
+                let Some(o) = self.get(self.map.occ[t]) else { continue };
+                if !self.hostile(e.owner, o.owner) { continue }
+                let d = self.gap(e.x, e.y, o);
+                if d < min { continue }
+                let pays = self.profit(e, o, mates);
+                if pays < 0 && !any { continue }
+                let v = d + if o.kind.is_wall() { 6 * FP } else if o.kind == Kind::Farm { 5 * FP } else { 2 * FP } - pays.clamp(-800, 800) * FP / 100;
+                if v < best.0 { best = (v, o.id) }
             }
         }
         best.1
@@ -150,7 +179,7 @@ impl World {
         e.anim = Anim::Fight;
         if e.cooldown > 0 { return true }
         if s.min_range > 0 && d < s.min_range * FP / 10 { return true }
-        e.cooldown = (s.reload * GSEC / 10).max(4);
+        e.cooldown = ((s.reload * GSEC + 5) / 10).max(4);
         let prof = self.prof(e);
         e.run = 0;
         e.fought = self.tick.max(1);
@@ -255,7 +284,15 @@ impl World {
         let t = self.get(id).unwrap();
         let (mut pct, mut label) = tactics(self, t, prof, now);
         let front = (t.face.0 as i64 * dx as i64 + t.face.1 as i64 * dy as i64) > 0;
-        if t.kind.is_building() || self.players[prof.owner as usize].eco.hunt > 0 && BASE[prof.kind as usize].class & (class::CAV | class::MCAV | class::CAMEL) != 0 { pct += self.join(id, prof.owner) }
+        let man = t.kind.is_military() && !t.kind.is_ship();
+        let joint = t.kind.is_building() || self.players[prof.owner as usize].eco.hunt > 0 && BASE[prof.kind as usize].class & (class::CAV | class::MCAV | class::CAMEL) != 0;
+        if man {
+            let n = match label { "Flanked" => 1, "Rear attack" => 2, "High ground" => 3, _ => 0 };
+            let tally = &mut self.players[prof.owner as usize].blows;
+            tally[0] += 1;
+            if n > 0 { tally[n] += 1 }
+        }
+        if joint { pct += self.join(id, prof.owner) }
         let t = self.get(id).unwrap();
         let braced = prof.charge && ts.class & class::SPEAR != 0 && t.still >= BRACE && front;
         if braced { label = "Braced!" } else if prof.charge && !t.kind.is_building() {

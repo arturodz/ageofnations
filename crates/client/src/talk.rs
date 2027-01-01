@@ -26,14 +26,14 @@ pub struct Chatter {
 
 impl Game {
     /// Exchanges chat and signals with the server.
-    pub fn listen(&mut self, net: &mut Client, audio: &mut Audio) {
-        for r in self.talk.out.drain(..) { net.ask(r) }
-        if net.error != self.talk.error {
-            self.talk.error = net.error.clone();
-            if !net.error.is_empty() { self.say(net.error.clone(), BAD) }
+    pub fn listen(&mut self, link: &mut Client, audio: &mut Audio) {
+        for r in self.talk.out.drain(..) { link.ask(r) }
+        if link.error != self.talk.error {
+            self.talk.error = link.error.clone();
+            if !link.error.is_empty() { self.say(link.error.clone(), BAD) }
         }
-        let Some(room) = &net.room else { return };
-        (self.pause, self.pauses) = (room.pause, room.pauses);
+        let Some(room) = &link.room else { return };
+        (self.pause, self.pauses) = (room.pause.filter(|p| p.seat != net::START), room.pauses);
         for l in room.chat.iter().filter(|l| l.n > self.talk.heard).cloned().collect::<Vec<_>>() {
             self.talk.heard = l.n;
             if l.seat as usize >= self.w.players.len() || self.talk.muted >> l.seat & 1 == 1 { continue }

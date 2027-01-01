@@ -159,7 +159,14 @@ impl Shelf {
         }
         art.text(&self.note, x + 400.0 * s, r.y + 40.0 * s, 17.0 * s, BAD, false);
         let shown: Vec<usize> = (0..self.items.len()).filter(|&i| self.items[i].head.as_ref().map_or_else(|_| self.items[i].path.file_name().is_some_and(|n| n.to_string_lossy().starts_with("replay-")), |h| h.finished) == self.replays).collect();
-        if shown.is_empty() { art.text(if self.replays { "Finished matches appear here, those against the computer and those played online." } else { "Save a match from its menu. Matches against the computer are also saved every three minutes and when you leave." }, x, r.y + 96.0 * s, 17.0 * s, DIM, false); }
+        if shown.is_empty() {
+            let (title, lines) = if self.replays { ("No replays yet", ["Every finished match can be watched again from here,", "those against the computer and those played online."]) } else { ("No saved matches yet", ["Save a match from its menu. Matches against the computer", "are also saved every three minutes and when you leave."]) };
+            let mid = |art: &mut Art, t: &str, size: f32, fancy: bool| r.x + (r.w - art.width(t, size, fancy)) / 2.0;
+            let y = r.y + r.h * 0.42;
+            let x = mid(art, title, 26.0 * s, true);
+            art.text(title, x, y, 26.0 * s, GOLD_C, true);
+            for (i, t) in lines.into_iter().enumerate() { let x = mid(art, t, 17.0 * s, false); art.text(t, x, y + (34.0 + 24.0 * i as f32) * s, 17.0 * s, INK, false); }
+        }
         let (top, row) = (r.y + 88.0 * s, 40.0 * s);
         let page = ((r.y + r.h - 64.0 * s - top) / row).max(1.0) as usize;
         let last = shown.len().saturating_sub(page);
@@ -235,7 +242,7 @@ mod tests {
     #[test]
     fn files_are_listed_loaded_pruned_and_refused() {
         let dir = std::env::temp_dir().join(format!("aon-saves-{:x}", net::random()));
-        let setup = Setup { map: MapKind::Lake, seed: 3, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 2, boost: 0 }).collect() };
+        let setup = Setup { map: MapKind::Lake, size: Default::default(), seed: 3, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 2, boost: 0 }).collect() };
         let mut w = World::new(&setup);
         for _ in 0..300 { w.step(&[]) }
         let head = Head { setup, me: 0, names: vec!["A".into(), "B".into()], date: 1_700_000_000, ticks: 300, hash: w.hash(), online: false, finished: false };

@@ -14,7 +14,7 @@ use std::{
 fn serve() -> String {
     let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
     let addr = sock.local_addr().unwrap().to_string();
-    std::thread::spawn(|| Server::new(sock, None).run());
+    std::thread::spawn(|| { let mut s = Server::new(sock, None); s.lead_in = Duration::ZERO; s.run() });
     addr
 }
 

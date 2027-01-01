@@ -3,7 +3,7 @@ use sim::*;
 
 /// Two allies (0 and 1) of different peoples against a third player.
 fn world() -> World {
-    let mut w = World::new(&Setup { map: MapKind::Plains, seed: 5, pop: 200, seats: [0, 0, 1].iter().enumerate().map(|(i, &team)| Seat { civ: i as u8, team, ai: 0, boost: 0 }).collect() });
+    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 5, pop: 200, seats: [0, 0, 1].iter().enumerate().map(|(i, &team)| Seat { civ: i as u8, team, ai: 0, boost: 0 }).collect() });
     w.vis.iter_mut().for_each(|v| v.fill(1));
     run(&mut w, 30);
     for p in &mut w.players { p.res = [5000; 4]; p.age = 2 }

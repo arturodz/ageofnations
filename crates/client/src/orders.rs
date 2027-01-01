@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 pub const WALK: &str = "i_flag";
 pub const FIGHT: &str = "i_attack";
-pub const TRADE: &str = "i_buy";
+pub const TRADE: &str = "i_trade";
 
 /// A place on somebody's way: where, the icon that says what for, and its colour.
 type Stop = (Vec2, &'static str, Color);
@@ -146,7 +146,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_route_lists_every_stop_and_hides_lost_targets() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let id = w.iter().find(|e| e.owner == 0 && e.kind == Kind::Villager).unwrap().id;
         let foe = w.iter().find(|e| e.owner == 1 && e.kind == Kind::Villager).unwrap().id;
         let tree = w.map.res.iter().position(|r| *r == R_TREE).unwrap();

@@ -125,7 +125,10 @@ pub struct Art {
     pub buildings: Vec<HashMap<Kind, Spr>>,
     /// By civ: the first town centre and barracks, two huts, and the houses that follow them.
     looks: Vec<Vec<Spr>>,
-    pub trees: [Spr; 9],
+    /// Trees by climate, each kind of wood by itself: `view::tree` picks among them.
+    pub woods: [[Vec<Spr>; 2]; 4],
+    /// How deep snow lies on what is drawn next, 0 to 9. Only things standing in the world take it.
+    pub snow: f32,
     /// Wheat from young to ripe, then stubble.
     pub crops: [Spr; 6],
     pub fish: [Spr; 3],
@@ -140,6 +143,14 @@ pub struct Art {
     on_half: bool,
     pub drawn: usize,
 }
+
+/// By climate (`sim::MILD` and so on): the common wood, and another that takes its place in patches.
+const WOODS: [[&str; 2]; 4] = [
+    ["tree0 tree1 tree2 tree3 tree4 tree5 tree6 tree7 tree8", "tree2 tree3 tree6 tree3 tree6 tree0"],
+    ["winter0 winter1 winter2 winter5 winter7 winter6 winter1", "winter3 winter4 winter6 winter8 winter2 winter4"],
+    ["dry0 dry1 dry2 dry1 dry0 cactus0 dry1", "palm0 palm2 palm0 dry1 palm1"],
+    ["jungle0 jungle1 palm1 jungle0 tree5 jungle0", "palm1 jungle1 palm2 jungle0 jungle1"],
+];
 
 const VERT: &str = "#version 100
 precision highp float;
@@ -169,16 +180,29 @@ vec4 page(float p, vec2 at) { return p < 0.5 ? texture2D(Texture, at) : p < 1.5 
 /// 5 smoke worn thin by extra.x; 6 and 7 foam, see `water::FOAM`; 8 a sprite in the water, extra.z below its surface,
 /// extra.w along it, mirrored if extra.x is negative; 9 its reflection. Modes 8 and up add 0.45 x scorching. 10 and up a sprite in the world: the ground kind
 /// under it (see `ground_kind`), plus 10 if mirrored, extra.z the height in tiles, extra.w sideways, or 2 for what takes no shade; from 14 on a building,
-/// see `town::Part`, extra.zw its place relative to the middle of the plan.
+/// see `town::Part`, extra.zw its place relative to the middle of the plan. From 10 on extra.x has 10 x the depth of snow added.
 const SPRITE: &str = "
 varying vec2 uv; varying vec4 color; varying vec4 extra;
 uniform sampler2D effects; uniform float time; uniform vec4 rows;
 vec3 noise(vec2 p) { return texture2D(effects, vec2(0.0, 0.875) + (fract(p) * 0.984 + 0.008) * 0.125).rgb; }
 float lace(vec2 p) { return texture2D(effects, vec2(0.125, 0.875) + (fract(p) * 0.984 + 0.008) * 0.125).r; }
 FOAM BURN SHADED
+// The grain of rock lies in a band of its own below the common atlas, `ROCKY` pixels down, repeated across.
+vec3 rock(vec2 at) { at = mod(at, 512.0); return texture2D(Texture, vec2((512.0 + at.x) / 4096.0, (ROCKY + at.y) / rows.x)).rgb; }
+// Snow over a finished colour: `on` from 0 to 1 says how much of it lies here, before its edge is torn.
+vec3 snowed(vec3 c, float on, float deep, vec2 at) {
+    float torn = noise(at * vec2(37.0, 16.3)).r * 0.6 + noise(at * vec2(91.0, 40.0)).g * 0.4;
+    float a = smoothstep(0.42, 0.62, on + (torn - 0.5) * 0.7) * min(1.0, deep * 1.4);
+    // What is painted dark lies in shade. Bluer than snow is, for the grade warms whatever is bright.
+    float l = dot(c, vec3(0.3, 0.59, 0.11));
+    return mix(c, mix(vec3(0.42, 0.52, 0.70), vec3(0.80, 0.86, 0.98), smoothstep(0.04, 0.62, l)), a * 0.94);
+}
 void main() {
     float p = floor(extra.y * 0.01 + 0.001);
     float mode = extra.y - 100.0 * p;
+    float deep = mode > 9.5 ? floor(extra.x * 0.1 + 0.001) : 0.0;
+    float bright = extra.x - 10.0 * deep;
+    deep /= 9.0;
     // The pages differ in height from match to match.
     float tall_page = p < 0.5 ? rows.x : p < 1.5 ? rows.y : p < 2.5 ? rows.z : rows.w;
     vec2 soot = vec2(uv.x, uv.y * tall_page / 1812.0);
@@ -199,15 +223,32 @@ void main() {
         gl_FragColor = vec4(color.rgb * a, a * extra.x);
         return;
     }
+    if (mode > 9.6 && mode < 9.9) {
+        // A mountain, see `Relief::draw`: the light in the colour, snow in extra.z, dry above and mossy below 0 in extra.w.
+        float t0 = rock(uv).g;
+        vec3 r = rock(uv).rgb;
+        // Edges of the grain catch the light from the upper left.
+        float lift = t0 - rock(uv - vec2(3.0, 3.0)).g;
+        float a = smoothstep(0.16, 0.86, color.a + (t0 - 0.42) * 1.1) * step(0.001, color.a);
+        vec3 c = mix(r, r * vec3(0.80, 0.735, 0.63), max(extra.w, 0.0));
+        c = mix(c, vec3(0.17, 0.215, 0.10) * (0.45 + t0 * 1.2), smoothstep(0.62, 0.92, -extra.w + (0.45 - t0) * 0.9) * 0.85);
+        // Only where the sun gets to.
+        lift *= smoothstep(0.22, 0.60, color.g);
+        c *= 1.3 * (1.0 + 1.8 * lift);
+        float white = smoothstep(0.40, 0.60, extra.z + (t0 - 0.42) * 0.9);
+        c = mix(c, vec3(0.67, 0.745, 0.87) * (1.0 + 0.5 * lift), white);
+        gl_FragColor = vec4(grade(min(c * color.rgb * 1.6, vec3(0.96))) * extra.x, 1.0) * a;
+        return;
+    }
     vec2 at = uv;
     // Ripples pull a reflection from side to side, more the farther it is from the waterline.
     if (mode > 8.5 && mode < 9.5) at.x += TEXEL * min(extra.z * 0.05, 1.0) * sin(extra.z * 0.42 - time * 2.6 + extra.w * 0.06);
     vec4 t = page(p, at);
     if (mode > 1.5 && mode < 2.5) {
-        vec2 d = vec2(TEXEL, 2.5 / tall_page);
+        vec2 d = vec2(TEXEL * 1.5, 3.75 / tall_page);
         float inner = min(min(page(p, uv + vec2(d.x, 0.0)).a, page(p, uv - vec2(d.x, 0.0)).a),
             min(page(p, uv + vec2(0.0, d.y)).a, page(p, uv - vec2(0.0, d.y)).a));
-        float a = t.a * page(step(2.2, mode), extra.zw).a * mix(1.0, 0.24, inner) * color.a;
+        float a = t.a * page(step(2.2, mode), extra.zw).a * mix(1.0, 0.34, inner) * color.a;
         gl_FragColor = vec4(color.rgb * a, a);
         return;
     }
@@ -243,6 +284,12 @@ void main() {
                 vec2 q = vec2(extra.z, extra.w + z * 1.732) * 0.7071;
                 if ((max(q.x + q.y, q.y - q.x) > 1.22) != (kind > 5.5)) { gl_FragColor = vec4(0.0); return; }
             }
+            if (deep > 0.0) {
+                // A wall rises one tile in 78 pixels of the picture; what rises less is a roof and holds snow, the flatter the more.
+                float step = TEXEL * 2.4;
+                float rise = (tall(uv - vec2(0.0, step * 4096.0 / tall_page)) - tall(uv + vec2(0.0, step * 4096.0 / tall_page))) * 78.4 / 12.0;
+                c = snowed(c, (1.0 - smoothstep(0.62, 1.0, rise)) * (1.0 - 0.7 * magenta) * smoothstep(0.02, 0.12, z), deep * (1.0 - charred), soot);
+            }
             if (charred > 0.01) c = scorch(c, soot, charred, 1.0 - z * 4.0);
             float shade = dark(z, 0.15);
             if (shade > 0.0) {
@@ -251,9 +298,16 @@ void main() {
                 c *= mix(vec3(1.0), DUSK, shade * (1.0 - 0.75 * smoothstep(0.015, 0.045, -lean)));
             }
             c = grade(c * 1.06);
-            if (kind > 6.5) { vec4 w = dip(c, t.a, (0.10 - z) * 78.4, extra.z * 90.5); gl_FragColor = vec4(w.rgb * extra.x, 1.0) * w.a * color.a; return; }
-            gl_FragColor = vec4(c * extra.x, 1.0) * t.a * color.a;
+            if (kind > 6.5) { vec4 w = dip(c, t.a, (0.10 - z) * 78.4, extra.z * 90.5); gl_FragColor = vec4(w.rgb * bright, 1.0) * w.a * color.a; return; }
+            gl_FragColor = vec4(c * bright, 1.0) * t.a * color.a;
             return;
+        }
+        if (deep > 0.0) {
+            // Without heights: along the upper edge, and on what is painted lighter than what is above it.
+            vec2 up = vec2(0.0, TEXEL * 1.6 * 4096.0 / tall_page);
+            vec4 over = page(p, uv - up);
+            float lit = dot(t.rgb, vec3(0.3, 0.59, 0.11)) / t.a - dot(over.rgb, vec3(0.3, 0.59, 0.11));
+            c = snowed(c, (1.0 - page(p, uv - up * 0.7).a) * 0.9 + smoothstep(0.02, 0.22, lit) * 0.62, deep * (1.0 - magenta), soot);
         }
         if (charred > 0.01) c = scorch(c, soot, charred, 1.0 - extra.z * 4.0);
         // Mirroring turns the painted light around. The unit sheets are only about 5% brighter on the left than in the
@@ -266,7 +320,7 @@ void main() {
         c = mix(c, earth * (0.25 + dot(c, vec3(0.4, 0.5, 0.1))), 0.42 * low);
         c = grade(c * 1.06) * t.a;
     }
-    gl_FragColor = vec4(c * extra.x, t.a) * color.a;
+    gl_FragColor = vec4(c * bright, t.a) * color.a;
 }";
 
 /// Lays the finished shadow buffer over the ground, softened, in one cool tint.
@@ -316,14 +370,17 @@ vec3 lay(vec3 under, vec3 over, float w, float gain) {
 }
 void main() {
     vec2 p = uv * size / 8.0;
+    // Fog, and how much snow, dry country and jungle there is.
+    vec4 f = texture2D(fog, uv);
+    vec4 plain = texture2D(Texture, p);
     // Broad patches, tens of tiles wide, vary colour and hide the repeat of the tiles.
 #ifdef LIGHT
     // The second term stands for the average of the texture left out, so that the colours match full graphics.
     float broad = texture2D(dirt, uv * size / 97.0).g * 0.6 + 0.32;
-    vec3 g = texture2D(Texture, p).rgb;
+    vec3 g = plain.rgb;
 #else
     float broad = texture2D(dirt, uv * size / 97.0).g * 0.6 + texture2D(sand, uv.yx * size / 41.0 + 0.3).g * 0.4;
-    vec3 g = mix(texture2D(Texture, p).rgb, texture2D(Texture, vec2(p.y - p.x, p.x + p.y) * 0.31).rgb, 0.42);
+    vec3 g = mix(plain.rgb, texture2D(Texture, vec2(p.y - p.x, p.x + p.y) * 0.31).rgb, 0.42);
 #endif
     vec2 ragged = uv + (g.rg - 0.35) * 0.9 / size;
 #ifndef LIGHT
@@ -337,21 +394,34 @@ void main() {
     vec3 c = mix(vec3(0.368, 0.412, 0.148), g, 0.45) * mix(vec3(1.10, 1.06, 1.76), vec3(1.33, 1.15, 2.10), patchy);
     if (e.g > 0.02) c = lay(c, mix(vec3(0.651, 0.573, 0.349), texture2D(meadow, p * 1.1).rgb, 0.6) * vec3(0.78, 0.83, 1.05), e.g, 0.88);
     if (e.r > 0.02) {
-        vec3 f = texture2D(forest, p * 1.2).rgb * vec3(1.34, 1.62, 1.62);
+        vec3 floor_ = texture2D(forest, p * 1.2).rgb * vec3(1.34, 1.62, 1.62);
         // Moss as dull as the grass beside it.
-        f.g = min(f.g, 1.12 * f.r + 0.03);
-        f.b = max(f.b, 0.48 * f.g);
-        c = lay(c, f, e.r, 1.25);
+        floor_.g = min(floor_.g, 1.12 * floor_.r + 0.03);
+        floor_.b = max(floor_.b, 0.48 * floor_.g);
+        c = lay(c, floor_, e.r, 1.25);
     }
     if (w.r > 0.02) c = lay(c, mix(vec3(0.634, 0.523, 0.376), texture2D(dirt, p).rgb, 0.7) * vec3(0.98, 1.00, 1.08), w.r, 0.80);
     if (e.b > 0.02) c = lay(c, texture2D(pave, p * 1.6).rgb * vec3(1.25, 1.34, 1.36), e.b, 0.68);
     if (w.g > 0.02) c = lay(c, texture2D(sand, p).rgb * vec3(0.95, 0.92, 0.86), w.g + (0.41 - g.g) * 1.1 * w.g, 0.60);
     // The furrows fray where a field ends, and dry and damp patches run through it.
     if (w.a > 0.02) c = lay(c, texture2D(farm, uv * size / 3.0).rgb * mix(vec3(1.04, 1.06, 1.42), vec3(1.20, 1.18, 1.62), patchy), w.a + (broad - 0.5) * 0.7 * (1.0 - w.a), 1.1);
+    // Dry country keeps a little of the colour beneath; snow covers all but the paths people tread.
+    if (f.b > 0.02) {
+        float grain = texture2D(dirt, p * 0.93 + 0.2).a;
+        vec3 dry = mix(vec3(0.43, 0.35, 0.24), vec3(0.80, 0.70, 0.52), smoothstep(0.48, 0.76, grain)) * mix(vec3(0.92, 0.94, 0.98), vec3(1.08, 1.02, 0.94), patchy);
+        c = mix(c, dry, smoothstep(0.30, 0.70, f.b + (grain - 0.64) * 1.6) * 0.90 * (1.0 - 0.45 * w.r) * (1.0 - 0.75 * e.b) * (1.0 - 0.8 * w.a) * (1.0 - w.g));
+    }
+    if (f.a > 0.02) c *= mix(vec3(1.0), mix(vec3(0.74, 0.96, 0.70), vec3(0.84, 1.02, 0.76), patchy), f.a * (1.0 - 0.6 * w.r) * (1.0 - e.b) * (1.0 - w.a) * (1.0 - w.g));
+    if (f.g > 0.02) {
+        float grain = plain.a;
+        vec3 snow = mix(vec3(0.52, 0.60, 0.755), vec3(0.68, 0.74, 0.86), smoothstep(0.79, 0.91, grain)) * mix(vec3(0.90, 0.93, 0.97), vec3(1.0), patchy);
+        float on = f.g * (1.0 - 0.62 * w.r) * (1.0 - 0.55 * e.b) * (1.0 - 0.55 * w.a) * (1.0 - 0.30 * w.g);
+        c = mix(c, snow, smoothstep(0.34, 0.62, on + (grain - 0.87) * 2.4) * 0.96);
+    }
     if (w.b > 0.01) c = sea(c, uv * size, w.b, broad, smoothstep(0.3, 0.55, w.g));
     // Ground under trees and beside walls gets less sky.
     c *= mix(vec3(1.0), vec3(0.66, 0.70, 0.80), e.a);
-    gl_FragColor = vec4(grade(c * color.rgb * 1.3) * texture2D(fog, uv).r, 1.0);
+    gl_FragColor = vec4(grade(c * color.rgb * 1.3) * f.r, 1.0);
 }";
 
 pub fn asset_dir() -> PathBuf {
@@ -374,7 +444,7 @@ fn effects(low: bool) -> Texture2D {
     t
 }
 
-fn open(file: &str) -> Image { Image::from_file_with_format(&std::fs::read(asset_dir().join(file)).unwrap_or_else(|e| panic!("{file}: {e}")), None).unwrap_or_else(|e| panic!("{file}: {e}")) }
+pub fn open(file: &str) -> Image { Image::from_file_with_format(&std::fs::read(asset_dir().join(file)).unwrap_or_else(|e| panic!("{file}: {e}")), None).unwrap_or_else(|e| panic!("{file}: {e}")) }
 /// Copies a part `(w, h)` large at `(x, y)` of a picture to `(u, v)` of one `across` wide: `N` channels of it from `c` on.
 #[allow(clippy::too_many_arguments)]
 fn copy<const N: usize>(from: &Image, c: usize, (x, y): (usize, usize), (w, h): (usize, usize), to: &mut [u8], across: u32, (u, v): (u32, u32)) {
@@ -384,9 +454,27 @@ fn copy<const N: usize>(from: &Image, c: usize, (x, y): (usize, usize), (w, h): 
     }
 }
 
-fn tiled(name: &str, low: bool) -> Texture2D {
-    let bytes = std::fs::read(asset_dir().join(name)).expect(name);
-    let img = Image::from_file_with_format(&bytes, None).expect(name);
+/// Adds a band to the foot of a page, filled with a texture that repeats. Returns where the texture begins; a few rows around
+/// it repeat too, so that filtering finds the right neighbours.
+fn pave(page: &mut Image, with: &Image) -> usize {
+    const MORE: usize = 8;
+    let (w, h, side) = (page.width as usize, page.height as usize, with.width as usize);
+    for y in 0..side + 2 * MORE {
+        let row = (y + side - MORE) % side * side * 4;
+        for _ in 0..w / side { page.bytes.extend_from_slice(&with.bytes[row..row + side * 4]) }
+    }
+    page.height += (side + 2 * MORE) as u16;
+    h + MORE
+}
+
+/// `grain` is another texture of the same size whose brightness goes where nothing needs transparency: a material has room
+/// for twelve textures and the ground uses them all.
+fn tiled(name: &str, grain: Option<&str>, low: bool) -> Texture2D {
+    let mut img = open(name);
+    if let Some(g) = grain.map(open) {
+        assert_eq!((g.width, g.height), (img.width, img.height), "{name}");
+        for (px, g) in img.get_image_data_mut().iter_mut().zip(g.get_image_data()) { px[3] = ((g[0] as u32 * 3 + g[1] as u32 * 6 + g[2] as u32) / 10) as u8 }
+    }
     let img = if low { halve(&img) } else { img };
     let q = unsafe { get_internal_gl() }.quad_context;
     let params = macroquad::miniquad::TextureParams {
@@ -404,7 +492,7 @@ fn premultiply(img: &mut Image) {
 }
 
 /// Half-size copy of a premultiplied picture.
-fn halve(img: &Image) -> Image {
+pub fn halve(img: &Image) -> Image {
     let (w, h) = (img.width as usize / 2, img.height as usize / 2);
     let src = img.get_image_data();
     let mut out = Image::gen_image_color(w as u16, h as u16, BLANK);
@@ -418,7 +506,7 @@ fn halve(img: &Image) -> Image {
     out
 }
 
-fn smooth(img: &Image) -> Texture2D {
+pub fn smooth(img: &Image) -> Texture2D {
     let t = Texture2D::from_image(img);
     t.set_filter(FilterMode::Linear);
     t
@@ -434,30 +522,17 @@ pub fn sheet(k: Kind) -> &'static str {
         Knight => "knight", Camel => "camel", HorseArcher => "horse_archer", Ram => "ram", Mangonel => "mangonel", Trebuchet => "trebuchet",
         Longbowman => "longbowman", AxeThrower => "axe_thrower", Cataphract => "cataphract", Mangudai => "mangudai", Berserk => "berserk",
         Mameluke => "mameluke", Samurai => "samurai", Repeater => "repeater", Monk => "monk", Sheep => "sheep", Cow => "cow",
-        // Until the cart has a picture of its own: an ox, see `view::draw_ent`.
-        TradeCart => "cow",
+        TradeCart => "trade_cart",
         FishingShip => "fishing", Galley => "galley", FireShip => "fire", DemoShip => "demolition",
         _ => {
             static OWN: OnceLock<HashMap<Kind, &'static str>> = OnceLock::new();
-            OWN.get_or_init(|| sim::ALL.into_iter().filter(|k| BASE[*k as usize].class & sim::class::UNIQ != 0).filter_map(|k| {
-                let name = k.name().to_lowercase().replace(' ', "_");
-                painted("units", &name).then(|| (k, &*name.leak()))
-            }).collect()).get(&k).copied().unwrap_or_else(|| sheet(stand_in(k)))
+            OWN.get_or_init(|| sim::ALL.into_iter().filter(|k| BASE[*k as usize].class & sim::class::UNIQ != 0).map(|k| (k, &*k.name().to_lowercase().replace(' ', "_").leak())).collect()).get(&k).copied().unwrap_or("knight")
         }
     }
 }
 
 /// Whether there is art of this name.
 fn painted(folder: &str, name: &str) -> bool { asset_dir().join(folder).join(format!("{name}.txt")).exists() }
-
-/// The common unit that looks most like a special one which has not been painted yet.
-fn stand_in(k: Kind) -> Kind {
-    use Kind::*;
-    match k {
-        Reislaufer | Schiltron => Spearman, Jinete | Tuareg | BallistaElephant => HorseArcher, WarWagon | Hwacha => Mangonel, Janissary | BambooArcher => Archer,
-        SlingGuard => Skirmisher, Caravel | Galleass | Dhow => Galley, BrotherKnight | Khevsur | Chewa | Urumi | Jaguar => Militia, _ => Knight,
-    }
-}
 
 /// The building style of a people, or a painted one like it.
 pub fn style(c: &sim::Civ) -> &'static str {
@@ -474,8 +549,7 @@ fn building(k: Kind) -> &'static str {
         ArcheryRange => "archery_range", Stable => "stable", SiegeWorkshop => "siege_workshop", Blacksmith => "blacksmith", Market => "market",
         Monastery => "monastery", Pasture => "pasture", Dock => "dock", Tower => "tower", Castle => "castle", Palisade => "palisade", Wall => "wall",
         Gate => "gate", PalisadeGate => "palisade_gate",
-        // Until they have pictures of their own.
-        Embassy => "embassy", Camp => "hut0", _ => "foundation",
+        Embassy => "embassy", Camp => "camp", _ => "foundation",
     }
 }
 
@@ -502,9 +576,10 @@ impl Art {
         let looks: Vec<Vec<Spr>> = CIVS.iter().map(|c| ["town_center0", "barracks0", "hut0", "hut1", "house0", "house1"].into_iter().map(|b| of(c, b)).chain(names.get(&format!("{}_house2", style(c))).copied()).collect()).collect();
         let buildings: Vec<HashMap<Kind, Spr>> = CIVS.iter().map(|c| sim::ALL[Kind::TownCenter as usize..].iter().map(|&k| (k, of(c, building(k)))).collect()).collect();
         // Pages that are put together later stay empty for now.
-        let (mut half, mut full, mut size) = (vec![], vec![], vec![]);
+        let (mut half, mut full, mut size, mut rocky) = (vec![], vec![], vec![], 0);
         for file in ["atlas.png", "", "units.png", ""] {
-            let img = if file.is_empty() { Image::gen_image_color(4, 4, BLANK) } else { let mut i = open(file); premultiply(&mut i); i };
+            let mut img = if file.is_empty() { Image::gen_image_color(4, 4, BLANK) } else { let mut i = open(file); premultiply(&mut i); i };
+            if size.is_empty() { rocky = pave(&mut img, &halve(&open("t_rock.png"))) }
             size.push(vec2(img.width as f32, img.height as f32));
             half.push(smooth(&halve(&img)));
             if !low { full.push(smooth(&img)) }
@@ -524,7 +599,7 @@ impl Art {
         let (fx, ground_art) = (effects(low), town::Ground::of(&[0; 4], vec2(2.0, 2.0), &[0; 4], &[0; 4], vec2(2.0, 2.0)));
         let sprite = [full.as_ref().unwrap_or(&half), &half].map(|t| {
             // Width of the outline around hidden units, 2.5 atlas pixels.
-            let code = format!("\n#define TEXEL {:.8}\n{PAGE}{SPRITE}", 2.5 / ACROSS as f32).replace("FOAM", water::FOAM).replace("BURN", fire::BURN).replace("SHADED", town::SHADED);
+            let code = format!("\n#define TEXEL {:.8}\n{PAGE}{SPRITE}", 2.5 / ACROSS as f32).replace("ROCKY", &format!("{rocky}.0")).replace("FOAM", water::FOAM).replace("BURN", fire::BURN).replace("SHADED", town::SHADED);
             let m = units_on(material(&code, over(), vec![UniformDesc::new("time", UniformType::Float1), UniformDesc::new("sun", UniformType::Float4), UniformDesc::new("rim", UniformType::Float1), UniformDesc::new("rows", UniformType::Float4)], &["town", "units", "special", "effects", "height", "shades"]), t);
             for (name, t) in [("effects", &fx), ("shades", &fx)] { m.set_texture(name, t.weak_clone()) }
             m
@@ -534,11 +609,11 @@ impl Art {
         let shade = material(SHADE, over(), vec![UniformDesc::new("texel", UniformType::Float2)], &[]);
         let ground = material(&GROUND.replace("SEA", water::SEA), PipelineParams::default(), vec![UniformDesc::new("size", UniformType::Float1), UniformDesc::new("time", UniformType::Float1)],
             &["dirt", "sand", "water", "farm", "forest", "meadow", "pave", "weights", "fog", "extra"]);
-        for t in ["dirt", "sand", "water", "farm", "forest", "meadow", "pave"] { ground.set_texture(t, tiled(&format!("t_{t}.png"), low)) }
+        for t in ["dirt", "sand", "water", "farm", "forest", "meadow", "pave"] { ground.set_texture(t, tiled(&format!("t_{t}.png"), (t == "dirt").then_some("t_dry.png"), low)) }
         let mut art = Art {
-            trees: std::array::from_fn(|i| get(&format!("tree{i}"))), crops: std::array::from_fn(|i| get(&format!("wheat{i}"))), fish: std::array::from_fn(|i| get(&format!("fish{i}"))), game: std::array::from_fn(|i| get(&format!("game{i}"))),
+            woods: WOODS.map(|w| w.map(|w| w.split(' ').map(get).collect())), snow: 0.0, crops: std::array::from_fn(|i| get(&format!("wheat{i}"))), fish: std::array::from_fn(|i| get(&format!("fish{i}"))), game: std::array::from_fn(|i| get(&format!("game{i}"))),
             white: get("white"), units, buildings, body: font("AlegreyaSans-Medium.ttf"), title: font("AlegreyaSC-Bold.ttf"),
-            size, plots: HashMap::new(), ground_art, cover: Vec2::ONE, unit: 1.0, ships, looks, frames, names, pieces, civs: vec![], full, half, sprite, mask, decal, shade, ground, grass: tiled("t_grass.png", low), earth: tiled("t_dirt.png", low), hearths: HashMap::new(), _effects: fx, shadows: None, pass: Pass::Sprites, verts: vec![], idx: vec![], texts: vec![], on_half: false, drawn: 0,
+            size, plots: HashMap::new(), ground_art, cover: Vec2::ONE, unit: 1.0, ships, looks, frames, names, pieces, civs: vec![], full, half, sprite, mask, decal, shade, ground, grass: tiled("t_grass.png", Some("t_snow.png"), low), earth: tiled("t_dirt.png", None, low), hearths: HashMap::new(), _effects: fx, shadows: None, pass: Pass::Sprites, verts: vec![], idx: vec![], texts: vec![], on_half: false, drawn: 0,
         };
         // Three styles for the first screen.
         art.equip([0, 2, 3]);
@@ -746,7 +821,7 @@ impl Art {
         let side = if flip { 1.0 } else { 0.0 };
         let still = if f.page == 0 && !flip { 2.0 } else { side };
         let mode = 10.0 + kind + 10.0 * side + charred.min(1.0) * 0.45 + 100.0 * f.page as f32;
-        let k = scale / self.unit;
+        let (k, light) = (scale / self.unit, light + 10.0 * self.snow);
         // Feet nearer to the viewer reach below the ground point.
         let (head, foot) = (f.ay * k, (f.ay - f.h) * k);
         let (over, under) = (lean * f.ay * scale, lean * (f.ay - f.h) * scale);
@@ -759,8 +834,21 @@ impl Art {
     pub fn piece(&mut self, s: Spr, q: [Vec2; 4], to: [Vec2; 4], color: Color, light: f32, kind: f32, foot: [f32; 4]) {
         let f = self.frames[s];
         let uv = q.map(|q| (vec2(f.x + f.ax, f.y + f.ay) + q) / self.size[f.page]);
-        let mode = 10.0 + kind + self.page(s);
+        let (mode, light) = (10.0 + kind + self.page(s), light + 10.0 * self.snow);
         self.push(to, uv, color, foot.map(|h| vec4(light, mode, (1.0 - h) * 0.2, 0.0)));
+    }
+    /// Four corners with everything about them given, for `Relief::draw`.
+    pub fn mesh(&mut self, q: [(Vec2, Vec2, Color, Vec4); 4]) { 
+        if self.verts.len() + 4 > 5900 { self.flush() }
+        let b = self.verts.len() as u16;
+        for (p, uv, c, e) in q { self.verts.push(Vertex { position: vec3(p.x, p.y, 0.0), uv, color: c.into(), normal: e }) }
+        self.idx.extend([b, b + 1, b + 2, b, b + 2, b + 3]);
+        self.drawn += 1;
+    }
+    /// Plain colour, different at every corner.
+    pub fn veil(&mut self, q: [(Vec2, Color); 4]) {
+        let (uv, page) = (self.uv(self.white, 3.0, false)[0], self.frames[self.white].page as f32);
+        self.mesh(q.map(|(p, c)| (p, uv, c, vec4(1.0, 1.0 + 100.0 * page, 0.0, 0.0))));
     }
     /// The part of a unit, drawn at `u`, that the building drawn at `b` covers, as an outline.
     pub fn silhouette(&mut self, unit: Spr, u: Rect, block: Spr, b: Rect, color: Color) {
@@ -894,11 +982,12 @@ fn every_unit_has_its_movements() {
     }
     units.remove("");
     let kinds = sim::ALL.iter().filter(|k| !k.is_building() && !k.is_ship()).map(|&k| sheet(k));
+    for k in sim::ALL.iter().filter(|k| k.is_ship()) { assert!(names.contains_key(&format!("{}/0", sheet(*k))), "no pictures of the {}", k.name()) }
     for name in kinds.chain(["villager_f", "captive_m", "captive_f"]) { assert!(units.contains_key(name), "no sheet for {name}") }
     for (name, u) in &units {
         let name = name.as_str();
         let folk = name.starts_with("villager") || name.starts_with("captive");
-        let need: &[Clip] = if folk { &[Clip::Ore, Clip::Chop, Clip::Mine, Clip::Farm, Clip::Build, Clip::Forage] } else if matches!(name, "sheep" | "cow") { &[] } else { &[Clip::Attack] };
+        let need: &[Clip] = if folk { &[Clip::Ore, Clip::Chop, Clip::Mine, Clip::Farm, Clip::Build, Clip::Forage] } else if matches!(name, "sheep" | "cow") { &[] } else if name == "trade_cart" { &[Clip::Ore] } else { &[Clip::Attack] };
         if name.starts_with("villager") { assert!(u.clips[Clip::Sow as usize].1 > 0, "{name} cannot sow") }
         for c in need.iter().chain(&[Clip::Idle, Clip::Walk, Clip::Die]) { assert!(u.clips[*c as usize].1 > 0, "{name} has no {c:?}") }
         assert!(u.stride > 0.1 && u.scale > 0.5 && u.at(7, Clip::Die, 99) < frames.len(), "{name}: {u:?}");

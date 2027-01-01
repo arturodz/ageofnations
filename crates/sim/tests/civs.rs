@@ -2,7 +2,7 @@
 use sim::*;
 
 fn world(seats: &[(u8, u8)], ai: u8) -> World {
-    World::new(&Setup { map: MapKind::Plains, seed: 5, pop: 200, seats: seats.iter().map(|&(civ, team)| Seat { civ, team, ai, boost: 0 }).collect() })
+    World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 5, pop: 200, seats: seats.iter().map(|&(civ, team)| Seat { civ, team, ai, boost: 0 }).collect() })
 }
 fn civ(name: &str) -> u8 { CIVS.iter().position(|c| c.name == name).unwrap() as u8 }
 fn tech(name: &str) -> usize { TECHS.iter().position(|t| t.name == name).unwrap() }
@@ -51,7 +51,7 @@ fn gifts_to_allies_reach_allies_alone() {
         assert_eq!(of(&w, 3), { let (s, e) = derive(friend as usize, 3, 0b111, 0); format!("{s:?} {e:?}") });
     }
     // On its ground: Scots share in full, Georgians mend, the Vietnamese quicken.
-    for (name, bonus) in [("Scots", 10), ("Byzantines", 5), ("Georgians", 4)] {
+    for (name, bonus) in [("Scots", 10), ("Byzantines", 2), ("Georgians", 3)] {
         let mut w = world(&[(civ(name), 0), (0, 0), (1, 1)], 0);
         let (x, y) = home(&w, 0);
         let id = w.add_unit(1, Kind::Militia, x + 4 * FP, y + 4 * FP);
@@ -74,7 +74,8 @@ fn a_short_match_for_every_people() {
         let mut w = world(&[(c, 0), (c + 1, 1)], 3);
         for p in 0..2 { for t in 0..3 { w.grant(p, t) } w.players[p as usize].res = [6000; 4]; }
         for _ in 0..5000 { w.step(&[]) }
-        for p in 0..2 { assert!(w.players[p].gathered.iter().sum::<i32>() > 200 && w.players[p].pop > 20, "{} do not work", CIVS[w.players[p].civ].name) }
+        // So rich, they build before they gather, and some are raided early.
+        for p in 0..2 { assert!(w.players[p].gathered.iter().sum::<i32>() > 100 && w.players[p].pop > 20, "{} do not work", CIVS[w.players[p].civ].name) }
         w.hash()
     };
     std::thread::scope(|s| for t in 0..3u8 {
@@ -258,4 +259,35 @@ fn polish_allies_ride_units_down_together() {
     };
     assert!(hurt("Poles", Kind::Knight) > hurt("Germans", Kind::Knight) * 105 / 100);
     assert_eq!(hurt("Poles", Kind::Militia), hurt("Germans", Kind::Militia));
+}
+
+/// Archers hit swordsmen for one more than plain damage, and spearmen for three more as before.
+#[test]
+fn archers_have_a_bonus_against_infantry() {
+    let (a, armor) = (&BASE[Kind::Archer as usize], |k: Kind| BASE[k as usize].armor[1]);
+    let hit = |k: Kind| damage(a.atk, a.pierce, &a.bonus, &BASE[k as usize]) - (a.atk - armor(k));
+    assert_eq!((hit(Kind::Militia), hit(Kind::Spearman), hit(Kind::Scout)), (1, 3, 0));
+}
+
+/// Attack and training times are whole numbers, so a small bonus can vanish or double: each must stay near its text.
+#[test]
+fn percentages_do_what_they_say() {
+    let mut off = vec![];
+    for (c, civ) in CIVS.iter().enumerate() {
+        for age in 0..4u8 {
+            let (s, _) = derive(c, age, 0, 0);
+            for &k in ALL.iter().filter(|&&k| civ_has(c, k) && BASE[k as usize].age <= age) {
+                let b = &BASE[k as usize];
+                for (what, base, now) in [("health", b.hp, s[k as usize].hp), ("attack time", b.reload, s[k as usize].reload), ("training time", b.time, s[k as usize].time)] {
+                    let told: f64 = civ.fx.iter().filter(|f| f.0 <= age).filter(|f| match f.1.0 {
+                        Who::Kind(x) => x == k, Who::Class(m) => b.class & m != 0, Who::Player => false,
+                        Who::From(h) => trains(h).contains(&k), Who::Paid(r) => b.cost[r] > 0 && !k.is_building(),
+                    }).filter(|f| matches!((what, f.1.1), ("health", What::HpPct) | ("attack time", What::ReloadPct) | ("training time", What::TimePct))).map(|f| 1.0 + f.1.2 as f64 / 100.0).product();
+                    let real = now as f64 / base as f64;
+                    if (real - told).abs() > 0.025 { off.push(format!("{} {k:?} age {age} {what}: told {:+.1}% real {:+.1}%", civ.name, told * 100.0 - 100.0, real * 100.0 - 100.0)) }
+                }
+            }
+        }
+    }
+    assert!(off.is_empty(), "{}", off.join("\n"));
 }

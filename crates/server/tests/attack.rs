@@ -7,7 +7,7 @@ use std::{net::{SocketAddr, UdpSocket}, time::{Duration, Instant}};
 fn serve() -> SocketAddr {
     let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
     let addr = sock.local_addr().unwrap();
-    std::thread::spawn(|| Server::new(sock, None).run());
+    std::thread::spawn(|| { let mut s = Server::new(sock, None); s.lead_in = Duration::ZERO; s.run() });
     addr
 }
 
@@ -22,8 +22,8 @@ impl Raw {
     }
     fn send(&self, m: &ToServer) -> usize { self.sock.send(&encode(m)).unwrap() }
     fn hello(&self, secret: u64, session: u64) -> usize { self.send(&ToServer::Hello { version: VERSION, cookie: self.cookie, secret, session, name: "x".into() }) }
-    fn ask(&self, seq: u32, r: LobbyReq) { self.send(&ToServer::Lobby { token: self.token, reqs: vec![(seq, r)] }); }
-    fn play(&self, cmds: Vec<(u32, Command)>) -> usize { self.send(&ToServer::Play { token: self.token, entries: self.log.len() as u32, turn: 0, cmds, clock: 0, hash: (0, 0), winner: None }) }
+    fn ask(&self, seq: u32, r: LobbyReq) { self.send(&ToServer::Lobby { token: self.token, reqs: vec![(seq, r)], clock: 0, ping: 0 }); }
+    fn play(&self, cmds: Vec<(u32, Command)>) -> usize { self.send(&ToServer::Play { token: self.token, entries: self.log.len() as u32, turn: 0, cmds, clock: 0, ping: 0, hash: (0, 0), winner: None }) }
     /// Listens for a while; returns packets and bytes heard.
     fn hear(&mut self, ms: u64) -> (usize, usize) {
         let (t, mut b, mut packets, mut bytes) = (Instant::now(), [0; 65_000], 0, 0);
@@ -125,7 +125,7 @@ fn only_sane_commands_for_yourself_are_relayed() {
     assert_eq!(g.ack, 5, "refused commands are confirmed, or they would be sent forever");
 
     // Checksums of turns that have not happened would push the real ones out.
-    for h in [1, 2] { a.send(&ToServer::Play { token: a.token, entries: 0, turn: 0, cmds: vec![], clock: 0, hash: (4_000_000_000, h), winner: None }); }
+    for h in [1, 2] { a.send(&ToServer::Play { token: a.token, entries: 0, turn: 0, cmds: vec![], clock: 0, ping: 0, hash: (4_000_000_000, h), winner: None }); }
     a.hear(200);
     assert!(!a.desync);
 }
@@ -192,7 +192,7 @@ fn rubbish_and_crowds_leave_room_for_players() {
     let mut a = Raw::host(server);
     a.hear(100);
     let mut rng = Rng::new(3);
-    let whole = encode(&ToServer::Play { token: a.token, entries: 1, turn: 1, cmds: vec![(1, Command::Delete { ids: vec![9; 50] })], clock: 1, hash: (1, 1), winner: Some(1) });
+    let whole = encode(&ToServer::Play { token: a.token, entries: 1, turn: 1, cmds: vec![(1, Command::Delete { ids: vec![9; 50] })], clock: 1, ping: 0, hash: (1, 1), winner: Some(1) });
     let junk = UdpSocket::bind("127.0.0.1:0").unwrap();
     junk.connect(server).unwrap();
     for i in 0..30_000 {

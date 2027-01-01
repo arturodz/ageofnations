@@ -227,7 +227,7 @@ impl Motion {
         let g = self.get(e.id);
         let salt = trait_of(e.id, 5);
         if let Some(g) = g.filter(|g| g.walking) {
-            let clip = if e.kind != Kind::Villager || e.carry <= SC { Clip::Walk } else { match stock_of(e.carry_res) { WOOD if e.captive == 0 => Clip::Wood, FOOD if e.captive == 0 => Clip::Food, _ => Clip::Ore } };
+            let clip = if !matches!(e.kind, Kind::Villager | Kind::TradeCart) || e.carry <= SC { Clip::Walk } else { match stock_of(e.carry_res) { WOOD if e.captive == 0 => Clip::Wood, FOOD if e.captive == 0 => Clip::Food, _ => Clip::Ore } };
             let n = len(clip);
             return (clip, (g.phase.rem_euclid(1.0) * n as f32 + 0.5) as usize % n);
         }
@@ -314,7 +314,7 @@ mod tests {
     }
     #[test]
     fn ships_are_drawn_clear_of_the_beach_but_stay_in_the_middle_of_a_channel() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let mut sea = |from: i32, to: i32| {
             for t in 0..w.map.terrain.len() { let (x, _) = w.map.xy(t); w.map.terrain[t] = if (from..to).contains(&x) { WATER } else { GRASS } }
             offing(&w.map, vec2(20.5, 20.5))
@@ -329,7 +329,7 @@ mod tests {
         let women = (0..2000).filter(|i| trait_of(1 << 16 | i, 1) < 0.5).count();
         assert!((900..1100).contains(&women), "{women}");
 
-        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let id = w.iter().find(|e| e.kind == Kind::Villager).unwrap().id;
         let (x, y) = (w.get(id).unwrap().x, w.get(id).unwrap().y);
         w.step(&[(w.get(id).unwrap().owner, Command::Order { ids: vec![id], act: Act::Move { x: x + 6 * FP, y: y + 6 * FP, fx: 0, fy: 0, attack: false, width: 0 }, queued: false })]);

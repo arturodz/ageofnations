@@ -13,8 +13,27 @@ This is an early version: expect rough edges, and please [report them](https://g
 
 ## Play
 
-There is no finished download yet; it will appear under [Releases](https://github.com/arturodz/ageofnations/releases).
-Until then, build it yourself. It takes a few minutes the first time.
+Installers are under [Releases](https://github.com/arturodz/ageofnations/releases). If none is there yet,
+[build it yourself](#build-it-yourself).
+
+| System | File | Install |
+|---|---|---|
+| Windows 10, 11 | `…-windows-setup.exe` | Run it. It needs no administrator. Remove it under Settings > Apps. |
+| macOS 11 or newer | `…-macos.dmg` | Open it and drag Age of Nations onto Applications. |
+| Debian 12, Ubuntu 22.04, Mint 21 or newer | `…-linux.deb` | `sudo apt install ./AgeOfNations-*-linux.deb` |
+| Fedora | `…-linux.rpm` | `sudo dnf install ./AgeOfNations-*-linux.rpm` |
+| Other Linux, and to host a server | `…-linux.tar.gz` | Unpack it and run `./ageofnations` or `./server`. |
+
+The installers are not signed by Apple or Microsoft, so the first start needs your consent:
+
+- **Windows:** "Windows protected your PC" appears. Choose "More info", then "Run anyway".
+- **macOS:** the first try is refused. Open System Settings > Privacy & Security, scroll down and choose "Open Anyway".
+
+Everybody in an online match needs the same version.
+
+## Build it yourself
+
+It takes a few minutes the first time.
 
 ### macOS
 
@@ -54,9 +73,8 @@ It runs under X11 (or XWayland) with OpenGL, which desktop systems have.
 - Rust 1.95 or newer is needed; `rustup update` brings an older one up to date.
 - Always use `--release`: without it the game is far too slow.
 - `cargo run --release -p client -- --low` starts with light graphics, for old or integrated graphics chips.
-- To pass the game on, copy `target/release/ageofnations` (`ageofnations.exe` on Windows) and put the `assets` folder next
-  to it. The program is not signed: on a Mac that downloaded it, run `xattr -dr com.apple.quarantine` on the folder; on
-  Windows choose "More info", then "Run anyway".
+- `packaging/build.sh` builds the installer for your system into `dist/`. On Windows run it in Git Bash, with
+  [Inno Setup 6](https://jrsoftware.org/isdl.php) installed; on Linux it needs `rpmbuild` and `dpkg-deb`.
 - `git pull` and the same `cargo run` line bring you to the newest version. Everybody in an online match needs the same one.
 
 Target minimum: a 5th-generation i5 with integrated graphics and 8 GB of memory, using light graphics
@@ -75,13 +93,24 @@ Target minimum: a 5th-generation i5 with integrated graphics and 8 GB of memory,
 | Town center, barracks, stable… | `H`, `Ctrl+B`, `Ctrl+L`… (with Shift: select all of them) |
 | Control groups | `Ctrl+1`–`9`, then `1`–`9` |
 | Turn a gate while placing it | `Tab`, or drag |
-| Technology tree | `Ctrl+T` (`Cmd+T`), the button under the top bar, or Civilizations in the main menu |
+| Technology tree | `Ctrl+T` (`Cmd+T`), the icon beside Menu, or Civilizations in the main menu |
 | Chat to everyone / to allies | `Enter` / `Shift+Enter`; `Tab` switches while typing |
 | Signal a place to allies | `Ctrl+F` or the flag by the small map, then click the map or the small map |
 | Pause | in the menu, or `Shift+P` |
 | Trade, borders, building grid, performance | `F2`, `F6`, `F7`, `F9` |
+| Small trees, range of buildings | `F4`, `F8` |
 
 All of these except the control groups can be rebound under Settings → Keys, which also switches the command buttons to classic letters.
+
+### Maps
+
+Forty maps, each in four sizes, all different with every match. The classics: Open Plains, Great Lake, River Crossing, Arabia, Arena
+(every town begins behind stone walls), Islands, Gold Rush, Hideout, Acropolis, Four Lakes and Continental. The others are drawn after real
+places, from Panama, the Valley of Mexico and the Alps to the Nile, the Baltic in winter and the Silk Road. Mountains cannot be crossed
+except at their passes. Cliffs stop everybody too, but not arrows: whoever holds the top
+sees farther, shoots farther and hits harder, and the way up is around the ends. There are no transport ships, so on Islands armies wade the sandbars while ships fight for the sea around them.
+
+Settings has full screen, separate volumes, falling snow, and switches for small trees, a grid on the ground and the range of buildings.
 
 ### Worth knowing
 
@@ -119,7 +148,8 @@ All of these except the control groups can be rebound under Settings → Keys, w
 
 Save a match against the computer from its menu (`F10`). It is also saved every three minutes and when you leave or close
 the window; the last ten of these automatic saves are kept. Finished matches, online ones included, become replays:
-watch them paused or at 1, 2, 4 or 8 times the speed, seeing everything or only what one player saw (click a player in the list).
+watch them paused or at 1, 2, 4 or 8 times the speed, seeing everything or only what one player saw (click a player in the list). The list shows what everybody has: resources, population,
+villagers, soldiers and age. `ageofnations --watch` (`--teams` for two against two) gives the same view of a live match between computer players.
 Both are under **Saved matches and replays** in the main menu. The files can be passed on to friends; they lie in
 
 - Windows: `%APPDATA%\ageofnations\matches`
@@ -165,6 +195,8 @@ credentials are present, and it costs API credit:
     cargo run --release -p sim --bin arena -- balance 40    # win rate of every civilization
     cargo run --release -p sim --bin arena -- levels 24     # each difficulty against the next
     cargo run --release -p sim --bin arena -- growth 4      # population over time, 8 hard computers
+    cargo run --release -p sim --bin arena -- teams 3 4     # the same for teams of three; with --log FILE every match leaves a line
+    cargo run --release -p sim --bin arena -- even          # which soldiers win for the same money; mix: does the forecast agree
     cargo run --release -p client -- --smoke --server 127.0.0.1:4699    # plays, drops and rejoins online, then saves and replays
     cargo run --release -p client -- --open FILE --shot PICTURE.png     # a picture of a saved match or replay
     cargo test --release -p net -- --ignored --nocapture an_hour       # how long an hour with 8 players takes to load

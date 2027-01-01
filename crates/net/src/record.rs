@@ -101,7 +101,7 @@ mod tests {
     use sim::{Act, Kind, MapKind, Rng, Seat, Shape, Stance, FP};
 
     fn played(ticks: u32) -> (Head, Vec<Entry>, World) {
-        let setup = Setup { map: MapKind::Plains, seed: 5, pop: 200, seats: (0..3).map(|i| Seat { civ: i, team: i % 2, ai: [0, 2, 3][i as usize], boost: 0 }).collect() };
+        let setup = Setup { map: MapKind::Plains, size: Default::default(), seed: 5, pop: 200, seats: (0..3).map(|i| Seat { civ: i, team: i % 2, ai: [0, 2, 3][i as usize], boost: 0 }).collect() };
         let (mut w, mut log, mut r) = (World::new(&setup), vec![], Rng::new(1));
         while w.tick < ticks {
             let mut cmds = vec![];
@@ -197,7 +197,7 @@ mod tests {
     #[test]
     #[ignore]
     fn an_hour_with_eight_players_loads_in_time() {
-        let setup = |seed| Setup { map: sim::MAP_KINDS[seed as usize % 3], seed, pop: 500, seats: (0..8).map(|i| Seat { civ: i, team: i % 4, ai: 3, boost: 0 }).collect() };
+        let setup = |seed| Setup { map: sim::MAP_KINDS[seed as usize % 3], size: Default::default(), seed, pop: 500, seats: (0..8).map(|i| Seat { civ: i, team: i % 4, ai: 3, boost: 0 }).collect() };
         for seed in 1..=40 {
             let t = std::time::Instant::now();
             let mut w = World::new(&setup(seed));

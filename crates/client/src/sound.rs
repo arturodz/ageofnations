@@ -10,7 +10,7 @@ pub enum Sfx { Click, Clang, Thud, Arrow, Boom, Chop, Pick, Hammer, Alarm, Horn,
 const ALL: [Sfx; 27] = [Sfx::Click, Sfx::Clang, Sfx::Thud, Sfx::Arrow, Sfx::Boom, Sfx::Chop, Sfx::Pick, Sfx::Hammer, Sfx::Alarm, Sfx::Horn, Sfx::Done, Sfx::Coin, Sfx::Chant, Sfx::Capture, Sfx::Win, Sfx::Lose, Sfx::Shield, Sfx::Flesh, Sfx::Spear, Sfx::Hit, Sfx::Crossbow, Sfx::Sling, Sfx::Crash, Sfx::Hoof, Sfx::Flame, Sfx::Cry, Sfx::Neigh];
 
 /// Every sound with its takes, when each was last played, and which take that was.
-pub struct Audio { sounds: Vec<Vec<Sound>>, last: [(f64, usize); ALL.len()], pub volume: f32 }
+pub struct Audio { sounds: Vec<Vec<Sound>>, last: [(f64, usize); ALL.len()], volume: f32, alerts: f32 }
 
 pub fn wav(samples: &[f32], rate: u32, channels: u16) -> Vec<u8> {
     let n = samples.len() as u32 * 2;
@@ -59,27 +59,30 @@ fn synth(k: Sfx, take: usize) -> Vec<f32> {
 }
 
 impl Audio {
-    pub async fn new(volume: f32) -> Audio {
+    pub async fn new() -> Audio {
         let mut sounds = vec![];
         for k in ALL {
             let mut all = vec![];
             for take in 0..clash::takes(k) { if let Ok(s) = load_sound_from_bytes(&wav(&synth(k, take), RATE as u32, 1)).await { all.push(s) } }
             sounds.push(all);
         }
-        Audio { sounds, last: [(0.0, 0); ALL.len()], volume }
+        Audio { sounds, last: [(0.0, 0); ALL.len()], volume: 0.0, alerts: 0.0 }
     }
+    pub fn set(&mut self, cfg: &crate::Config) { (self.volume, self.alerts) = (cfg.master * cfg.volume, cfg.master * cfg.alerts) }
     /// `gain` falls with distance from the camera; the same sound never stacks up more than about 14 times a second.
     pub fn play(&mut self, k: Sfx, gain: f32) {
         let now = macroquad::time::get_time();
         let (at, before) = self.last[k as usize];
         let all = &self.sounds[k as usize];
-        if all.is_empty() || gain * self.volume < 0.02 || now - at < 0.07 { return }
+        // What tells the player something, not what happens on the field.
+        let volume = if matches!(k, Sfx::Click | Sfx::Alarm | Sfx::Horn | Sfx::Done | Sfx::Coin | Sfx::Capture | Sfx::Win | Sfx::Lose) { self.alerts } else { self.volume };
+        if all.is_empty() || gain * volume < 0.02 || now - at < 0.07 { return }
         // Any take but the last one, and never quite as loud.
         let dice = macroquad::rand::rand() as usize;
         let take = if all.len() > 1 { (before + 1 + dice % (all.len() - 1)) % all.len() } else { 0 };
         let level = if all.len() > 1 { 0.75 + (dice / 64 % 256) as f32 / 1024.0 } else { 1.0 };
         self.last[k as usize] = (now, take);
-        play_sound(&all[take], PlaySoundParams { looped: false, volume: (gain * level * self.volume).min(1.0) });
+        play_sound(&all[take], PlaySoundParams { looped: false, volume: (gain * level * volume).min(1.0) });
     }
 }
 

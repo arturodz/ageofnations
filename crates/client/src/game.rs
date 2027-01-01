@@ -59,8 +59,8 @@ pub struct Game {
     pub counts: ([i32; 4], i32),
     pub watch: bool,
     pub grid: bool,
-    /// The shortcut screen, while open.
-    pub shortcuts: Option<keys::Editor>,
+    /// The settings, while open.
+    pub settings: Option<crate::settings::Screen>,
     /// The technology tree, while open.
     pub tree: Option<Tree>,
     /// Last time and place an enemy hit something of ours.
@@ -77,6 +77,8 @@ pub struct Game {
     /// Every command of a match on this machine so far, or of the replay being watched.
     pub past: Vec<Entry>,
     pub replay: Option<Replay>,
+    /// A live match between computer players that this player only watches.
+    pub god: bool,
     /// When the match was started or opened, in seconds since 1970.
     pub began: u64,
     /// Tick of the last save, whether the player asks for one, whether the replay is written, and a save under way.
@@ -114,8 +116,8 @@ impl Game {
             me, names, link, view, mini: Mini::new(), sel: HashSet::new(), groups: Default::default(), page: Page::Main, placing: None, wall_from: None, gate_dir: 0, aiming: None,
             drag: None, line: None, last_click: (0.0, 0), last_group: (0.0, 0), hover: 0, hover_res: None, out: vec![], log: VecDeque::new(), alarm: None, last_alarm: -99.0,
             market: false, menu: false, stats: false, ended: None, hide_end: false, advisor: if llm && w.players.iter().any(|p| p.ai.is_some()) { Advisor::start() } else { None },
-            alpha: 0.0, leave: false, behind: 0, step_ms: 0.0, idle_at: 0, counts: ([0; 4], 0), w, watch: false, grid: false, shortcuts: None, tree: None, hit: (-99.0, 0.0, 0.0), mood: (Mood::Dawn, 0.0, 0.0),
-            talk: Chatter::default(), troops: vec![], pause: None, pauses: 0, setup: setup.clone(), past: vec![], replay: None, began: crate::saves::now(), saved: 0, save_now: false, filed: false, saving: None,
+            alpha: 0.0, leave: false, behind: 0, step_ms: 0.0, idle_at: 0, counts: ([0; 4], 0), w, watch: false, grid: false, settings: None, tree: None, hit: (-99.0, 0.0, 0.0), mood: (Mood::Dawn, 0.0, 0.0),
+            talk: Chatter::default(), troops: vec![], pause: None, pauses: 0, setup: setup.clone(), past: vec![], replay: None, god: false, began: crate::saves::now(), saved: 0, save_now: false, filed: false, saving: None,
         };
         let c = &CIVS[g.w.players[me as usize].civ];
         g.say(format!("You lead the {}. {}", c.name, c.play), GOLD_C);
@@ -153,12 +155,18 @@ impl Game {
     }
 
     /// Advances the match by real time.
+    /// Takes over the settings that count while playing.
+    pub fn heed(&mut self, cfg: &Config) {
+        (self.grid, self.stats) = (cfg.grid, cfg.stats);
+        (self.view.borders, self.view.shakes, self.view.bars) = (cfg.borders, cfg.shake, cfg.bars);
+        (self.view.small_trees, self.view.ranges, self.view.snowing) = (cfg.small_trees, cfg.ranges, cfg.snowing);
+    }
+
     pub fn update(&mut self, dt: f32, mut net: Option<&mut Client>, audio: &mut Audio, art: &Art) {
         if let Some(n) = net.as_deref_mut() { self.listen(n, audio) }
         if let Some(a) = &mut self.advisor { self.out.extend(a.poll(&self.w)) }
         let mut out = std::mem::take(&mut self.out);
-        // A spectator only looks.
-        if self.watch { out.clear() }
+        if self.watch || self.viewer() { out.clear() }
         let t0 = get_time();
         let before = self.w.tick;
         match (&mut self.link, net) {
@@ -215,14 +223,14 @@ impl Game {
             }
             return;
         }
-        let lost = !self.watch && !self.mine().alive;
+        let lost = !self.watch && !self.viewer() && !self.mine().alive;
         // Out of the match, but the allies have won it.
         if lost && self.ended == Some(false) && self.w.over == Some(self.mine().team) {
             (self.ended, self.hide_end) = (Some(true), false);
             audio.play(Sfx::Win, 1.0);
         }
         if self.ended.is_none() && (lost || self.w.over.is_some()) {
-            let won = self.watch || self.w.over == Some(self.mine().team);
+            let won = self.watch || self.viewer() || self.w.over == Some(self.mine().team);
             self.ended = Some(won);
             self.placing = None;
             audio.play(if won { Sfx::Win } else { Sfx::Lose }, 1.0);
@@ -345,7 +353,7 @@ impl Game {
                 }
                 self.view.fell(art, &self.w, *kind, *owner, *x, *y, *face);
             }
-            Event::Attacked { owner, x, y } if *owner == me && !self.watch && self.replay.is_none() => {
+            Event::Attacked { owner, x, y } if *owner == me && !self.watch && !self.viewer() => {
                 self.hit = (now, tile(*x), tile(*y));
                 self.alarm = Some((now, tile(*x), tile(*y)));
                 if now - self.last_alarm > 12.0 {
@@ -478,7 +486,9 @@ impl Game {
     /// Drops the dead and the lost from the groups.
     pub fn muster(&mut self) { let (w, me) = (&self.w, self.me); for g in &mut self.groups { g.retain(|id| w.get(*id).is_some_and(|e| e.owner == me)) } }
     pub fn afford(&self, c: &Cost) -> bool { (0..4).all(|r| self.mine().res[r] >= c[r]) }
-    /// Shows a replay from one player's side, or everything.
+    /// Only looks: at a replay, or at computer players.
+    pub fn viewer(&self) -> bool { self.god || self.replay.is_some() }
+    /// Shows the match from one player's side, or everything.
     pub fn look_as(&mut self, p: u8, watch: bool) {
         if p != self.me { self.sel.clear() }
         (self.me, self.watch) = (p, watch);
@@ -633,7 +643,7 @@ impl Game {
             if self.talk.aiming { self.talk.aiming = false } else if self.placing.is_some() || self.aiming.is_some() { self.placing = None; self.wall_from = None; self.aiming = None } else if self.page != Page::Main { self.page = Page::Main } else if self.market { self.market = false } else { self.menu = !self.menu }
         }
         if hit("menu") { self.menu = true }
-        if hit("signal") { self.talk.aiming = !self.talk.aiming && self.replay.is_none() }
+        if hit("signal") { self.talk.aiming = !self.talk.aiming && !self.viewer() }
         if hit("rotate") && self.placing.is_some_and(Kind::is_gate) { self.gate_dir = [4, 2, 1, 5, 0, 0][self.gate_dir as usize] }
         if hit("idle") { self.idle(|e| e.kind == Kind::Villager) }
         if hit("idle_army") { self.idle(|e| e.kind.is_military()) }
@@ -649,19 +659,18 @@ impl Game {
         }
         if hit("tree") { self.tree = Some(Tree::of(self, self.me)) }
         if hit("trade") { self.market = !self.market }
-        if hit("borders") { self.view.borders = !self.view.borders }
-        if hit("stats") { self.stats = !self.stats }
+        let replay = self.viewer();
         if let Link::Local { paused, speed, .. } = &mut self.link {
             if hit("pause") { *paused = !*paused }
-            let replay = self.replay.is_some();
             if hit("faster") { *speed = if replay { (*speed * 2.0).min(8.0) } else { (*speed + 0.25).min(4.0) } }
             if hit("slower") { *speed = if replay { (*speed / 2.0).max(1.0) } else { (*speed - 0.25).max(0.5) } }
         }
         if matches!(self.link, Link::Net { .. }) && hit("pause") { self.ask_pause() }
         let zoom = keys::held(cfg, "zoom_in") as i32 - keys::held(cfg, "zoom_out") as i32;
-        self.view.cam.zoom = (self.view.cam.zoom * (1.0 + zoom as f32 * get_frame_time().min(0.1) * 1.5)).clamp(0.34, 1.7);
-        if hit("grid") { cfg.grid = !cfg.grid; cfg.save() }
-        self.grid = cfg.grid;
+        self.view.cam.zoom = (self.view.cam.zoom * (1.0 + zoom as f32 * get_frame_time().min(0.1) * 1.5 * cfg.zoom)).clamp(0.34, 1.7);
+        let flip = ["grid", "borders", "stats", "small_trees", "ranges"].map(hit);
+        for (on, v) in flip.into_iter().zip([&mut cfg.grid, &mut cfg.borders, &mut cfg.stats, &mut cfg.small_trees, &mut cfg.ranges]) { *v ^= on }
+        if flip.contains(&true) { cfg.save() }
         let digits = [KeyCode::Key0, KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9];
         for (i, k) in digits.into_iter().enumerate() {
             if !is_key_pressed(k) { continue }
@@ -677,7 +686,7 @@ impl Game {
         }
         let cam = &mut self.view.cam;
         if d != Vec2::ZERO {
-            let d = d * 1100.0 * get_frame_time().min(0.1) / cam.zoom;
+            let d = d * 1100.0 * cfg.scroll * get_frame_time().min(0.1) / cam.zoom;
             cam.x += d.x / TW + d.y / TH;
             cam.y += d.y / TH - d.x / TW;
         }
@@ -697,7 +706,7 @@ impl Game {
         let wheel = mouse_wheel().1;
         if wheel != 0.0 && !covered {
             let before = self.view.cam.pick(&self.w.map, mouse);
-            self.view.cam.zoom = (self.view.cam.zoom * (1.0 + wheel.clamp(-3.0, 3.0) * 0.07)).clamp(0.34, 1.7);
+            self.view.cam.zoom = (self.view.cam.zoom * (1.0 + wheel.clamp(-3.0, 3.0) * 0.07 * cfg.zoom * if cfg.wheel_back { -1.0 } else { 1.0 })).clamp(0.34, 1.7);
             let after = self.view.cam.pick(&self.w.map, mouse);
             self.view.cam.x += before.x - after.x;
             self.view.cam.y += before.y - after.y;
@@ -747,6 +756,8 @@ impl Game {
             if let Some(a) = self.drag.take() {
                 if (a - mouse).length() > 6.0 { self.box_select(a, mouse, shift) } else {
                     let id = self.hover;
+                    // Whoever sees everything also gets the full panel of whatever is clicked.
+                    if let Some(o) = self.w.get(id).map(|e| e.owner).filter(|&o| self.viewer() && self.watch && o != self.me && (o as usize) < self.w.players.len()) { self.look_as(o, true) }
                     let again = id != 0 && self.last_click.1 != 0 && get_time() - self.last_click.0 < 0.35;
                     let kind = |i: u32| self.w.get(i).filter(|e| e.owner == self.me).map(|e| (e.kind, e.captive > 0));
                     if again && kind(id).is_some() && kind(id) == kind(self.last_click.1) {
@@ -764,7 +775,7 @@ impl Game {
             }
         }
         // Right button: click for the obvious order, drag to draw the battle line the troops form.
-        if is_mouse_button_pressed(MouseButton::Right) && !covered && self.replay.is_none() {
+        if is_mouse_button_pressed(MouseButton::Right) && !covered && !self.viewer() {
             if self.talk.aiming { self.talk.aiming = false } else if self.placing.is_some() || self.aiming.is_some() { self.placing = None; self.wall_from = None; self.aiming = None } else { self.line = Some(mouse) }
         }
         if is_mouse_button_released(MouseButton::Right) {

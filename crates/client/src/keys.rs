@@ -35,13 +35,13 @@ pub fn ctrl() -> bool { [KeyCode::LeftControl, KeyCode::RightControl, KeyCode::L
 pub fn shift() -> bool { is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift) }
 
 /// (id, what it does, default). Holding Shift with a "go to" key selects every building of that kind.
-pub const GENERAL: [(&str, &str, &str); 39] = [
+pub const GENERAL: [(&str, &str, &str); 41] = [
     ("idle", "Next idle villager", "."), ("idle_army", "Next idle soldier", ","), ("go_selected", "Go to selection", "Space"), ("go_alert", "Go to last alert", "Home"), ("delete", "Delete selected", "Delete"),
     ("go:Town Center", "Go to town center", "H"), ("go:Barracks", "Go to barracks", "Ctrl+B"), ("go:Archery Range", "Go to archery range", "Ctrl+A"), ("go:Stable", "Go to stable", "Ctrl+L"), ("go:Siege Workshop", "Go to siege workshop", "Ctrl+K"),
     ("go:Castle", "Go to castle", "Ctrl+V"), ("go:Monastery", "Go to monastery", "Ctrl+Y"), ("go:Dock", "Go to dock", "Ctrl+D"), ("go:Market", "Go to market", "Ctrl+M"), ("go:Blacksmith", "Go to blacksmith", "Ctrl+S"), ("go:Mill", "Go to mill", "Ctrl+I"),
     ("go:Lumber Camp", "Go to lumber camp", "Ctrl+Z"), ("go:Mining Camp", "Go to mining camp", "Ctrl+G"), ("go:Pasture", "Go to pasture", "Ctrl+P"),
     ("army", "Select all soldiers", "Ctrl+Shift+A"), ("trade", "Trade panel", "F2"), ("tree", "Technology tree", "Ctrl+T"), ("pause", "Pause", "Shift+P"), ("faster", "Faster (single player)", "="), ("slower", "Slower (single player)", "-"),
-    ("borders", "Show borders", "F6"), ("grid", "Show building grid", "F7"), ("stats", "Performance numbers", "F9"), ("menu", "Game menu", "F10"),
+    ("borders", "Show borders", "F6"), ("grid", "Show building grid", "F7"), ("small_trees", "Small trees", "F4"), ("ranges", "Range of buildings", "F8"), ("stats", "Performance numbers", "F9"), ("menu", "Game menu", "F10"),
     ("chat", "Chat to everyone", "Enter"), ("chat_allies", "Chat to allies", "Shift+Enter"), ("signal", "Signal a place to allies", "Ctrl+F"),
     ("rotate", "Turn a gate while placing it", "Tab"),
     ("left", "Scroll left", "Left"), ("right", "Scroll right", "Right"), ("up", "Scroll up", "Up"), ("down", "Scroll down", "Down"), ("zoom_in", "Zoom in", "PageUp"), ("zoom_out", "Zoom out", "PageDown"),

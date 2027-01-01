@@ -27,6 +27,13 @@ SHEEP = dict(
     ears=(.50, .97, .028, .11), earout=True, coat=(.62, .56, .45), points=(.10, .075, .055), tail=(-.50, .72, .20, .045), woolly=True,
     fore=(.25, .10, .50, .22, .17), hind=(-.32, .11, .52, .24, .20), thick=.55, hoof=.036, past=.07, mat="wool")
 
+ELEPHANT = dict(
+    body=[(-1.25, 1.75, .12, .16), (-1.15, 1.72, .40, .50), (-.85, 1.72, .60, .70), (-.40, 1.72, .68, .78), (.10, 1.75, .70, .80), (.55, 1.82, .64, .76), (.90, 1.90, .50, .60), (1.10, 1.95, .34, .42), (1.20, 1.98, .14, .18)],
+    neck=[(.80, 2.05), (1.10, 2.18), (1.32, 2.28)], neckr=[(.40, .50), (.34, .42), (.31, .38)],
+    head=[(1.12, 2.42), (1.28, 2.50), (1.50, 2.36), (1.68, 2.08), (1.74, 1.86)], headr=[(.18, .18), (.33, .35), (.31, .34), (.20, .22), (.15, .16)],
+    ears=(1.24, 2.40, .02, .04), coat=(.155, .135, .125), points=(.13, .11, .10), tail=(-1.25, 1.95, 1.05, .028),
+    fore=(.70, .33, 1.45, .68, .60), hind=(-.84, .33, 1.45, .68, .60), thick=1.0, hoof=.18, past=.12, mat="leather", column=([.34, .27, .215, .19], [.19, .165, .16, .175, .185]))
+
 def gait(ph, stride, kind="gallop"):
     """Hoof paths (x, z) for fore right, fore left, hind right, hind left, and how the trunk moves: bob, pitch."""
     off, duty, lift = {"gallop": ((.50, .36, .12, .0), .30, .24), "walk": ((.0, .5, .75, .25), .62, .09), "trot": ((.0, .5, .5, .0), .48, .12)}[kind]
@@ -97,8 +104,9 @@ def beast(m, b, hooves=STAND, nod=0., tail=0., turn=0., gear=(), fold=0., scale=
         fet = hoof + V(-.045 - .10 * bend, 0, b["past"] * (1 - .35 * bend))
         joint, fet = ik(top, fet, l1, l2, V(1, 0, .1) if i < 2 else V(-1, 0, .1))
         up = .085 if i < 2 else .115
-        m.tube(curve([at((x + (.02 if i < 2 else .03), s * (y - .02), z + .16 * z)), top, joint], 6, .25), ramp([0, .45, .8, 1], [up * 1.25, up, .060, .052], np.linspace(0, 1, 13)) * th, coat, mat if not b.get("woolly") else "coat", n=10)
-        m.tube([joint, lerp(joint, fet, .25), lerp(joint, fet, .75), fet, hoof + V(0, 0, .012)], np.array([.054, .037, .034, .042, .040]) * th, lambda t, j: tuple(lerp(np.array(coat if not b.get("woolly") else pts), np.array(pts), min(1, t * 1.6))), "coat", n=9)
+        thigh, shin = b.get("column") or ([up * 1.25, up, .060, .052], [.054, .037, .034, .042, .040])
+        m.tube(curve([at((x + (.02 if i < 2 else .03), s * (y - .02), z + .16 * z)), top, joint], 6, .25), ramp([0, .45, .8, 1], thigh, np.linspace(0, 1, 13)) * th, coat, mat if not b.get("woolly") else "coat", n=10)
+        m.tube([joint, lerp(joint, fet, .25), lerp(joint, fet, .75), fet, hoof + V(0, 0, .012)], np.array(shin) * th, lambda t, j: tuple(lerp(np.array(coat if not b.get("woolly") else pts), np.array(pts), min(1, t * 1.6))), "coat", n=9)
         m.turned(hoof - V(0, 0, b["hoof"]), pitch(35 * bend), [(b["hoof"] * 1.0, 0), (b["hoof"] * 1.02, .015), (b["hoof"] * .78, b["hoof"] * 1.1)], (.06, .045, .035), "horn", 10)
     J = dict(at=at, T=T, fwd=fwd, HR=HR, b=b, sway=tail, bob=bob, top=b["body"][4][1] + b["body"][4][3] + (.20 if "hump" in b else 0))
     for g in gear: g(m, J)

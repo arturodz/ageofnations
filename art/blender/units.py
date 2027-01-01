@@ -175,8 +175,10 @@ def soldier(name):
         b = P(FREE, hR=g(.30, -.24, .0), wdir=g(.02, .02, 1), wup=g(1, 0, 0), hL=g(.24, .10, -.12)); swing = (.10, .12)
         lo, hi = P(b, lean=4., hL=g(.30, .28, .16), hR=g(.32, -.26, .14)), P(b, lean=-7., nod=-16., hL=g(.24, .36, .46), hR=g(.26, -.32, .38), wdir=g(.12, -.08, .99))
         att = cycle(8, lambda t: P(mix(lo, hi, .5 - .5 * np.cos(2 * np.pi * t)), bend=5 * np.sin(2 * np.pi * t), sway=np.sin(2 * np.pi * t)))
-    stride = 1.25 if name == "monk" else 1.62
-    walks = cycle(8, lambda t: walk(t, b, stride, .8, arms=swing, lift=.08 if name == "monk" else .11))
+    return on_foot(name, w, b, att, 1.25 if name == "monk" else 1.62, swing, fwd, .08 if name == "monk" else .11)
+
+def on_foot(name, w, b, att, stride=1.62, swing=(.35, .30), fwd=False, lift=.11):
+    walks = cycle(8, lambda t: walk(t, b, stride, .8, arms=swing, lift=lift))
     clips = [("idle", idle(b)), ("walk", walks), ("attack", att), ("die", fall(b, fwd))]
     return [(c, [person_mesh(name, w, p) for p in ps]) for c, ps in clips], dict(stride=stride)
 
@@ -200,10 +202,11 @@ def villager(name):
     out.append(("die", [person_mesh(name, w, p) for p in fall(b, fem)]))
     return out, dict(stride=stride)
 
-def rider(name):
+def rider(name, base=None, att=None):
     (b, gear), w, g = MOUNT[name], WEAR[name], V
     k = .90 if "hump" in b else 1.0
-    if name in ("horse_archer", "mangudai"):
+    if att: pass
+    elif name in ("horse_archer", "mangudai"):
         base = P(FREE, hL=g(.26, .28, -.20), hR=g(.26, -.12, -.24), wdir=g(.92, .2, .25), wup=g(.25, 0, .97), load=0.); att = draw_bow(base, .04)[1]
     elif name == "mameluke": base = P(FREE, hR=g(.20, -.30, -.10), wdir=g(.35, -.1, .93), wup=g(.93, 0, -.35), hL=g(.28, .12, -.24)); att = [P(p, wdir=d, wup=unit(g(d[2], 0, -d[0]))) for p, d in zip(hurl(base)[1], map(unit, [g(.4, 0, .9), g(-.2, 0, 1), g(-.7, 0, .7), g(1, 0, 0), g(.7, .4, -.5), g(.7, 0, .3), g(.4, 0, .9)]))]
     else:
@@ -302,6 +305,17 @@ def paintings(tags):
     def load(): return {t: (images.get(f) or images.setdefault(f, stage.load_paint(f)), *rest) for t, (f, *rest) in out.items()}
     return load
 
+def render(name, make, cell, px, size, paint=paintings):
+    (w, h, foot), (clips, info) = cell, make(name)
+    meshes = [m for _, ms in clips for m in ms]
+    tags = {t for m in meshes for t, _ in m.parts if t}
+    stage.LAID.clear()
+    stage.sheet(name, meshes, cell=(w, h), foot=foot, px=px, paint=paint(tags))
+    # `stride`: tiles covered in one cycle of the walk. `scale`: from atlas pixels to the game's 128 to a tile.
+    with open(os.path.join(stage.RAW, name + ".txt"), "w") as f:
+        f.write(f"cell {round(w * px)} {round(h * px)} {round(foot * px)}\nstride {info['stride'] * SHOWN * size / (128 / 2 ** .5):.3f}\nscale {SHOWN * size / px:.3f}\n")
+        for c, ms in clips: f.write(f"clip {c} {len(ms)}\n")
+
 if __name__ == "__main__":
     a = sys.argv[sys.argv.index("--") + 1:]
     if a[:1] == ["cards"]:
@@ -312,14 +326,4 @@ if __name__ == "__main__":
             if f in done: continue
             done.add(f); stage.cards([(ref_of(n), scale_of(n)) for n in names], os.path.join(PAINT, f + ".card.png"), size)
         sys.exit()
-    for name in a or ALL:
-        make, (w, h, foot), px, size = ALL[name]
-        clips, info = make(name)
-        meshes = [m for _, ms in clips for m in ms]
-        tags = {t for m in meshes for t, _ in m.parts if t}
-        stage.LAID.clear()
-        stage.sheet(name, meshes, cell=(w, h), foot=foot, px=px, paint=paintings(tags))
-        # `stride`: tiles covered in one cycle of the walk. `scale`: from atlas pixels to the game's 128 to a tile.
-        with open(os.path.join(stage.RAW, name + ".txt"), "w") as f:
-            f.write(f"cell {round(w * px)} {round(h * px)} {round(foot * px)}\nstride {info['stride'] * SHOWN * size / (128 / 2 ** .5):.3f}\nscale {SHOWN * size / px:.3f}\n")
-            for c, ms in clips: f.write(f"clip {c} {len(ms)}\n")
+    for name in a or ALL: render(name, *ALL[name])

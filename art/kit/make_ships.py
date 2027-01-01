@@ -2,7 +2,7 @@
   guide  render the model in 8 directions     paint  have Codex paint all eight in one picture
   fit    lay each painting on its model       look   the finished ship on water, art/kit/work/ships_SHIP/look.png
   all    the four in turn
-SHIP is fishing, galley, fire or demolition. Written to art/ships/: SHIP_DIR.png (magenta = team cloth), SHIP_DIR.height.png (height above
+SHIP is a name in ships.py. Written to art/ships/: SHIP_DIR.png (magenta = team cloth), SHIP_DIR.height.png (height above
 the water, 255 = 4 tiles, 0 = at or below the waterline) and in ships.txt: name direction px_per_tile anchor_x anchor_y
 (128 px per tile in the game; anchor = centre of the hull at the waterline). Direction 0 faces the viewer, then clockwise from above: 2 left, 4 away, 6 right."""
 import sys, os, json, math, subprocess
@@ -64,6 +64,7 @@ def fit():
             if known.all(): break
             m=np.asarray(Image.fromarray(hh.astype('uint8')).filter(ImageFilter.MaxFilter(3))); kn=np.asarray(Image.fromarray((known*255).astype('uint8')).filter(ImageFilter.MaxFilter(3)))>0; hh=np.where(known,hh,m); known=kn
         ys,xs=np.nonzero(c[...,3]>8); x0,y0,x1,y1=xs.min(),ys.min(),xs.max()+1,ys.max()+1
+        cloth=np.clip((c[...,2]-c[...,1])/np.maximum(c[...,0],1)*4-.2,0,1); c[...,2]+=(np.maximum(c[...,0],c[...,2])-c[...,2])*cloth     # crimson cloth would look violet on a blue player
         Image.fromarray(c.astype('uint8')).crop((x0,y0,x1,y1)).save(f'{OUT}/{name}_{d}.png'); Image.fromarray(np.where(c[...,3]>8,hh,0).astype('uint8')).crop((x0,y0,x1,y1)).save(f'{OUT}/{name}_{d}.height.png')
         txt.append(f"{name} {d} {ppu*2**.5:.2f} {CW/2-J['mid'][d][0]*ppu-x0:.1f} {CH/2+J['mid'][d][1]*ppu-y0:.1f}"); print(name,d,f'match {v:.3f} scale {k:.2f}','' if v>.86 else '  <-- POOR')
     f=f'{OUT}/ships.txt'; old=[l for l in open(f).read().split('\n') if l and l.split()[0]!=name] if os.path.exists(f) else []; open(f,'w').write('\n'.join(sorted(old+txt))+'\n')

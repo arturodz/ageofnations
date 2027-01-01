@@ -85,3 +85,9 @@ Take the rendered frames of art/raw/units (work/motion), 8 columns x 4 rows per 
 to 1536x1024 on light blue (169,212,255); ask for "a finished, detailed figure over each one in place: same position, same size, same
 outline, same limb positions, same turn of head and body". The painter keeps every pose. It drifts from magenta toward
 crimson, so take the team-colour mask from the 3D frame, not from the painting.
+
+The special units of the later peoples and the trade cart are figures in `art/blender/specials.py` (plain colours, no painted
+cards): render into a folder of your own, `Blender -b -P art/blender/specials.py -- OUT [NAME...]`, then
+`art/kit/paint_units.py OUT PAINTED WORK [NAME...]`. A special unit's sheet goes to `art/raw/special`, the trade cart's to
+`art/raw/units`. What helped: a crop for every picture instead of one for the whole movement, so that a long lance does not
+make all figures small; and telling the painter that figures fill only a part of their cell, or it enlarges the fallen ones.

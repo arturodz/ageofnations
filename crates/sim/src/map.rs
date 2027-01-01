@@ -1,15 +1,5 @@
 //! Terrain, resources on the ground, and random map generation.
-use crate::data::*;
-use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub enum MapKind { Plains, Lake, River }
-pub const MAP_KINDS: [MapKind; 3] = [MapKind::Plains, MapKind::Lake, MapKind::River];
-impl MapKind {
-    pub fn name(self) -> &'static str {
-        match self { MapKind::Plains => "Open Plains", MapKind::Lake => "Great Lake", MapKind::River => "River Crossing" }
-    }
-}
+use crate::{data::*, lands::{self, *}};
 
 pub const GRASS: u8 = 0;
 pub const DIRT: u8 = 1;
@@ -26,6 +16,10 @@ pub const R_GOLD: u8 = 3;
 pub const R_STONE: u8 = 4;
 pub const R_FISH: u8 = 5;
 pub const R_GAME: u8 = 6;
+/// A mountain: nobody passes and nothing can be had from it.
+pub const R_ROCK: u8 = 7;
+/// The face of a cliff: nobody passes, but arrows and eyes do. The ground on one side lies far above the other.
+pub const R_CLIFF: u8 = 8;
 /// Stockpile that each ground resource feeds.
 pub fn stock_of(r: u8) -> usize {
     match r { R_TREE => WOOD, R_GOLD => GOLD, R_STONE => STONE, _ => FOOD }
@@ -81,6 +75,8 @@ pub struct Map {
     pub gate: Vec<u8>,
     /// Ground height at tile corners, (n + 1) squared.
     pub height: Vec<u8>,
+    /// `MILD`, `SNOW`, `DRY` or `LUSH`.
+    pub climate: Vec<u8>,
     /// Trees around each tile, for cover.
     pub cover: Vec<u8>,
     /// Bumped whenever walkability changes.
@@ -176,9 +172,9 @@ pub const SHUT: u8 = 32;
 pub const BOLTED: u8 = 16;
 
 /// Returns the map and one town center corner tile per start position.
-pub fn generate(kind: MapKind, players: usize, seed: u64) -> (Map, Vec<(i32, i32)>) {
+pub fn generate(kind: MapKind, size: Size, players: usize, seed: u64) -> (Map, Vec<(i32, i32)>) {
     for attempt in 0.. {
-        let (map, starts) = attempt_map(kind, players, seed.wrapping_add(attempt));
+        let (map, starts) = attempt_map(kind, size, players, seed.wrapping_add(attempt));
         if connected(&map, &starts) || attempt > 20 {
             return (map, starts);
         }
@@ -186,26 +182,25 @@ pub fn generate(kind: MapKind, players: usize, seed: u64) -> (Map, Vec<(i32, i32
     unreachable!()
 }
 
-fn attempt_map(kind: MapKind, players: usize, seed: u64) -> (Map, Vec<(i32, i32)>) {
+fn attempt_map(kind: MapKind, size: Size, players: usize, seed: u64) -> (Map, Vec<(i32, i32)>) {
     let mut rng = Rng::new(seed);
-    let n = match players { 0..=2 => 100, 3..=4 => 132, 5..=6 => 156, _ => 176 };
+    let n = size.tiles(players);
     let nn = (n * n) as usize;
     let mut m = Map {
         n, terrain: vec![GRASS; nn], res: vec![0; nn], amount: vec![0; nn], forest: vec![false; nn], deep: vec![false; nn], occ: vec![0; nn], gate: vec![0; nn],
-        height: vec![0; ((n + 1) * (n + 1)) as usize], cover: vec![0; nn], version: 1,
+        height: vec![0; ((n + 1) * (n + 1)) as usize], cover: vec![0; nn], climate: vec![MILD; nn], version: 1,
     };
     let c = n / 2;
     let step = 32 / players.max(1) as i32;
     let turn = if players % 4 == 0 { step / 2 } else { 0 };
     let radius = n * 35 / 100;
-    let starts: Vec<(i32, i32)> = (0..players as i32)
+    let mut starts: Vec<(i32, i32)> = (0..players as i32)
         .map(|i| {
             // 32 divides evenly only for powers of two; spread the remainder.
             let a = i * 32 / players as i32 + turn;
             (c + radius * cos32(a) / 1024 - 2, c + radius * sin32(a) / 1024 - 2)
         })
         .collect();
-    let far = |x: i32, y: i32, d: i32| starts.iter().all(|s| (s.0 + 2 - x).pow(2) + (s.1 + 2 - y).pow(2) > d * d);
 
     // Dirt patches
     for _ in 0..n / 3 {
@@ -215,6 +210,8 @@ fn attempt_map(kind: MapKind, players: usize, seed: u64) -> (Map, Vec<(i32, i32)
     // Water
     let wobble: Vec<i32> = (0..32).scan(0, |w, _| { *w = (*w * 3 / 4 + rng.range(-2, 2)).clamp(-4, 4); Some(*w) }).collect();
     let mut fish_spots = vec![];
+    // Mountains of the drawn maps, and gold where the drawing wants it.
+    let (mut high, mut lodes) = (vec![], vec![]);
     match kind {
         MapKind::Plains => {}
         MapKind::Lake => {
@@ -243,13 +240,36 @@ fn attempt_map(kind: MapKind, players: usize, seed: u64) -> (Map, Vec<(i32, i32)
             }
             for _ in 0..players * 7 { fish_spots.push((c + rng.range(-w, w), rng.below(n))) }
         }
+        _ if { let towns: Vec<_> = starts.iter().map(|s| (s.0 + 2, s.1 + 2)).collect(); lands::classic(&mut m, kind, &towns, seed).map(|l| (high, lodes) = l).is_some() } => {}
+        _ => {
+            (high, lodes) = lands::paint(&mut m, kind, seed);
+            starts = lands::settle(&m, players, &mut rng);
+            lands::join(&mut m, &starts, &mut high);
+            // Room for a town.
+            for s in &starts { for (x, y) in (-7..12).flat_map(|b| (-7..12).map(move |a| (s.0 + a, s.1 + b))) {
+                if !m.inside(x, y) || (x - s.0 - 2).pow(2) + (y - s.1 - 2).pow(2) > 72 { continue }
+                let t = m.idx(x, y);
+                if m.res[t] != R_NONE { m.clear_res(t) }
+                if m.terrain[t] >= WATER { m.terrain[t] = GRASS }
+            } }
+            // Farms and houses need a glade around it, and beyond that woods with gaps.
+            for s in &starts { for (x, y) in (-20..25).flat_map(|b| (-20..25).map(move |a| (s.0 + a, s.1 + b))) {
+                let d = (x - s.0 - 2).pow(2) + (y - s.1 - 2).pow(2);
+                if m.inside(x, y) && m.res[m.idx(x, y)] == R_TREE && (d < 14 * 14 || d < 22 * 22 && lands::noise(seed ^ 9, x, y, 7) < 560) { m.clear_res(m.idx(x, y)) }
+            } }
+        }
     }
+    if !high.is_empty() {
+        let wet: Vec<usize> = (0..nn).filter(|&t| m.terrain[t] == WATER).collect();
+        if !wet.is_empty() { for _ in 0..(players as i32 * 7).max(wet.len() as i32 / 45) { fish_spots.push(m.xy(wet[rng.below(wet.len() as i32) as usize])) } }
+    }
+    let far = |x: i32, y: i32, d: i32| starts.iter().all(|s| (s.0 + 2 - x).pow(2) + (s.1 + 2 - y).pow(2) > d * d);
     for (x, y) in fish_spots { m.wildlife(x, y, R_FISH) }
 
     // Ridges are chains of hills, with low mounds between them; all kept off bases and water.
     let w = n + 1;
     let mut hills = vec![];
-    for _ in 0..n / 9 {
+    for _ in 0..if kind == MapKind::Arabia { n / 5 } else { n / 9 } {
         let (mut x, mut y, mut a) = (rng.below(n), rng.below(n), rng.below(32));
         for _ in 0..rng.range(1, 5) {
             hills.push((x, y, rng.range(5, 10), rng.range(14, 28)));
@@ -269,6 +289,12 @@ fn attempt_map(kind: MapKind, players: usize, seed: u64) -> (Map, Vec<(i32, i32)
             }
         }
     }
+    // Mountains stand on the corners of their tiles; towns lie below them, unless the hill is theirs.
+    for t in (0..high.len()).filter(|&t| high[t] > 0) {
+        let (x, y) = m.xy(t);
+        let below = starts.iter().map(|s| (isqrt(((s.0 + 2 - x).pow(2) + (s.1 + 2 - y).pow(2)) as i64) - 7) * 4).min().unwrap_or(99).max(if kind == MapKind::Acropolis { 99 } else { 0 });
+        for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] { let i = ((y + b) * w + x + a) as usize; m.height[i] = m.height[i].max(high[t].min(below) as u8) }
+    }
     for y in 0..=n {
         for x in 0..=n {
             let mut near = 9;
@@ -282,6 +308,8 @@ fn attempt_map(kind: MapKind, players: usize, seed: u64) -> (Map, Vec<(i32, i32)
         }
     }
 
+    if !lands::RANKED.contains(&kind) { for _ in 0..n * n / 1500 { for _ in 0..150 { if cliff(&mut m, &mut rng, &starts) { break } } } }
+
     // Every player gets the same deposits at the same distances, at angles shifted per player.
     for s in &starts {
         let (tx, ty) = (s.0 + 2, s.1 + 2);
@@ -291,8 +319,11 @@ fn attempt_map(kind: MapKind, players: usize, seed: u64) -> (Map, Vec<(i32, i32)
         for i in (1..8).rev() { angles.swap(i, rng.below(i as i32 + 1) as usize) }
         let plan = [(R_BERRY, 10, 8), (R_GOLD, 7, 11), (R_STONE, 5, 12), (R_TREE, 38, 15), (R_TREE, 38, 16), (R_TREE, 30, 15), (R_GOLD, 4, 17), (R_STONE, 4, 17)];
         for (i, (r, count, dist)) in plan.into_iter().enumerate() {
-            // Try further angles if water or the map edge is in the way.
-            for turn in 0..32 {
+            // Within the walls, where there are any.
+            let dist = if kind == MapKind::Arena { dist.min(12) } else { dist };
+            // Try further angles if water or the map edge is in the way, then nearer places.
+            for turn in 0..32 * 4 {
+                let dist = dist - turn / 32 * 2;
                 let a = angles[i] + turn;
                 // Forward gold and stone make map control matter.
                 let a = if i >= 6 { toward + if i == 6 { 3 } else { -3 } + turn } else { a };
@@ -309,18 +340,24 @@ fn attempt_map(kind: MapKind, players: usize, seed: u64) -> (Map, Vec<(i32, i32)
             m.put(tx + 7 * cos32(a) / 1024, ty + 7 * sin32(a) / 1024, R_TREE);
         }
     }
-    // Neutral forests and deposits
+    // Neutral forests and deposits. On the drawn maps gold lies only where one can walk to.
+    let reach = walkable(&m, starts[0]);
+    let more = (n as i64 * n as i64 * 4 * players as i64 / (Size::Standard.tiles(players) as i64).pow(2)) as usize;
+    for (x, y) in lodes {
+        let near = (0..nn).filter(|&t| reach[t] && m.res[t] == R_NONE && m.terrain[t] < WATER).min_by_key(|&t| { let p = m.xy(t); (p.0 - x).pow(2) + (p.1 - y).pow(2) });
+        if let Some((x, y)) = near.map(|t| m.xy(t)).filter(|p| far(p.0, p.1, 18)) { m.clump(&mut rng, x, y, R_GOLD, 6, &|_, _| true) }
+    }
     for i in 0..n / 4 + n * n / 400 {
         let (x, y) = (rng.below(n), rng.below(n));
         // Real woods first, then copses and lone trees.
         let count = if i < n / 4 { rng.range(24, 75) } else { rng.range(1, 5) };
         if far(x, y, 24) { m.clump(&mut rng, x, y, R_TREE, count, &|x, y| far(x, y, 14)) }
     }
-    for i in 0..players * 4 {
+    for i in 0..more {
         for _ in 0..30 {
             let (x, y) = (rng.below(n), rng.below(n));
-            if far(x, y, 22) && m.inside(x, y) && m.res[m.idx(x, y)] == R_NONE && m.terrain[m.idx(x, y)] < SAND {
-                m.clump(&mut rng, x, y, if i % 2 == 0 { R_GOLD } else { R_STONE }, 5, &|_, _| true);
+            if far(x, y, 22) && m.res[m.idx(x, y)] == R_NONE && m.terrain[m.idx(x, y)] < SAND && (high.is_empty() || reach[m.idx(x, y)]) {
+                m.clump(&mut rng, x, y, if i % 2 == 0 && kind != MapKind::GoldRush { R_GOLD } else { R_STONE }, 5, &|_, _| true);
                 break;
             }
         }
@@ -334,6 +371,62 @@ fn attempt_map(kind: MapKind, players: usize, seed: u64) -> (Map, Vec<(i32, i32)
     (m, starts)
 }
 
+/// Raises a cliff somewhere: a ledge that falls off steeply on one side and slopes away gently on the other, and that one can
+/// walk around at both ends. False if it does not fit there.
+fn cliff(m: &mut Map, rng: &mut Rng, starts: &[(i32, i32)]) -> bool {
+    const TALL: i32 = 30;
+    const BACK: i32 = 9;
+    let (n, w) = (m.n, m.n + 1);
+    // Down is towards the viewer (heading 4 of 32), more or less sideways: the ground would hide what stands behind it.
+    let down = 4 + rng.range(2, 7) * if rng.below(2) == 0 { 1 } else { -1 };
+    let mut line = vec![(rng.below(n) * 64, rng.below(n) * 64)];
+    let mut way = down + 8;
+    for _ in 0..rng.range(3, 7) {
+        let p = *line.last().unwrap();
+        line.push((p.0 + 3 * 64 * cos32(way) / 1024, p.1 + 3 * 64 * sin32(way) / 1024));
+        way = (way + rng.range(-1, 1)).clamp(down + 6, down + 10);
+    }
+    let (from, to) = (line[0], line[line.len() - 1]);
+    let along = |x: i32, y: i32| {
+        // The nearest stretch, how far beyond it a place lies uphill, and how far from the nearer end; all in 64ths of a tile.
+        let (i, d) = (0..line.len() - 1).map(|i| {
+            let (a, b) = (line[i], line[i + 1]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let t = (((x - a.0) * dx + (y - a.1) * dy) as i64 * 1024 / (dx * dx + dy * dy).max(1) as i64).clamp(0, 1024) as i32;
+            (i, isqrt(((x - a.0 - dx * t / 1024) as i64).pow(2) + ((y - a.1 - dy * t / 1024) as i64).pow(2)))
+        }).min_by_key(|p| p.1).unwrap();
+        let (a, b) = (line[i], line[i + 1]);
+        let up = (b.0 - a.0) as i64 * (y - a.1) as i64 - (b.1 - a.1) as i64 * (x - a.0) as i64 > 0;
+        let end = [from, to].iter().map(|e| isqrt(((x - e.0) as i64).pow(2) + ((y - e.1) as i64).pow(2))).min().unwrap();
+        (if up { d } else { -d }, end)
+    };
+    let (x0, x1) = (line.iter().map(|p| p.0).min().unwrap() / 64 - BACK - 2, line.iter().map(|p| p.0).max().unwrap() / 64 + BACK + 2);
+    let (y0, y1) = (line.iter().map(|p| p.1).min().unwrap() / 64 - BACK - 2, line.iter().map(|p| p.1).max().unwrap() / 64 + BACK + 2);
+    let mut rise = vec![];
+    for y in y0..=y1 { for x in x0..=x1 {
+        let (d, end) = along(x * 64, y * 64);
+        // Steep over a little more than one tile, then down again behind; lower towards the ends.
+        let h = (TALL * (d + 40).clamp(0, 80) / 80).min(TALL * (BACK * 64 - d).max(0) / (BACK * 64 - 40));
+        let h = h * end.min(3 * 64) / (3 * 64);
+        if h <= 0 { continue }
+        if x < 3 || y < 3 || x > n - 3 || y > n - 3 || starts.iter().any(|s| (s.0 + 2 - x).pow(2) + (s.1 + 2 - y).pow(2) < if h > 6 { 22 * 22 } else { 16 * 16 }) { return false }
+        // Not into water, mountains, other hills or another cliff.
+        for (a, b) in (-2..2).flat_map(|b| (-2..2).map(move |a| (x + a, y + b))) { if !m.inside(a, b) || m.terrain[m.idx(a, b)] >= SAND || m.res[m.idx(a, b)] >= R_ROCK { return false } }
+        if m.height[(y * w + x) as usize] > 12 { return false }
+        rise.push(((y * w + x) as usize, h as u8));
+    } }
+    let before = (m.height.clone(), m.res.clone());
+    for (i, h) in rise { m.height[i] = m.height[i].max(h) }
+    for y in y0.max(0)..=y1.min(n - 1) { for x in x0.max(0)..=x1.min(n - 1) {
+        let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(a, b)| m.height[((y + b) * w + x + a) as usize]);
+        if four.iter().max().unwrap() - four.iter().min().unwrap() >= 8 { let t = m.idx(x, y); if m.res[t] != R_NONE { m.clear_res(t) } m.res[t] = R_CLIFF }
+    } }
+    let ok = m.res.iter().zip(&before.1).filter(|(a, b)| **a == R_CLIFF && **b != R_CLIFF).count() >= 8 && connected(m, starts);
+    // Trees cleared on the way are few and stay away.
+    if !ok { m.height = before.0; for (r, old) in m.res.iter_mut().zip(before.1) { if *r == R_CLIFF { *r = if old == R_CLIFF { R_CLIFF } else { R_NONE } } } }
+    ok
+}
+
 fn blob(m: &mut Map, rng: &mut Rng, x: i32, y: i32, r: i32, f: impl Fn(&mut Map, usize)) {
     for yy in y - r..=y + r {
         for xx in x - r..=x + r {
@@ -345,9 +438,10 @@ fn blob(m: &mut Map, rng: &mut Rng, x: i32, y: i32, r: i32, f: impl Fn(&mut Map,
     }
 }
 
-fn connected(m: &Map, starts: &[(i32, i32)]) -> bool {
+/// Every tile one can walk to from a place.
+pub(crate) fn walkable(m: &Map, from: (i32, i32)) -> Vec<bool> {
     let mut seen = vec![false; m.terrain.len()];
-    let first = m.idx(starts[0].0, starts[0].1);
+    let first = m.idx(from.0, from.1);
     let mut stack = vec![first];
     seen[first] = true;
     while let Some(t) = stack.pop() {
@@ -359,5 +453,9 @@ fn connected(m: &Map, starts: &[(i32, i32)]) -> bool {
             }
         }
     }
+    seen
+}
+fn connected(m: &Map, starts: &[(i32, i32)]) -> bool {
+    let seen = walkable(m, starts[0]);
     starts.iter().all(|s| seen[m.idx(s.0, s.1)])
 }

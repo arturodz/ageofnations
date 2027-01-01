@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Age of Nations
+Comment=Real-time strategy through the ages
+Exec=ageofnations
+Icon=ageofnations
+Terminal=false
+Categories=Game;StrategyGame;
+StartupWMClass=ageofnations

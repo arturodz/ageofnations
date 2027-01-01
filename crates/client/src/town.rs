@@ -111,6 +111,7 @@ impl Art {
     pub fn block(&mut self, s: Spr, at: Vec2, scale: f32, color: Color, light: f32, charred: f32, part: Part) {
         let f = self.frame(s);
         let mode = 10.0 + part as i32 as f32 + charred.min(1.0) * 0.45 + self.page(s);
+        let light = light + 10.0 * self.snow;
         // Corners relative to the middle, in tile sides to the right and toward the viewer.
         let e = |x: f32, y: f32| vec4(light, mode, (x - f.ax) / 90.51, (y - f.ay) / 45.25);
         self.push(corners(self.bounds(s, at, scale, false)), self.uv(s, 0.0, false), color, [e(0.0, 0.0), e(f.w, 0.0), e(f.w, f.h), e(0.0, f.h)]);

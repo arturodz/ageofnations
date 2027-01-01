@@ -119,16 +119,24 @@ impl Client {
         for (_, b) in due { let _ = self.sock.send_to(&b, self.server); }
     }
 
+    /// Takes in one more round trip, given our clock as the server sent it back.
+    fn time(&mut self, clock: u32) {
+        if clock == 0 { return }
+        let rtt = (self.ms() as u32).saturating_sub(clock) as f32;
+        self.rtt_ms = if self.rtt_ms == 0.0 { rtt } else { self.rtt_ms * 0.9 + rtt * 0.1 };
+    }
+    fn ping(&self) -> u16 { if self.rtt_ms == 0.0 { 0 } else { self.rtt_ms.clamp(1.0, 9999.0) as u16 } }
+
     fn outgoing(&self) -> Vec<ToServer> {
         if self.token == 0 { return vec![ToServer::Hello { version: VERSION, cookie: self.cookie, secret: self.secret, session: self.session, name: self.name.clone() }] }
         let mut out = vec![];
         if self.in_game() {
             let mut size = 60;
             let cmds = self.cmds.iter().take_while(|c| { size += encode(*c).len(); size < PACKET }).cloned().collect();
-            out.push(ToServer::Play { token: self.token, entries: self.entries.len() as u32, turn: self.turns, cmds, clock: self.ms() as u32, hash: self.hash, winner: self.winner });
+            out.push(ToServer::Play { token: self.token, entries: self.entries.len() as u32, turn: self.turns, cmds, clock: self.ms() as u32, ping: self.ping(), hash: self.hash, winner: self.winner });
         }
         // Beside the commands during a match: a chat message must not hold them up.
-        if out.is_empty() || !self.reqs.is_empty() { out.push(ToServer::Lobby { token: self.token, reqs: self.reqs.iter().take(4).cloned().collect() }) }
+        if out.is_empty() || !self.reqs.is_empty() { out.push(ToServer::Lobby { token: self.token, reqs: self.reqs.iter().take(4).cloned().collect(), clock: self.ms() as u32, ping: self.ping() }) }
         out
     }
 
@@ -139,9 +147,10 @@ impl Client {
             ToClient::Challenge { cookie } => if cookie != self.cookie { (self.cookie, self.token, self.last_send) = (cookie, 0, None) },
             ToClient::Welcome { token } => { (self.token, self.seen, self.last_send) = (token, 0, None) }
             ToClient::Reject(why) => { self.error = why; if self.token != 0 { self.token = 0 } }
-            ToClient::Lobby { seq, ack, rating, waiting, room, error } => {
+            ToClient::Lobby { seq, ack, clock, rating, waiting, room, error } => {
                 if seq <= self.seen { return }
                 self.seen = seq;
+                self.time(clock);
                 while self.reqs.front().is_some_and(|r| r.0 <= ack) { self.reqs.pop_front(); }
                 // A new match (or none) means the old log is meaningless.
                 let game = |r: &Option<RoomView>| r.as_ref().and_then(|r| r.game.as_ref().map(|g| (r.code.clone(), g.seed)));
@@ -167,10 +176,7 @@ impl Client {
                     self.playout.arrived(turn, now);
                 }
                 while self.cmds.front().is_some_and(|c| c.0 <= ack) { self.cmds.pop_front(); }
-                if clock != 0 {
-                    let rtt = (self.ms() as u32).saturating_sub(clock) as f32;
-                    self.rtt_ms = if self.rtt_ms == 0.0 { rtt } else { self.rtt_ms * 0.9 + rtt * 0.1 };
-                }
+                self.time(clock);
                 self.online = online;
                 self.desync |= desync;
             }

@@ -377,7 +377,7 @@ impl World {
             }
             Act::Gather(t) => {
                 let t = t as usize;
-                if t >= self.map.res.len() || self.map.res[t] == R_NONE { return }
+                if t >= self.map.res.len() || matches!(self.map.res[t], R_NONE | R_ROCK | R_CLIFF) { return }
                 let r = self.map.res[t];
                 let crew: Vec<u32> = units.into_iter().filter(|&i| self.get(i).unwrap().kind == if r == R_FISH { Kind::FishingShip } else { Kind::Villager }).collect();
                 let Some(&first) = crew.first() else { return };

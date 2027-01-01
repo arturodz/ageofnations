@@ -1,0 +1,7 @@
+cell 197 170 71
+stride 1.099
+scale 1.170
+clip idle 4
+clip walk 8
+clip ore 8
+clip die 3

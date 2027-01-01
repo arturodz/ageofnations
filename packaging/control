@@ -1,0 +1,12 @@
+Package: ageofnations
+Version: @VERSION@
+Architecture: amd64
+Maintainer: Age of Nations contributors <ageofnations@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: libc6 (>= 2.35), libasound2 | libasound2t64, libgl1, libx11-6, libxi6, libxkbcommon0
+Section: games
+Priority: optional
+Homepage: https://github.com/arturodz/ageofnations
+Description: Real-time strategy through the ages
+ Build a town, raise armies and fight computer or online opponents
+ as one of 32 civilizations.

@@ -87,6 +87,12 @@ pub fn all() -> Vec<Art> {
         items("locks", 3, 1, "Painted square-ish game interface icons, bold and readable at tiny size, realistic painted style, not isometric:", &[
             ("i_lock", 64, "large closed iron padlock with a brass face and a dark keyhole"), ("i_unlock", 64, "the same iron padlock with a brass face, shackle clearly swung open to the side"), ("i_rotate", 64, "two curved golden arrows forming a circle"),
         ]),
+        items("allies", 2, 1, "Painted square-ish game interface icons, bold and readable at tiny size, realistic painted style, not isometric:", &[
+            ("i_give", 64, "an open hand in a mail sleeve handing a sword over, hilt first, to another open bare hand"), ("i_trade", 64, "two-wheeled wooden cart heaped with sacks and a chest, a gold coin in front of its wheel"),
+        ]),
+        items("chart", 1, 1, "One painted square-ish game interface icon, bold and readable at tiny size, realistic painted style, not isometric:", &[
+            ("i_tree", 64, "a chart of three rows: one large round gold medallion on top, thick gold bars branching down from it to two gold medallions, and from those to three gold medallions, very few big simple shapes, a small steel sword on the top medallion, nothing else"),
+        ]),
         items("wild", 3, 2, "Wild animals and fish, realistic:", &[
             ("game0", 80, "red deer stag standing"), ("game1", 76, "deer doe grazing"), ("game2", 80, "wild boar"),
             ("fish0", 84, "shoal of many tiny silver sardines leaping, small splash"), ("fish1", 90, "two large blue tuna leaping, splash"), ("fish2", 96, "big salmon shoal with orange-pink scales kept salmon-orange, splashing"),
@@ -103,6 +109,16 @@ pub fn all() -> Vec<Art> {
             ("tree0", 124, "old broad oak"), ("tree1", 104, "oak, taller and darker"), ("tree2", 86, "Scots pine with a bare reddish trunk and flat crown"),
             ("tree3", 88, "narrow dark spruce"), ("tree4", 100, "birch, white trunk, thin hanging twigs"), ("tree5", 116, "field maple, dull yellow-green"),
             ("tree6", 100, "spruce, broader, lower branches drooping"), ("tree7", 92, "slim ash tree, light crown"), ("tree8", 84, "young beech, bushy to the ground"),
+        ]), "Vegetation is matte, never glossy or bright."),
+        real(items("winter", 3, 3, "Nine complete single wild trees in deep winter, thick fresh white snow lying on top of every branch and on the upper left of the trunk, dark bark and dark needles showing underneath, airy irregular crowns with gaps, trunk flaring into a few roots at the bottom:", &[
+            ("winter0", 96, "narrow tall spruce laden with snow"), ("winter1", 112, "broad spruce, drooping lower branches heavy with snow"), ("winter2", 92, "Scots pine with a bare reddish trunk and flat snowy crown"),
+            ("winter3", 116, "old oak without leaves, snow along its bare branches"), ("winter4", 96, "birch without leaves, white trunk, thin frosted twigs"), ("winter5", 84, "young fir, bushy to the ground, half buried in snow on its branches"),
+            ("winter6", 88, "slim larch without needles, snow on its short twigs"), ("winter7", 104, "tall fir with layered snowy branches"), ("winter8", 82, "leafless hazel bush with many thin stems and snow in its forks"),
+        ]), "Snow is matte white with pale blue shade, never glittering."),
+        real(items("south", 3, 3, "Nine complete single wild trees and plants of hot countries, natural muted greens, airy irregular crowns with gaps, foot flaring into a few roots or old leaves at the bottom:", &[
+            ("palm0", 100, "tall date palm with a rough trunk and arching grey-green fronds"), ("palm1", 112, "leaning coconut palm with long drooping fronds"), ("palm2", 104, "group of two short fan palms"),
+            ("dry0", 128, "umbrella acacia with a wide flat thin crown"), ("dry1", 100, "old gnarled olive tree, silver-green"), ("dry2", 50, "slender dark cypress"),
+            ("jungle0", 116, "tall kapok jungle tree with buttress roots, dense rounded crown and hanging vines"), ("jungle1", 100, "banana plants, a dense clump of broad torn leaves"), ("cactus0", 76, "large prickly pear cactus, many flat grey-green pads"),
         ]), "Vegetation is matte, never glossy or bright."),
         // Rocks are made by art/kit/rocks.py; only the bushes of this sheet are used.
         real(items("ores", 3, 2, "Natural resources lying in the wild, each a low wide group with an irregular foot half sunk in earth and weeds:", &[
@@ -149,6 +165,9 @@ pub fn all() -> Vec<Art> {
         texture("t_dirt", "Dry packed earth, light brown, small pebbles, sparse grass tufts."),
         texture("t_sand", "Fine pale beach sand with faint ripples."),
         texture("t_water", "Calm deep sea water, blue-teal, gentle small ripples."),
+        texture("t_snow", "Fresh deep snow, soft wind-blown ripples, a few faint blue-grey hollows, a very few dry grass tips poking through."),
+        texture("t_dry", "Arid steppe soil, pale ochre and dusty tan sandy earth with tiny stones, sparse small tufts of bleached dead grass."),
+        texture("t_rock", "Bare weathered mountain rock seen up close on a steep slope: neutral grey-brown layered stone with irregular cracks, ledges, small fractured facets and a little scree in the cracks, matte, medium contrast, natural geology, no plants, no snow."),
         texture("t_farm", "Ploughed farm field with neat parallel vertical furrows and rows of young ripening wheat, golden green on brown soil."),
     ];
     // Made by art/kit/paint_walls.py.

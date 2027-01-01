@@ -44,7 +44,7 @@ mod tests {
     use super::*;
     #[test]
     fn farms_pack_around_a_mill() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         w.map.res.fill(R_NONE);
         for v in &mut w.vis { v.fill(1) }
         let (x, y) = (w.map.n / 2, w.map.n / 2);

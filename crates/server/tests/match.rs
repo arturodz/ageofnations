@@ -9,7 +9,7 @@ fn serve_with(longest_pause: Duration) -> String {
     let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
     let addr = sock.local_addr().unwrap().to_string();
     let mut s = Server::new(sock, None);
-    s.longest_pause = longest_pause;
+    (s.longest_pause, s.lead_in) = (longest_pause, Duration::ZERO);
     std::thread::spawn(|| s.run());
     addr
 }
@@ -269,4 +269,44 @@ fn chat_and_signals_reach_only_those_they_are_for_and_never_the_match() {
     all(&mut p, |p| heard(p[1]).iter().all(|l| matches!(l.2, Talk::Text(_))));
     assert!(p[0].net.entries.iter().all(|e| matches!(e.2, Command::Order { .. } | Command::Bell(_) | Command::Release { .. })), "talk never enters the log");
     agree(&p[0], &p[2], 1);
+}
+
+/// Everybody sees everybody's ping, in the lobby and in the match, and it is the way alone: not how long an answer lay around.
+#[test]
+fn pings_are_shared_and_true() {
+    let addr = serve();
+    let slow = Chaos { lag_ms: 60, ..Chaos::default() };
+    let (mut a, mut b) = (Peer::new(&addr, 11, Chaos::default()), Peer::new(&addr, 22, slow));
+    a.net.ask(LobbyReq::Create { map: MapKind::Plains, pop: 200 });
+    until(&mut [&mut a, &mut b], 5, |p| p[0].net.room.is_some());
+    let code = a.net.room.as_ref().unwrap().code.clone();
+    b.net.ask(LobbyReq::Join(code));
+    let told = |p: &Peer| p.net.room.as_ref().map(|r| r.seats.iter().map(|s| s.ping).collect::<Vec<_>>()).unwrap_or_default();
+    let true_ = |v: &[u16]| v.len() == 2 && (1..50).contains(&v[0]) && (100..190).contains(&v[1]);
+    until(&mut [&mut a, &mut b], 10, |p| true_(&told(p[0])) && true_(&told(p[1])));
+    b.net.ask(LobbyReq::Team(1));
+    until(&mut [&mut a, &mut b], 5, |p| p[0].net.room.as_ref().unwrap().seats[1].team == 1);
+    a.net.ask(LobbyReq::Start);
+    until(&mut [&mut a, &mut b], 20, |p| p.iter().all(|p| p.net.turns > 60));
+    assert!(true_(&told(&a)) && true_(&told(&b)), "{:?} {:?}", told(&a), told(&b));
+}
+
+/// A new match stands still while everybody loads, and then begins for all at once.
+#[test]
+fn a_match_waits_for_everybody_to_load() {
+    let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addr = sock.local_addr().unwrap().to_string();
+    let mut s = Server::new(sock, None);
+    s.lead_in = Duration::from_secs(2);
+    std::thread::spawn(|| s.run());
+    let t = Instant::now();
+    let mut a = Peer::new(&addr, 11, Chaos::default());
+    a.net.ask(LobbyReq::Create { map: MapKind::Plains, pop: 200 });
+    a.net.ask(LobbyReq::AddAi { level: 1 });
+    a.net.ask(LobbyReq::Start);
+    until(&mut [&mut a], 5, |p| p[0].net.in_game());
+    assert_eq!(a.net.room.as_ref().unwrap().pause.map(|p| (p.seat, p.resuming)), Some((START, true)));
+    until(&mut [&mut a], 10, |p| p[0].net.turns > 20);
+    assert!(t.elapsed() > Duration::from_secs(2));
+    until(&mut [&mut a], 5, |p| p[0].net.room.as_ref().unwrap().pause.is_none());
 }

@@ -21,6 +21,28 @@ pub struct Ui {
     pub tip: Vec<(String, Color)>,
     pub focus: u32,
     pub clicked_something: bool,
+    /// Where the slider being dragged lies.
+    slide: Option<(f32, f32)>,
+}
+
+/// The nearest whole number of steps, without the crumbs of adding up fractions.
+fn snap(v: f32, step: f32) -> f32 { let n = (1.0 / step).round(); (v * n).round() / n }
+
+/// A player's connection, ending at `at` on the baseline: bars for a glance, milliseconds for those who want to know.
+pub fn ping(ui: &Ui, art: &mut Art, at: Vec2, ms: u16, online: bool) {
+    let s = ui.s;
+    let (text, bars, c) = match ms { _ if !online => ("away".to_string(), 0, BAD), 0 => ("...".to_string(), 0, DIM), 1..=89 => (format!("{ms} ms"), 3, GOOD), 90..=199 => (format!("{ms} ms"), 2, GOLD_C), _ => (format!("{ms} ms"), 1, BAD) };
+    for i in 0..3 {
+        let h = (5.0 + 4.0 * i as f32) * s;
+        art.rect(at.x + (-14.0 + 5.0 * i as f32) * s, at.y - h, 3.5 * s, h, if i < bars { c } else { Color::new(0.35, 0.32, 0.28, 1.0) });
+    }
+    let w = art.width(&text, 14.0 * s, false);
+    art.text(&text, at.x - 19.0 * s - w, at.y, 14.0 * s, c, false);
+}
+
+#[test]
+fn sliders_stop_at_whole_steps() {
+    assert_eq!((snap(0.8499, 0.05), snap(0.774, 0.05), snap(2.5, 0.05)), (0.85, 0.75, 2.5));
 }
 
 /// Splits text into lines no wider than `width`, inside a word where nothing else helps.
@@ -44,7 +66,7 @@ pub fn wrap(art: &Art, text: &str, size: f32, width: f32) -> Vec<String> {
 
 impl Ui {
     pub fn new(user_scale: f32) -> Ui {
-        Ui { mouse: Vec2::ZERO, click: false, s: 1.0, user_scale, hot: vec![], old_hot: vec![], tip: vec![], focus: 0, clicked_something: false }
+        Ui { mouse: Vec2::ZERO, click: false, s: 1.0, user_scale, hot: vec![], old_hot: vec![], tip: vec![], focus: 0, clicked_something: false, slide: None }
     }
     pub fn begin(&mut self) {
         self.mouse = mouse_position().into();
@@ -53,6 +75,7 @@ impl Ui {
         self.old_hot = std::mem::take(&mut self.hot);
         self.tip.clear();
         self.clicked_something = false;
+        if !is_mouse_button_down(MouseButton::Left) { self.slide = None }
     }
     /// Whether the cursor is over an interface panel, judged by last frame's layout.
     pub fn covered(&self) -> bool { self.old_hot.iter().any(|r| r.contains(self.mouse)) }
@@ -92,6 +115,25 @@ impl Ui {
         let m = r.w * 0.07;
         art.icon(spr, Rect::new(r.x + m, r.y + m, r.w - 2.0 * m, r.h - 2.0 * m), Color { a: if on { 1.0 } else { 0.45 }, ..team }, if on { 1.0 } else { 0.6 });
         hit
+    }
+
+    pub fn dragging(&self) -> bool { self.slide.is_some() }
+    /// Moves `v` in steps between `low` and `high`, by a click or by dragging. Tells whether it changed.
+    pub fn slider(&mut self, art: &mut Art, r: Rect, v: &mut f32, low: f32, high: f32, step: f32) -> bool {
+        let (s, over) = (self.s, self.over(r));
+        let track = Rect::new(r.x + 9.0 * s, r.y + r.h / 2.0 - 3.0 * s, r.w - 18.0 * s, 6.0 * s);
+        let mut on = self.slide == Some((r.x, r.y));
+        if over && self.click { (self.slide, self.click, self.clicked_something, on) = (Some((r.x, r.y)), false, true, true) }
+        let old = *v;
+        if on { *v = snap(low + (high - low) * ((self.mouse.x - track.x) / track.w).clamp(0.0, 1.0), step) }
+        let k = ((*v - low) / (high - low)).clamp(0.0, 1.0);
+        art.rect(track.x, track.y, track.w, track.h, Color::new(0.05, 0.045, 0.04, 1.0));
+        art.rect(track.x, track.y, track.w * k, track.h, Color::new(0.62, 0.48, 0.22, 1.0));
+        art.frame_rect(track, 1.0, EDGE);
+        let knob = Rect::new(track.x + track.w * k - 7.0 * s, r.y + r.h / 2.0 - 12.0 * s, 14.0 * s, 24.0 * s);
+        art.rect(knob.x, knob.y, knob.w, knob.h, if on || over { GOLD_C } else { Color::new(0.72, 0.58, 0.30, 1.0) });
+        art.frame_rect(knob, 1.0, Color::new(0.12, 0.09, 0.05, 1.0));
+        *v != old
     }
 
     /// Text entry. `id` tells fields apart.

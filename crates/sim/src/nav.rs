@@ -200,7 +200,7 @@ impl Nav {
 /// The shared floods and the ring search find what a search over every connected tile would, also from a closed tile.
 #[test]
 fn closest_tile_matches_a_full_search() {
-    let mut m = crate::map::generate(crate::map::MapKind::River, 4, 5).0;
+    let mut m = crate::map::generate(crate::lands::MapKind::River, Default::default(), 4, 5).0;
     for i in 0..m.n { let t = m.idx(i, m.n / 3); m.occ[t] = 1 }
     let (mut nav, mut rng) = (Nav::default(), crate::map::Rng::new(9));
     for _ in 0..60 {

@@ -1,5 +1,5 @@
 //! World state and the tick loop.
-use crate::{ai::AiState, command::Command, data::*, garrison::Work, map::*, market::Market, nav::Nav};
+use crate::{ai::AiState, command::Command, data::*, garrison::Work, lands::{MapKind, Size}, map::*, market::Market, nav::Nav};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -182,6 +182,8 @@ pub struct Player {
     pub killed: i32,
     pub lost: i32,
     pub looted: i32,
+    /// Blows struck at soldiers: all of them, from the side, from behind, and from high ground.
+    pub blows: [i32; 4],
     pub boost: u8,
     /// Share of all land under control, in tenths of a percent.
     pub control: i32,
@@ -273,6 +275,7 @@ pub struct Seat {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Setup {
     pub map: MapKind,
+    pub size: Size,
     pub seed: u64,
     /// Population limit per player.
     pub pop: u16,
@@ -314,7 +317,7 @@ impl World {
         // Allies start next to each other.
         let mut by_team: Vec<usize> = (0..setup.seats.len()).collect();
         by_team.sort_by_key(|&i| setup.seats[i].team);
-        let (map, starts) = generate(setup.map, setup.seats.len(), setup.seed);
+        let (map, starts) = generate(setup.map, setup.size, setup.seats.len(), setup.seed);
         let teams = setup.seats.iter().map(|s| s.team as usize + 1).max().unwrap_or(1);
         let nn = map.terrain.len();
         let civ_of = |s: &Seat| (s.civ as usize).min(CIVS.len() - 1);
@@ -329,7 +332,7 @@ impl World {
             for r in 0..4 { res[r] = base[r] + CIVS[civ].start[r] }
             Player {
                 civ, allies, team: s.team, alive: true, res, age: 0, done: 0, pending: 0, gift: None, stats, eco, pop: 0, cap: 0, reseed: true, bell: false,
-                ai: (s.ai > 0).then(|| Box::new(AiState::new(s.ai))), gathered: [0; 4], killed: 0, lost: 0, looted: 0, boost: s.boost, control: 0, held: 0, fled: false,
+                ai: (s.ai > 0).then(|| Box::new(AiState::new(s.ai))), gathered: [0; 4], killed: 0, lost: 0, looted: 0, blows: [0; 4], boost: s.boost, control: 0, held: 0, fled: false,
             }
         }).collect::<Vec<_>>();
         let n = players.len();
@@ -346,6 +349,7 @@ impl World {
             w.add_unit(p as u8, if civ_has(w.players[p].civ, Kind::Scout) { Kind::Scout } else { Kind::Militia }, (x + 5) * FP, (y + 1) * FP);
             for i in 0..4 { w.add_unit(p as u8, Kind::Sheep, (x + i) * FP, (y - 1) * FP); }
         }
+        if setup.map == MapKind::Arena { w.fortify() }
         w.census();
         for t in 0..teams { w.look(t as u8) }
         w

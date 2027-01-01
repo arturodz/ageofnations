@@ -113,7 +113,7 @@ fn report(w: &World, team: u8) -> String {
 
 #[test]
 fn reports_hide_enemy_details() {
-    let w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 2, boost: 0 }).collect() });
+    let w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 2, boost: 0 }).collect() });
     let r = report(&w, 1);
     assert_eq!(r.matches("villagers").count(), 1, "{r}");
     assert!(r.contains("Player 0 (Britons, enemy)"));

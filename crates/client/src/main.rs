@@ -16,14 +16,19 @@ mod game;
 mod hud;
 mod keys;
 mod llm;
+mod loading;
+mod maps;
 mod menu;
 mod motion;
 #[cfg(target_os = "macos")]
 mod quiet;
+mod relief;
 mod music;
 mod orders;
 mod pile;
 mod saves;
+mod scenes;
+mod settings;
 mod sound;
 mod talk;
 mod town;
@@ -36,6 +41,7 @@ mod water;
 use art::*;
 use game::*;
 use macroquad::prelude::*;
+use loading::Loading;
 use menu::*;
 use net::Client;
 use serde::{Deserialize, Serialize};
@@ -49,10 +55,25 @@ pub struct Config {
     pub server: String,
     /// Identifies this installation to the server; it is what makes reconnecting automatic.
     secret: u64,
+    /// Everything, battle and work, alerts and clicks, music.
+    pub master: f32,
     pub volume: f32,
+    pub alerts: f32,
     pub music: f32,
     pub ui_scale: f32,
     pub edge_scroll: bool,
+    pub scroll: f32,
+    pub zoom: f32,
+    pub wheel_back: bool,
+    /// Of single player matches when they begin.
+    pub speed: f64,
+    pub vsync: bool,
+    pub bars: settings::Bars,
+    pub shake: bool,
+    /// Whether the pictures behind the menus move.
+    pub drift: bool,
+    pub borders: bool,
+    pub stats: bool,
     pub fullscreen: bool,
     /// None decides from the machine.
     pub low: Option<bool>,
@@ -62,6 +83,10 @@ pub struct Config {
     pub classic: bool,
     /// Always show the building grid.
     pub grid: bool,
+    /// See the fields of the same names in `View`.
+    pub small_trees: bool,
+    pub ranges: bool,
+    pub snowing: bool,
     #[serde(skip)]
     path: PathBuf,
     /// Folder for saved matches and replays.
@@ -74,9 +99,11 @@ fn folder(linux: &str, usual: &str) -> PathBuf {
     let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
     if cfg!(windows) { env("APPDATA") } else if cfg!(target_os = "macos") { env("HOME").map(|h| h.join("Library/Application Support")) } else { env(linux).or(env("HOME").map(|h| h.join(usual))) }.unwrap_or_default().join("ageofnations")
 }
+/// Alerts from before they had a volume of their own.
+const OLD: f32 = -1.0;
 impl Default for Config {
     fn default() -> Self {
-        Config { name: "Player".into(), server: format!("127.0.0.1:{}", net::PORT), secret: net::random(), volume: 0.75, music: 0.5, ui_scale: 1.0, edge_scroll: true, fullscreen: false, low: None, keys: BTreeMap::new(), classic: false, grid: false, path: PathBuf::new(), saves: PathBuf::new() }
+        Config { name: "Player".into(), server: format!("127.0.0.1:{}", net::PORT), secret: net::random(), master: 1.0, volume: 0.75, alerts: OLD, music: 0.5, ui_scale: 1.0, edge_scroll: true, scroll: 1.0, zoom: 1.0, wheel_back: false, speed: 1.0, vsync: true, bars: Default::default(), shake: true, drift: true, borders: true, stats: false, fullscreen: false, low: None, keys: BTreeMap::new(), classic: false, grid: false, small_trees: false, ranges: false, snowing: true, path: PathBuf::new(), saves: PathBuf::new() }
     }
 }
 impl Config {
@@ -86,10 +113,12 @@ impl Config {
         let path = folder("XDG_CONFIG_HOME", ".config").join(format!("settings{profile}.json"));
         let saves = folder("XDG_DATA_HOME", ".local/share").join(format!("matches{profile}"));
         let known = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Config>(&b).ok());
-        let c = Config { path, saves, ..known.clone().unwrap_or_default() };
+        let c = Config { path, saves, ..known.clone().unwrap_or_default().complete() };
         if known.is_none() { c.save() }
         c
     }
+    /// Alerts were as loud as everything else before they could be set.
+    fn complete(self) -> Config { Config { alerts: if self.alerts < 0.0 { self.volume } else { self.alerts }, ..self } }
     pub fn save(&self) {
         if let Some(d) = self.path.parent() { let _ = std::fs::create_dir_all(d); }
         if let Err(e) = std::fs::write(&self.path, serde_json::to_vec_pretty(self).unwrap()) { eprintln!("Settings were not saved: {e}") }
@@ -112,10 +141,17 @@ fn conf() -> macroquad::conf::Conf {
     let cfg = Config::load(&arg("--profile").unwrap_or_default());
     // A size given by hand is meant in pixels of the screen.
     let (w, h) = arg("--size").and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).unwrap_or((1366, 768));
+    // 16, 32 and 64 pixels wide, one after the other.
+    let icon = include_bytes!("../../../packaging/icon.rgba");
+    let (small, rest) = icon.split_at(16 * 16 * 4);
+    let (medium, big) = rest.split_at(32 * 32 * 4);
+    let icon = macroquad::miniquad::conf::Icon { small: small.try_into().unwrap(), medium: medium.try_into().unwrap(), big: big.try_into().unwrap() };
     macroquad::conf::Conf {
         miniquad_conf: Conf {
+            // A Mac shows the sharper one of the app itself.
+            icon: (!cfg!(target_os = "macos")).then_some(icon),
             window_title: "Age of Nations".into(), window_width: w, window_height: h, high_dpi: !is_low(&cfg) && arg("--size").is_none(), fullscreen: cfg.fullscreen,
-            platform: macroquad::miniquad::conf::Platform { swap_interval: Some(if flag("--bench") { 0 } else { 1 }), linux_wm_class: "ageofnations", ..Default::default() },
+            platform: macroquad::miniquad::conf::Platform { swap_interval: Some(if flag("--bench") || !cfg.vsync { 0 } else { 1 }), linux_wm_class: "ageofnations", ..Default::default() },
             ..Default::default()
         },
         draw_call_vertex_capacity: 6000, draw_call_index_capacity: 9000, ..Default::default()
@@ -126,22 +162,24 @@ fn conf() -> macroquad::conf::Conf {
 async fn main() {
     let mut cfg = Config::load(&arg("--profile").unwrap_or_default());
     if let Some(s) = arg("--server") { cfg.server = s }
-    clear_background(BLACK);
-    draw_text("Loading...", 40.0, 60.0, 32.0, WHITE);
-    next_frame().await;
+    // A different picture each time, there before anything else is loaded.
+    let mut scenes = scenes::Scenes::new(is_low(&cfg), arg("--scene").and_then(|n| n.parse().ok()).unwrap_or(macroquad::miniquad::date::now() as usize));
+    if ["--bench", "--smoke", "--shot", "--soundtrack"].into_iter().all(|f| !flag(f)) { scenes.draw(None, false, 0.0, 0.25); next_frame().await }
     if let Some(dir) = arg("--soundtrack") {
         for (i, m) in music::MOODS.into_iter().enumerate() { std::fs::write(PathBuf::from(&dir).join(format!("{} {}.wav", i + 1, music::title(m))), music::record(m, i % 8)).expect("could not write the song") }
         std::process::exit(0);
     }
     let mut art = Art::load(is_low(&cfg));
-    let mut audio = sound::Audio::new(if flag("--bench") || flag("--shot") { 0.0 } else { cfg.volume }).await;
+    let mut audio = sound::Audio::new().await;
+    if !flag("--bench") && !flag("--shot") { audio.set(&cfg) }
     if flag("--smoke") { return smoke(&mut art, &mut audio, cfg).await }
     if flag("--bench") { return bench(&mut art, &mut audio, cfg).await }
-    if let Some(f) = arg("--shot") { return shot(&mut art, &mut audio, cfg, &f).await }
+    if let Some(f) = arg("--shot") { return shot(&mut art, &mut audio, cfg, &f, &mut scenes).await }
     let mut tunes = music::Music::default();
     let mut ui = ui::Ui::new(cfg.ui_scale);
     let mut menu = Menu::new();
     let mut net: Option<Client> = None;
+    let mut loading: Option<Loading> = None;
     let mut game: Option<Game> = if flag("--watch") { Some(spectate(&mut art).await) } else { None };
     // Online matches already left on purpose, so the lobby does not pull the player straight back in.
     let mut left: Option<u64> = None;
@@ -153,9 +191,16 @@ async fn main() {
         if let Some(n) = &mut net { n.poll() }
         if game.is_none() {
             game = net.as_ref().and_then(|n| online_game(n, left, menu.llm));
+            if game.is_some() { loading = Some(Loading::new()) }
         }
         if let Some(g) = &mut game {
-            frame(g, &mut ui, &mut art, &mut audio, &mut cfg, net.as_mut(), dt);
+            if loading.is_none() && Loading::needed(g) { loading = Some(Loading::new()) }
+            if let Some(l) = &mut loading {
+                // An online match runs on, and is caught up with behind the picture.
+                if matches!(g.link, Link::Net { .. }) { g.update(dt, net.as_mut(), &mut audio, &art) }
+                clear_background(BLACK);
+                if !l.draw(g, &mut ui, &mut art, &mut scenes, &cfg, net.as_ref()) { loading = None; scenes.next() }
+            } else { frame(g, &mut ui, &mut art, &mut audio, &mut cfg, net.as_mut(), dt) }
             let online = matches!(g.link, Link::Net { .. });
             let gone = online && net.as_ref().is_some_and(|n| n.connected() && !n.in_game());
             let quit = is_quit_requested();
@@ -166,17 +211,19 @@ async fn main() {
                     if g.ended.is_some() { left = net.as_ref().and_then(|n| n.room.as_ref()?.game.as_ref().map(|s| s.seed)); if let Some(n) = &mut net { n.ask(net::LobbyReq::Leave) } } else { net = None; menu.tab = Tab::Home }
                 }
                 game = None;
+                loading = None;
                 ui.focus = 0;
             }
             if quit { drop(net); std::process::exit(0) }
         } else {
-            match menu.draw(&mut ui, &mut art, &mut audio, &mut cfg, &mut net) {
+            match menu.draw(&mut ui, &mut art, &mut audio, &mut cfg, &mut net, &mut scenes) {
                 Go::Solo(setup, llm) => {
                     menu.note.clear();
                     let names = setup.seats.iter().enumerate().map(|(i, s)| if i == 0 { cfg.name.clone() } else { format!("{} AI", CIVS[s.civ as usize].name) }).collect();
-                    game = Some(Game::new(&setup, 0, names, Link::Local { acc: 0.0, speed: 1.0, paused: false, pending: vec![] }, llm));
+                    game = Some(Game::new(&setup, 0, names, Link::Local { acc: 0.0, speed: cfg.speed, paused: false, pending: vec![] }, llm));
+                    loading = Some(Loading::new());
                 }
-                Go::Open(o, llm) => { menu.note.clear(); game = Some(Game::open(*o, llm)); menu.shelf = Default::default(); menu.tab = Tab::Home }
+                Go::Open(o, llm) => { menu.note.clear(); game = Some(Game::open(*o, llm)); loading = Some(Loading::new()); menu.shelf = Default::default(); menu.tab = Tab::Home }
                 Go::Connect => { menu.note.clear(); net = Client::connect(&cfg.server, cfg.secret, &cfg.name).ok() }
                 Go::Disconnect => net = None,
                 // Returning from `main` would leave the window open.
@@ -193,13 +240,14 @@ async fn main() {
     }
 }
 
-/// `--watch` shows a match between four computer players, `--minutes` (25) after its start.
+/// `--watch` shows a match between four computer players, `--minutes` (25) after its start; with `--teams` two against two.
 async fn spectate(art: &mut Art) -> Game {
     let seed = arg("--seed").and_then(|s| s.parse().ok()).unwrap_or_else(|| macroquad::miniquad::date::now() as u64);
-    let seats: Vec<Seat> = (0..4u8).map(|i| Seat { civ: ((seed >> 3) + i as u64 * 11) as u8 % CIVS.len() as u8, team: i, ai: 3, boost: 0 }).collect();
+    let seats: Vec<Seat> = (0..4u8).map(|i| Seat { civ: ((seed >> 3) + i as u64 * 11) as u8 % CIVS.len() as u8, team: if flag("--teams") { i % 2 } else { i }, ai: 3, boost: 0 }).collect();
     let names = seats.iter().map(|s| CIVS[s.civ as usize].name.to_string()).collect();
-    let mut g = Game::new(&Setup { map: MapKind::Plains, seed, pop: 200, seats }, 0, names, Link::Local { acc: 0.0, speed: 1.0, paused: false, pending: vec![] }, false);
-    g.watch = true;
+    let mut g = Game::new(&Setup { map: MapKind::Plains, size: Default::default(), seed, pop: 200, seats }, 0, names, Link::Local { acc: 0.0, speed: 1.0, paused: false, pending: vec![] }, false);
+    (g.watch, g.god) = (true, true);
+    g.log.clear();
     let ticks = arg("--minutes").and_then(|s| s.parse::<f32>().ok()).unwrap_or(25.0) as u32 * 60 * TICKS_PER_SEC as u32;
     while g.w.tick < ticks && g.w.over.is_none() {
         let t = get_time();
@@ -316,9 +364,11 @@ async fn files(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, n: &Cli
 }
 
 fn frame(g: &mut Game, ui: &mut ui::Ui, art: &mut Art, audio: &mut sound::Audio, cfg: &mut Config, mut net: Option<&mut Client>, dt: f32) {
-    art.equip(g.w.players.iter().map(|p| p.civ));
+    g.heed(cfg);
+    // The tree may show a people that is not in the match.
+    art.equip(g.w.players.iter().map(|p| p.civ).chain(g.tree.iter().map(|t| t.civ)));
     if g.ended.is_some() && !g.hide_end && g.tree.take().is_some_and(|t| t.pick.is_some()) { ui.focus = 0 }
-    if let Some(t) = &g.tree { if t.pick.is_none() && (is_key_pressed(KeyCode::Escape) || keys::pressed(cfg, "tree")) { g.tree = None } } else if g.menu || (g.ended.is_some() && !g.hide_end) { if is_key_pressed(KeyCode::Escape) && ui.focus == 0 { if g.shortcuts.take().is_none() { g.menu = !g.menu } } } else { g.input(ui, cfg, audio) }
+    if let Some(t) = &g.tree { if t.pick.is_none() && (is_key_pressed(KeyCode::Escape) || keys::pressed(cfg, "tree")) { g.tree = None } } else if g.menu || (g.ended.is_some() && !g.hide_end) { if is_key_pressed(KeyCode::Escape) && ui.focus == 0 { if g.settings.take().is_none() { g.menu = !g.menu } } } else { g.input(ui, cfg, audio) }
     g.update(dt, net.as_deref_mut(), audio, art);
     clear_background(BLACK);
     g.draw(art, dt, ui.mouse);
@@ -329,7 +379,7 @@ fn frame(g: &mut Game, ui: &mut ui::Ui, art: &mut Art, audio: &mut sound::Audio,
 }
 
 fn demo(seats: usize, pop: u16, map: MapKind, seed: u64) -> Game {
-    let s = Setup { map, seed, pop, seats: (0..seats).map(|i| Seat { civ: i as u8 % CIVS.len() as u8, team: (i % 2) as u8, ai: 3, boost: 0 }).collect() };
+    let s = Setup { map, size: Default::default(), seed, pop, seats: (0..seats).map(|i| Seat { civ: i as u8 % CIVS.len() as u8, team: (i % 2) as u8, ai: 3, boost: 0 }).collect() };
     let names = s.seats.iter().map(|x| format!("{} AI", CIVS[x.civ as usize].name)).collect();
     let mut g = Game::new(&s, 0, names, Link::Local { acc: 0.0, speed: 1.0, paused: false, pending: vec![] }, false);
     g.watch = true;
@@ -697,9 +747,9 @@ fn siege(g: &mut Game) {
 }
 
 /// Saves a picture of a computer match for checking the art and interface:
-/// `--shot FILE [--minutes N] [--players N] [--map 0..2] [--zoom Z] [--select KIND | army] [--menu TAB] [--open SAVED] [--chat] [--paused | --paused-online] [--game-menu] [--tree [PLAYER]] [--copies N] [--find TEXT] [--clicks "X,Y X,Y"] [--server HOST] [--right PIXELS] [--ui SCALE] [--mx X --my Y] [--stage | --harbour | --fleet | --quarter | --clash | --siege | --allied] [--bell] [--civ N] [--age N] [--warm N] [--frames N]`.
+/// `--shot FILE [--minutes N] [--players N] [--map 0..31] [--zoom Z] [--select KIND | army] [--menu TAB] [--open SAVED] [--chat] [--paused | --paused-online] [--game-menu] [--loading] [--scene N] [--tree [PLAYER]] [--copies N] [--find TEXT] [--clicks "X,Y X,Y"] [--server HOST] [--right PIXELS] [--ui SCALE] [--mx X --my Y] [--stage | --harbour | --fleet | --quarter | --clash | --siege | --allied] [--bell] [--civ N] [--age N] [--warm N] [--frames N]`.
 /// With `--frames` the last N of them, a twentieth of a second apart, go to FILE with a number before the extension.
-async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &str) {
+async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &str, scenes: &mut scenes::Scenes) {
     cfg.edge_scroll = false;
     let num = |n: &str, d: f32| arg(n).and_then(|s| s.parse().ok()).unwrap_or(d);
     let mut ui = ui::Ui::new(num("--ui", 1.0));
@@ -709,8 +759,10 @@ async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &s
     let tree = || tree::Tree { scroll: vec2(num("--right", 0.0), 0.0), ..tree::Tree::new(num("--civ", 0.0) as usize % CIVS.len(), None) };
     if let Some(tab) = arg("--menu") {
         let mut m = Menu::new();
-        m.tab = match tab.as_str() { "solo" => Tab::Solo, "saves" => { m.shelf.scan(&cfg.saves); Tab::Saves } "civs" => { m.show_picker(num("--civ", 0.0) as u8, num("--copies", 1.0) as usize, arg("--find").unwrap_or_default()); Tab::Civs } "tree" => Tab::Tree, "settings" => Tab::Settings, "keys" | "letters" => Tab::Keys, "online" => Tab::Online, _ => Tab::Home };
-        if tab == "letters" { m.editor.page = 2 }
+        m.tab = match tab.as_str() { "solo" => Tab::Solo, "saves" => { m.shelf.scan(&cfg.saves); Tab::Saves } "civs" => { m.show_picker(num("--civ", 0.0) as u8, num("--copies", 1.0) as usize, arg("--find").unwrap_or_default()); Tab::Civs } "tree" => Tab::Tree, "settings" | "keys" | "letters" => Tab::Settings, "online" => Tab::Online, _ => Tab::Home };
+        m.settings.page = if tab == "settings" { [settings::Page::Graphics, settings::Page::Sound, settings::Page::Controls, settings::Page::Game][num("--page", 0.0) as usize % 4] } else { settings::Page::Hotkeys };
+        if tab == "letters" { m.settings.keys.page = 2 }
+        if tab == "maps" { (m.tab, m.maps) = (Tab::Solo, Some(maps::Chooser::new(MAP_KINDS[num("--map", 4.0) as usize % MAP_KINDS.len()], Default::default(), 4))) }
         m.tree = tree();
         // With a server given, a private game with a computer player in it.
         let mut net = arg("--server").and_then(|a| Client::connect(&a, cfg.secret, &cfg.name).ok());
@@ -719,12 +771,12 @@ async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &s
             if n.connected() { let room = n.room.is_some(); n.ask(if room { net::LobbyReq::AddAi { level: 2 } } else { net::LobbyReq::Create { map: MapKind::Plains, pop: 300 } }); for _ in 0..30 { n.poll(); next_frame().await } }
             next_frame().await
         }
-        for i in 0..3 + clicks.len() * 30 { next_frame().await; if let Some(n) = &mut net { n.poll() } ui.begin(); point(&mut ui, i, -1.0, -1.0); m.draw(&mut ui, art, audio, &mut cfg, &mut net); ui.draw_tip(art); art.layer() }
+        for i in 0..3 + clicks.len() * 30 { next_frame().await; if let Some(n) = &mut net { n.poll() } ui.begin(); point(&mut ui, i, -1.0, -1.0); m.draw(&mut ui, art, audio, &mut cfg, &mut net, scenes); ui.draw_tip(art); art.layer() }
     } else {
         let open = arg("--open").map(|f| Game::open(saves::load_now(std::path::Path::new(&f)).unwrap(), false));
         let opened = open.is_some();
-        let mut g = open.unwrap_or_else(|| demo(num("--players", 2.0) as usize, 300, MAP_KINDS[num("--map", 0.0) as usize % 3], num("--seed", 1.0) as u64));
-        if !opened { g.watch = flag("--reveal") }
+        let mut g = open.unwrap_or_else(|| demo(num("--players", 2.0) as usize, 300, MAP_KINDS[num("--map", 0.0) as usize % MAP_KINDS.len()], num("--seed", 1.0) as u64));
+        if !opened { (g.watch, g.god) = (flag("--reveal"), flag("--god")) }
         // The first player's architecture.
         if !opened { g.w.players[0].civ = num("--civ", 0.0) as usize % CIVS.len() }
         for _ in 0..(num("--minutes", 0.0) * 1200.0) as u32 { g.view.remember(&g.w); g.w.step(&[]) }
@@ -747,7 +799,7 @@ async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &s
         if let Some(a) = arg("--age") { g.w.players[0].age = a.parse().unwrap() }
         g.counts = view::tally(&g.w, 0);
         g.view.cam.zoom = num("--zoom", view::ZOOM);
-        g.stats = flag("--stats");
+        cfg.stats = flag("--stats");
         if let Some(k) = arg("--select") {
             let hit = |e: &&Ent| e.owner == 0 && if k == "army" { e.kind.is_military() } else { e.kind.name().eq_ignore_ascii_case(&k) };
             let ids: Vec<u32> = g.w.iter().filter(hit).map(|e| e.id).collect();
@@ -757,7 +809,7 @@ async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &s
             g.market = k.eq_ignore_ascii_case("market");
         }
         if let Some(k) = arg("--place") { g.placing = hud::ECONOMY.iter().chain(&hud::MILITARY).find(|b| b.name() == k).copied(); g.page = Page::Economy }
-        cfg.grid = flag("--grid");
+        (cfg.grid, cfg.small_trees, cfg.ranges) = (flag("--grid"), flag("--small-trees"), flag("--ranges"));
         cfg.classic = flag("--classic");
         if flag("--page") { g.page = Page::Military }
         if flag("--ally") { let id = g.w.iter().find(|e| e.owner == 2 && e.kind.is_building()).map(|e| e.id); g.sel = id.into_iter().collect() }
@@ -767,6 +819,12 @@ async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &s
         if flag("--chat") { talk::example(&mut g, &mut ui) }
         if flag("--game-menu") { g.menu = true }
         if flag("--paused-online") { (g.link, g.pause, g.pauses) = (Link::Net { cursor: 0 }, Some(net::Pause { seat: 1, left: 161, resuming: false }), 2) }
+        if flag("--loading") {
+            let mut l = Loading::new();
+            for _ in 0..num("--warm", 40.0) as usize { next_frame().await; ui.begin(); point(&mut ui, 0, -1.0, -1.0); l.draw(&mut g, &mut ui, art, scenes, &cfg, None); art.layer() }
+            get_screen_data().export_png(file);
+            std::process::exit(0)
+        }
         let (frames, warm) = (num("--frames", 0.0) as usize, num("--warm", 40.0) as usize);
         for i in 0..warm + frames {
             if i >= warm { get_screen_data().export_png(&file.replace(".png", &format!("{:02}.png", i - warm))) }

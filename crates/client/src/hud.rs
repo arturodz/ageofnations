@@ -128,7 +128,7 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
     let spr = |k: Kind| if k == Kind::Farm { art.get("i_plough") } else if k.is_building() { blds[&k] } else { portrait(art, sheet(k), k) };
     let line = |s: &str| (s.to_string(), DIM);
     let garrison = |at: usize| Slot { at, spr: blds[&Kind::Tower], tip: vec![("Garrison".into(), GOLD_C), line("Click one of your town centers, castles or watch towers, or right-click it with Alt held. Units inside are safe and heal; archers and villagers add arrows. Riders fit only in castles, siege nowhere")], on: true, lit: g.aiming == Some(Aim::Garrison), cost: [0; 4], act: Do::Aim(Aim::Garrison) };
-    let give = |v: &mut Vec<Slot>| if g.allies() { v.push(Slot { at: 9, spr: art.get("i_pop"), tip: vec![("Give to an ally".into(), GOLD_C), line("Click a unit or building of an ally, or its name in the list. The units are theirs for good, and need housing there")], on: true, lit: g.aiming == Some(Aim::Donate), cost: [0; 4], act: Do::Aim(Aim::Donate) }) };
+    let give = |v: &mut Vec<Slot>| if g.allies() { v.push(Slot { at: 9, spr: art.get("i_give"), tip: vec![("Give to an ally".into(), GOLD_C), line("Click a unit or building of an ally, or its name in the list. The units are theirs for good, and need housing there")], on: true, lit: g.aiming == Some(Aim::Donate), cost: [0; 4], act: Do::Aim(Aim::Donate) }) };
     let vills = g.own(|e| e.kind == Kind::Villager);
     let units = g.own(|e| !e.kind.is_building());
     let sites = g.own(|e| e.kind.is_building() && e.done);
@@ -333,7 +333,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     x += 132.0 * s;
     // Who holds the land, as one strip.
     let menu_w = 74.0 * s;
-    let right = sw - menu_w - 84.0 * s;
+    let right = sw - menu_w - 118.0 * s;
     let strip = Rect::new(x, 11.0 * s, (right - x - 10.0 * s).max(20.0), 16.0 * s);
     art.rect(strip.x, strip.y, strip.w, strip.h, Color::new(0.2, 0.19, 0.17, 1.0));
     let mut sx = strip.x;
@@ -349,9 +349,9 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     ui.hint(strip, lines);
     art.text(&clock(g.w.tick), right, 26.0 * s, 18.0 * s, INK, true);
     if ui.button(art, Rect::new(sw - menu_w, 5.0 * s, menu_w - 8.0 * s, 28.0 * s), "Menu", true) { g.menu = !g.menu }
-    let b = Rect::new(sw - 90.0 * s, 5.0 * s + bar_h, 82.0 * s, 28.0 * s);
-    ui.block(b);
-    if ui.button(art, b, "Tech tree", true) { g.tree = Some(Tree::of(g, g.me)) }
+    let b = Rect::new(sw - menu_w - 34.0 * s, 5.0 * s, 28.0 * s, 28.0 * s);
+    let tree = art.get("i_tree");
+    if ui.icon(art, b, tree, WHITE, true, false) { g.tree = Some(Tree::of(g, g.me)) }
     ui.hint(b, [(format!("Technology tree ({})", keys::label(cfg, "tree")), GOLD_C), ("Every unit and upgrade, what leads to it and what you have".to_string(), INK)]);
 
     // ---- Bottom panels ----
@@ -361,7 +361,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     let mini_r = 150.0 * s;
     let mini_box = Rect::new(sw - mini_r * 2.0 - 16.0 * s, sh - mini_r - 14.0 * s, mini_r * 2.0 + 16.0 * s, mini_r + 14.0 * s);
     ui.panel(art, grid);
-    let acts = if g.replay.is_some() { vec![] } else { slots(g, art) };
+    let acts = if g.viewer() { vec![] } else { slots(g, art) };
     let typing = ui.focus != 0;
     let mut chosen = None;
     // Special units share one letter: the first keeps it.
@@ -417,7 +417,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     }
     for (born, at, c) in g.signals() { art.ring(to_mini(at.x, at.y), 3.0 + ((g.view.time - born) as f32 * 1.4).fract() * 16.0, 2.5, c) }
     let flag = Rect::new(mini_box.x + 8.0 * s, mini_box.y + 8.0 * s, 34.0 * s, 34.0 * s);
-    if g.replay.is_none() {
+    if !g.viewer() {
         let i = art.get("i_flag");
         if ui.icon(art, flag, i, team, true, g.talk.aiming) { g.talk.aiming = !g.talk.aiming }
         ui.hint(flag, [(format!("Signal  ({})", keys::label(cfg, "signal")), GOLD_C), ("Then click a place on the map or here: your allies see it flash and hear a horn".to_string(), INK)]);
@@ -427,13 +427,13 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         if ui.button(art, b, "Chat", true) { talk::open(g, ui, false) }
         ui.hint(b, [(format!("Chat  ({}, to allies {})", keys::label(cfg, "chat"), keys::label(cfg, "chat_allies")), GOLD_C), ("Also shows what was said, and mutes players".to_string(), INK)]);
     }
-    if ui.over(mini_box) && ui.focus == 0 && !(ui.over(flag) && g.replay.is_none()) {
+    if ui.over(mini_box) && ui.focus == 0 && !(ui.over(flag) && !g.viewer()) {
         let d = ui.mouse - c;
         let (a, b) = (d.x / rad, d.y / rad * 2.0);
         let (tx, ty) = (((a + b + 1.0) / 2.0 * n).clamp(0.0, n - 1.0), ((b - a + 1.0) / 2.0 * n).clamp(0.0, n - 1.0));
         // On release, or the button still held would move the view next.
         if g.talk.aiming { if is_mouse_button_released(MouseButton::Left) { g.signal(vec2(tx, ty), audio) } } else if is_mouse_button_down(MouseButton::Left) { g.focus(tx, ty) }
-        if is_mouse_button_pressed(MouseButton::Right) && g.replay.is_none() {
+        if is_mouse_button_pressed(MouseButton::Right) && !g.viewer() {
             let shift = is_key_down(KeyCode::LeftShift);
             g.order(Act::Move { x: (tx * FP as f32) as i32, y: (ty * FP as f32) as i32, fx: 0, fy: 0, attack: g.aiming == Some(Aim::Attack), width: 0 }, shift);
         }
@@ -442,12 +442,16 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     // ---- Scoreboard ----
     let row = 21.0 * s;
     let np = g.w.players.len();
-    let sb = Rect::new(sw - 238.0 * s, mini_box.y - row * np as f32 - 16.0 * s, 238.0 * s, row * np as f32 + 12.0 * s);
+    // Whoever only watches also sees what everybody has.
+    let wealth = g.viewer().then(|| holdings(&g.w));
+    let (wide, head) = if wealth.is_some() { (WEALTH_W * s, row) } else { (0.0, 0.0) };
+    let sb = Rect::new(sw - 238.0 * s - wide, mini_box.y - row * np as f32 - 16.0 * s - head, 238.0 * s + wide, row * np as f32 + 12.0 * s + head);
     ui.panel(art, sb);
+    if wealth.is_some() { wealth_head(ui, art, vec2(sb.x + 6.0 * s, sb.y + 4.0 * s)) }
     let mut order: Vec<u8> = (0..np as u8).collect();
     order.sort_by_key(|&p| (g.w.players[p as usize].team, std::cmp::Reverse(g.w.score(p))));
     for (i, p) in order.into_iter().enumerate() {
-        let r = Rect::new(sb.x + 6.0 * s, sb.y + 6.0 * s + i as f32 * row, sb.w - 12.0 * s, row);
+        let r = Rect::new(sb.x + 6.0 * s, sb.y + 6.0 * s + head + i as f32 * row, sb.w - 12.0 * s, row);
         let pl = &g.w.players[p as usize];
         let ally = p != g.me && !g.w.hostile(p, g.me);
         let (alive, control, civ, tm) = (pl.alive, pl.control, pl.civ, pl.team);
@@ -456,18 +460,27 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         let col = if alive { TEAM[p as usize % 8] } else { DIM };
         let name = format!("{}{}", g.name(p), if !alive { " (out)" } else if g.w.exile(p) { " (guest)" } else if away { " (away)" } else { "" });
         let gift = Rect::new(r.x, r.y + 1.0 * s, 24.0 * s, row - 2.0 * s);
-        let gives = ally && alive && g.replay.is_none();
+        let gives = ally && alive && !g.viewer();
         let troops = if gives { g.own(|e| !e.kind.is_building()) } else { vec![] };
         art.text(&name, r.x + if !troops.is_empty() { 53.0 } else if gives { 27.0 } else { 4.0 } * s, r.y + 15.5 * s, 15.0 * s, col, false);
         let t = format!("{:.0}%", control as f32 / 10.0);
         let w = art.width(&t, 14.0 * s, false);
+        // The connection, as wide as the name leaves room for.
+        let seat = net.and_then(|n| n.room.as_ref()).and_then(|m| m.seats.get(p as usize)).filter(|x| x.ai == 0 && x.online && alive);
+        if let Some(x) = seat {
+            let left = r.x + if !troops.is_empty() { 53.0 } else if gives { 27.0 } else { 4.0 } * s + art.width(&name, 15.0 * s, false);
+            let right = r.x + r.w - 66.0 * s - w;
+            if right - left > 62.0 * s { ping(ui, art, vec2(right, r.y + 15.5 * s), x.ping, true) }
+        }
         art.text(&t, r.x + r.w - 58.0 * s - w, r.y + 15.5 * s, 14.0 * s, DIM, false);
         let t = g.w.score(p).to_string();
         let w = art.width(&t, 15.0 * s, false);
         art.text(&t, r.x + r.w - 4.0 * s - w, r.y + 15.5 * s, 15.0 * s, INK, false);
+        if let Some(h) = &wealth { wealth_row(g, art, vec2(r.x, r.y + 15.5 * s), s, p, h[p as usize]) }
         let mut tip = vec![(format!("{}, {} (team {})", g.name(p), CIVS[civ].name, tm + 1), GOLD_C), (format!("Controls {:.1}% of the land", control as f32 / 10.0), INK)];
+        if let Some(x) = seat.filter(|x| x.ping > 0) { tip.push((format!("Connection: {} ms to the server and back", x.ping), INK)) }
         if g.w.exile(p) { tip.push(("Lost the last town: lives with an ally until it has a town center again".into(), INK)) }
-        tip.push((if g.aiming == Some(Aim::Donate) && ally { "Click to give the selected units" } else if g.replay.is_some() { "Click to see this player's side" } else if p == g.me { "Click for your technology tree" } else if ally { "Click for your ally's technology tree" } else { "Click for what this people can develop and how to counter it" }.into(), GOOD));
+        tip.push((if g.aiming == Some(Aim::Donate) && ally { "Click to give the selected units" } else if g.viewer() { "Click to see what this player sees, again to go to the town" } else if p == g.me { "Click for your technology tree" } else if ally { "Click for your ally's technology tree" } else { "Click for what this people can develop and how to counter it" }.into(), GOOD));
         ui.hint(r, tip);
         if gives {
             let i = art.get("i_gold");
@@ -479,22 +492,26 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
             }
             if !troops.is_empty() {
                 let b = Rect::new(gift.x + 26.0 * s, gift.y, gift.w, gift.h);
-                let i = art.get("i_pop");
+                let i = art.get("i_give");
                 ui.hint(b, [(format!("Give the selected units to {}", g.name(p)), GOLD_C), ("For good. They need housing there".to_string(), INK)]);
                 if ui.icon(art, b, i, WHITE, true, false) || g.aiming == Some(Aim::Donate) && ui.over(r) && ui.click { ui.click = false; g.donate(&troops, p); g.aiming = None }
             }
         }
-        if g.replay.is_some() && p == g.me { art.frame_rect(r, 1.0, GOLD_C) }
+        if g.viewer() && p == g.me { art.frame_rect(r, 1.0, GOLD_C) }
         if ui.over(r) && ui.click {
             ui.click = false;
-            if g.replay.is_some() { g.look_as(p, g.watch) } else { g.tree = Some(Tree::of(g, p)) }
+            if g.viewer() {
+                // The first click shows the match through this player's eyes, the next goes to the town.
+                if p == g.me && !g.watch { if let Some((x, y)) = g.w.iter().filter(|e| e.owner == p && e.kind.is_building()).max_by_key(|e| e.kind == Kind::TownCenter).map(|e| (e.x, e.y)) { g.focus(x as f32 / FP as f32, y as f32 / FP as f32) } }
+                g.look_as(p, false)
+            } else { g.tree = Some(Tree::of(g, p)) }
         }
     }
 
     // ---- Messages ----
     let now = get_time();
     g.log.retain(|l| now - l.0 < 9.0);
-    let (x, mut y) = (14.0 * s, bar_h + if g.replay.is_some() { 84.0 } else { 26.0 } * s);
+    let (x, mut y) = (14.0 * s, bar_h + if g.viewer() { 84.0 } else { 26.0 } * s);
     for (t, m, c) in &g.log {
         let a = ((9.0 - (now - t)) as f32).min(1.0);
         for l in wrap(art, m, 17.0 * s, sw * 0.6) {
@@ -505,7 +522,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     }
     let mut note = String::new();
     match &g.link {
-        _ if g.replay.is_some() => {}
+        _ if g.viewer() => {}
         Link::Local { paused: true, .. } => note = format!("Paused. {} to go on", keys::label(cfg, "pause")),
         Link::Local { speed, .. } if *speed != 1.0 => note = format!("Speed {speed}x"),
         _ => {}
@@ -532,7 +549,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         for (i, t) in l.iter().enumerate() { art.text(t, 14.0 * s, sh - h - 14.0 * s - (l.len() - 1 - i) as f32 * 19.0 * s, 15.0 * s, INK, false); }
     }
     art.drawn = 0;
-    if g.replay.is_some() { replay_bar(g, ui, art, cfg, bar_h) }
+    if g.viewer() { watch_bar(g, ui, art, cfg, bar_h) }
     if g.ended.is_some() && !g.hide_end { end_panel(g, ui, art) }
     talk::panel(g, ui, art, cfg, sh - h);
     if g.menu { menu_panel(g, ui, art, audio, cfg, net.is_some()) }
@@ -614,7 +631,7 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
     art.text(&title, tx, y, 22.0 * s, GOLD_C, true);
     y += 20.0 * s;
     if owner != g.me { art.text(&format!("{} ({})", g.name(owner), CIVS[g.w.players[owner as usize].civ].name), tx, y, 15.0 * s, TEAM[owner as usize % 8], false); y += 20.0 * s }
-    if owner != g.me && !g.w.hostile(owner, g.me) && g.replay.is_none() { return tribute_panel(g, ui, art, audio, Rect::new(tx, y, r.x + r.w - tx - 10.0 * s, r.y + r.h - y - 8.0 * s), owner) }
+    if owner != g.me && !g.w.hostile(owner, g.me) && !g.viewer() { return tribute_panel(g, ui, art, audio, Rect::new(tx, y, r.x + r.w - tx - 10.0 * s, r.y + r.h - y - 8.0 * s), owner) }
     if st.atk > 0 {
         let range = if st.range > 0 { format!("   Range {:.0}", st.range as f32 / 10.0) } else { String::new() };
         let arrows = if owner == g.me && room(e.kind) > 0 { format!("   Arrows {}", g.w.volley(&e)) } else { String::new() };
@@ -763,11 +780,46 @@ fn market_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, r: 
     }
 }
 
-/// Speed and point of view while watching a finished match.
-fn replay_bar(g: &mut Game, ui: &mut Ui, art: &mut Art, cfg: &Config, top: f32) {
+/// Villagers and soldiers of every player.
+fn holdings(w: &World) -> Vec<[i32; 2]> {
+    let mut v = vec![[0; 2]; w.players.len()];
+    for e in w.iter() {
+        let i = if e.kind == Kind::Villager { 0 } else if e.kind.is_military() { 1 } else { continue };
+        if let Some(p) = v.get_mut(e.owner as usize) { p[i] += 1 }
+    }
+    v
+}
+
+/// What the list of players shows between the name and the land while watching: picture, meaning, right edge.
+const WEALTH: [(&str, &str, f32); 8] = [("i_food", "Food", 196.0), ("i_wood", "Wood", 254.0), ("i_gold", "Gold", 312.0), ("i_stone", "Stone", 370.0), ("i_pop", "Population", 446.0), ("i_idle", "Villagers", 494.0), ("i_military", "Soldiers, siege and warships", 542.0), ("i_age", "Age", 580.0)];
+const WEALTH_W: f32 = 452.0;
+
+fn wealth_head(ui: &mut Ui, art: &mut Art, at: Vec2) {
     let s = ui.s;
-    let (ends, who) = (g.replay.as_ref().map_or(0, |r| r.ends), g.name(g.me));
-    let r = Rect::new((screen_width() - 640.0 * s) / 2.0, top + 6.0 * s, 640.0 * s, 56.0 * s);
+    for (i, tip, x) in WEALTH {
+        let r = Rect::new(at.x + (x - 19.0) * s, at.y, 19.0 * s, 19.0 * s);
+        let i = art.get(i);
+        art.icon(i, r, WHITE, 1.0);
+        ui.hint(r, [(tip.to_string(), GOLD_C)]);
+    }
+}
+
+fn wealth_row(g: &Game, art: &mut Art, at: Vec2, s: f32, p: u8, [folk, army]: [i32; 2]) {
+    let pl = &g.w.players[p as usize];
+    let [a, b, c, d] = std::array::from_fn(|r| pl.res[r].to_string());
+    let v = [a, b, c, d, format!("{}/{}", pl.pop, pl.cap), folk.to_string(), army.to_string(), ["I", "II", "III", "IV"][pl.age as usize].to_string()];
+    for (t, (_, _, x)) in v.iter().zip(WEALTH) {
+        let w = art.width(t, 15.0 * s, false);
+        art.text(t, at.x + x * s - w, at.y, 15.0 * s, INK, false);
+    }
+}
+
+/// Speed and point of view while watching a match.
+fn watch_bar(g: &mut Game, ui: &mut Ui, art: &mut Art, cfg: &Config, top: f32) {
+    let s = ui.s;
+    let (ends, who) = (g.replay.as_ref().map(|r| r.ends), g.name(g.me));
+    let (w, h) = if ends.is_some() { (640.0, 56.0) } else { (512.0, 46.0) };
+    let r = Rect::new((screen_width() - w * s) / 2.0, top + 6.0 * s, w * s, h * s);
     ui.panel(art, r);
     let Link::Local { speed, paused, .. } = &mut g.link else { return };
     let b = Rect::new(r.x + 10.0 * s, r.y + 9.0 * s, 74.0 * s, 28.0 * s);
@@ -780,7 +832,8 @@ fn replay_bar(g: &mut Game, ui: &mut Ui, art: &mut Art, cfg: &Config, top: f32) 
     }
     let b = Rect::new(r.x + 292.0 * s, r.y + 9.0 * s, 210.0 * s, 28.0 * s);
     if ui.toggle(art, b, &if g.watch { "Seeing: everything".to_string() } else { format!("Seeing: as {who}") }, true, !g.watch) { g.look_as(g.me, !g.watch) }
-    ui.hint(b, [("What you see".to_string(), GOLD_C), ("Everything, or only what one player saw. Click a player in the list to choose whose side it is.".to_string(), INK)]);
+    ui.hint(b, [("What you see".to_string(), GOLD_C), ("Everything, or only what one player sees. Click a player in the list to look through their eyes.".to_string(), INK)]);
+    let Some(ends) = ends else { return };
     art.text(&format!("{} of {}", clock(g.w.tick), clock(ends)), r.x + 514.0 * s, r.y + 29.0 * s, 16.0 * s, INK, false);
     bar(art, r.x + 10.0 * s, r.y + 43.0 * s, r.w - 20.0 * s, g.w.tick as f32 / ends.max(1) as f32, Some(GOLD_C));
 }
@@ -800,7 +853,7 @@ fn end_panel(g: &mut Game, ui: &mut Ui, art: &mut Art) {
     ui.panel(art, r);
     let won = g.ended == Some(true);
     // One player can fall while the side fights on.
-    let t = if g.replay.is_some() { "End of the replay" } else if won { "Victory" } else if g.w.over.is_none() && g.allies() { "You are out, your allies fight on" } else { "Defeat" };
+    let t = if g.replay.is_some() { "End of the replay" } else if g.viewer() { "The match is over" } else if won { "Victory" } else if g.w.over.is_none() && g.allies() { "You are out, your allies fight on" } else { "Defeat" };
     let tw = art.width(t, 46.0 * s, true);
     art.text(t, r.x + (w - tw) / 2.0, r.y + 54.0 * s, 46.0 * s, if won { GOLD_C } else { BAD }, true);
     let cols = [0.0, 190.0, 280.0, 370.0, 470.0, 570.0, 660.0].map(|c| r.x + 24.0 * s + c * s);
@@ -830,45 +883,50 @@ fn end_panel(g: &mut Game, ui: &mut Ui, art: &mut Art) {
 fn menu_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mut Config, online: bool) {
     dim(ui, art);
     let s = ui.s;
-    if let Some(mut e) = g.shortcuts.take() {
-        let (w, h) = ((1040.0 * s).min(screen_width() - 20.0), (640.0 * s).min(screen_height() - 20.0));
+    if let Some(mut e) = g.settings.take() {
+        ui.s = ui.s.min(screen_width() / 1080.0).min(screen_height() / 620.0);
+        let (w, h) = (1060.0 * ui.s, 600.0 * ui.s);
         let r = Rect::new((screen_width() - w) / 2.0, (screen_height() - h) / 2.0, w, h);
-        ui.panel(art, r);
-        e.draw(ui, art, cfg, Rect::new(r.x + 24.0 * s, r.y + 20.0 * s, w - 48.0 * s, h - 80.0 * s));
-        if ui.button(art, Rect::new(r.x + 24.0 * s, r.y + h - 50.0 * s, 130.0 * s, 36.0 * s), "Back", true) { ui.focus = 0 } else { g.shortcuts = Some(e) }
+        if !e.draw(ui, art, audio, cfg, r, true) { g.settings = Some(e) }
+        ui.s = s;
         return;
     }
-    let (w, h) = (360.0 * s, 584.0 * s);
+    let out = g.viewer() || g.ended.is_some() || !g.mine().alive;
+    let local = matches!(g.link, Link::Local { .. });
+    let pauses = local || (g.mine().alive && g.ended.is_none());
+    let (w, h) = (360.0 * s, (if pauses { 306.0 } else { 260.0 } + if out { 0.0 } else { 46.0 }) * s);
     let r = Rect::new((screen_width() - w) / 2.0, (screen_height() - h) / 2.0, w, h);
     ui.panel(art, r);
-    art.text("Game menu", r.x + 24.0 * s, r.y + 40.0 * s, 20.0 * s, GOLD_C, true);
+    art.text("Game menu", r.x + 24.0 * s, r.y + 40.0 * s, 22.0 * s, GOLD_C, true);
     let row = |i: usize| Rect::new(r.x + 24.0 * s, r.y + (60.0 + 46.0 * i as f32) * s, w - 48.0 * s, 38.0 * s);
-    if ui.button(art, row(0), "Return to the game", true) { g.menu = false }
+    if ui.toggle(art, row(0), "Return to the game", true, true) { g.menu = false }
     let mut at = 1;
     if let Link::Local { paused, .. } = &mut g.link {
         // The match rests while the menu is open; this keeps it so, to look around and give orders.
         if ui.button(art, row(at), &format!("{} ({})", if *paused { "Go on" } else { "Pause" }, keys::label(cfg, "pause")), true) { *paused = !*paused; g.menu = false }
         at += 1;
-    } else if g.mine().alive && g.ended.is_none() {
+    } else if pauses {
         let text = match g.pause { Some(_) => format!("Go on ({})", keys::label(cfg, "pause")), None => format!("Pause ({}), {} left", keys::label(cfg, "pause"), g.pauses) };
         ui.hint(row(at), [("Stops the match for everyone, three minutes at most".to_string(), GOLD_C), ("You can look around, chat and give orders; they are carried out when the match goes on".to_string(), INK)]);
         if ui.button(art, row(at), &text, g.pause.map_or(g.pauses > 0, |p| !p.resuming)) { g.ask_pause(); g.menu = false }
         at += 1;
     }
-    settings_rows(ui, art, audio, cfg, |i| row(i + at));
-    if ui.button(art, row(at + 5), "Keyboard shortcuts", true) { g.shortcuts = Some(Default::default()) }
-    let out = g.replay.is_some() || g.ended.is_some() || !g.mine().alive;
-    if ui.button(art, row(at + 6), if online { "Save (single player only)" } else { "Save the match" }, !online && !out) { (g.save_now, g.menu) = (true, false) }
-    if ui.button(art, row(at + 7), if out { "Leave" } else if online { "Resign" } else { "Resign the match" }, true) { if out { g.leave = true } else { g.out.push(Command::Resign); g.menu = false } }
-    if !out && ui.button(art, row(at + 8), if online { "Leave (you can rejoin)" } else { "Save and quit to the main menu" }, true) { g.leave = true }
+    if ui.button(art, row(at), "Settings", true) { g.settings = Some(Default::default()); audio.play(Sfx::Click, 0.5) }
+    if ui.button(art, row(at + 1), if online { "Save (single player only)" } else { "Save the match" }, !online && !out) { (g.save_now, g.menu) = (true, false) }
+    if ui.button(art, row(at + 2), if out { "Leave" } else if online { "Resign" } else { "Resign the match" }, true) { if out { g.leave = true } else { g.out.push(Command::Resign); g.menu = false } }
+    if !out && ui.button(art, row(at + 3), if online { "Leave (you can rejoin)" } else { "Save and quit to the main menu" }, true) { g.leave = true }
 }
 
-pub fn settings_rows(ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mut Config, row: impl Fn(usize) -> Rect) {
-    let mut changed = false;
-    if ui.button(art, row(0), &format!("Sound {}%", (cfg.volume * 100.0).round()), true) { cfg.volume = if cfg.volume >= 0.99 { 0.0 } else { cfg.volume + 0.25 }; audio.volume = cfg.volume; audio.play(Sfx::Done, 0.7); changed = true }
-    if ui.button(art, row(1), &format!("Music {}%", (cfg.music * 100.0).round()), true) { cfg.music = if cfg.music >= 0.99 { 0.0 } else { cfg.music + 0.25 }; changed = true }
-    if ui.button(art, row(2), &format!("Interface size {}%", (cfg.ui_scale * 100.0).round()), true) { cfg.ui_scale = if cfg.ui_scale > 1.35 { 0.8 } else { cfg.ui_scale + 0.1 }; ui.user_scale = cfg.ui_scale; changed = true }
-    if ui.button(art, row(3), if cfg.edge_scroll { "Scroll at screen edges: on" } else { "Scroll at screen edges: off" }, true) { cfg.edge_scroll = !cfg.edge_scroll; changed = true }
-    if ui.button(art, row(4), if cfg.fullscreen { "Fullscreen: on" } else { "Fullscreen: off" }, true) { cfg.fullscreen = !cfg.fullscreen; set_fullscreen(cfg.fullscreen); changed = true }
-    if changed { cfg.save() }
+#[cfg(test)]
+#[test]
+fn a_watcher_sees_what_everybody_has() {
+    let seats = (0..3).map(|i| sim::world::Seat { civ: i, team: i, ai: 1, boost: 0 }).collect();
+    let w = World::new(&sim::world::Setup { map: sim::lands::MapKind::Plains, size: Default::default(), seed: 5, pop: 200, seats });
+    let all = holdings(&w);
+    for (p, [folk, army]) in all.iter().enumerate() {
+        let of = |f: fn(Kind) -> bool| w.iter().filter(|e| e.owner as usize == p && f(e.kind)).count() as i32;
+        assert_eq!((*folk, *army), (of(|k| k == Kind::Villager), of(Kind::is_military)));
+        assert!(*folk > 0);
+    }
+    assert!(WEALTH.windows(2).all(|w| w[0].2 < w[1].2) && WEALTH[7].2 < WEALTH_W + 150.0, "columns run into each other");
 }

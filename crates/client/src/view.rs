@@ -1,5 +1,5 @@
 //! Draws the world: ground, sprites, effects. Reads the simulation and never changes it.
-use crate::{art::*, fire, fray::{self, Matter, Sort}, orders, motion::*, town::{self, Part, RAY, UP}, walls::{self, Ground, Walls}, water};
+use crate::{relief::Relief, art::*, fire, fray::{self, Matter, Sort}, orders, motion::*, town::{self, Part, RAY, UP}, walls::{self, Ground, Walls}, water};
 use macroquad::{models::Vertex, prelude::*};
 use sim::*;
 use std::collections::{HashMap, HashSet};
@@ -118,21 +118,31 @@ pub struct View {
     pub pings: Vec<Ping>,
     list: Vec<(i32, Thing)>,
     walls: Walls,
+    relief: Relief,
     /// Screen boxes of this frame's entities, front to back order last.
     pub boxes: Vec<(Rect, u32)>,
     pub borders: bool,
+    /// Whether heavy blows shake the view, and when health bars show.
+    pub shakes: bool,
+    pub bars: crate::settings::Bars,
+    /// Trees at half their height, so that nothing hides behind them.
+    pub small_trees: bool,
+    /// Rings as far as buildings shoot.
+    pub ranges: bool,
+    /// Whether snow falls where it lies.
+    pub snowing: bool,
     pub time: f64,
 }
 
 #[derive(Clone, Copy)]
-enum Thing { Ent(u32), Grazing(u32, u8), Fence(u32), Wall(usize), Res(usize), Body(usize), Deco(usize), Crop(u32, u8), Prop(u32, u8), Tuft(u32, u8), Spent(usize) }
+enum Thing { Ent(u32), Grazing(u32, u8), Fence(u32), Wall(usize), Res(usize), Body(usize), Deco(usize), Crop(u32, u8), Prop(u32, u8), Tuft(u32, u8), Spent(usize), Rock(usize) }
 
 /// Decoration only: never blocks, never simulated. `fine` pieces are left out when zoomed out or in light graphics.
 #[derive(Clone, Copy)]
 struct Deco { name: &'static str, dx: f32, dy: f32, k: f32, fine: bool, light: f32 }
 
 /// Smooth noise from 0 to 1 with features about `size` tiles wide.
-fn noise(x: f32, y: f32, size: f32, seed: u32) -> f32 {
+pub fn noise(x: f32, y: f32, size: f32, seed: u32) -> f32 {
     let (x, y) = (x / size, y / size);
     let (ix, iy) = (x.floor(), y.floor());
     let at = |a: f32, b: f32| scatter(a as i32, b as i32, seed) as f32 / 4095.0;
@@ -146,6 +156,24 @@ fn scatter(x: i32, y: i32, seed: u32) -> u32 {
     h = (h ^ h >> 15).wrapping_mul(0x2C1B_3C6D);
     h = (h ^ h >> 12).wrapping_mul(0x297A_2D39);
     (h ^ h >> 15) & 4095
+}
+
+/// Fog, snow, dry country and jungle by tile, the last three with soft borders.
+fn weather(m: &Map) -> Vec<u8> {
+    let mut out = vec![0; m.terrain.len() * 4];
+    for (t, px) in out.chunks_exact_mut(4).enumerate() {
+        let ((x, y), mut n) = (m.xy(t), 0);
+        let mut sum = [0u32; 4];
+        for (a, b) in (-2..=2).flat_map(|b| (-2..=2).map(move |a| (a, b))) { if m.inside(x + a, y + b) { sum[m.climate[m.idx(x + a, y + b)] as usize] += 255; n += 1 } }
+        for c in [SNOW, DRY, LUSH] { px[c as usize] = (sum[c as usize] / n) as u8 }
+    }
+    out
+}
+
+/// What grows on a tile: every climate has a common wood, and patches of another.
+fn tree(art: &Art, m: &Map, x: i32, y: i32) -> Spr {
+    let kinds = &art.woods[m.climate[m.idx(x, y)] as usize][(noise(x as f32, y as f32, 11.0, 71) > 0.60) as usize];
+    kinds[(x as usize * 7349 ^ y as usize * 9151) % 997 % kinds.len()]
 }
 
 /// The map's heights with a flat place under each plot (first tile and size) and a bank around it. Only drawn, never simulated.
@@ -200,6 +228,7 @@ fn decorate(m: &Map) -> Vec<Option<Deco>> {
             WATER => if near(x, y, 1, &|i| m.terrain[i] != WATER) { one(650, &["reeds", "reeds", "lilies"]) } else { None },
             SHALLOW => one(500, &["reeds", "lilies", "pebbles"]),
             SAND => one(330, &["pebbles", "driftwood", "tuft1", "rock0", "pebbles"]),
+            _ if near(x, y, 1, &|i| m.res[i] >= R_ROCK) => one(1900, &["rock0", "crag1", "rock1", "pebbles", "rock0", "pebbles"]),
             _ if steep >= 7 => one(420, &["crag1", "rock1", "rock0", "shrub1"]),
             _ if wood => one(1500, &["fern", "shrub0", "shrub0", "mushrooms", "fern", "branch", "shrub1", "fern", "tuft0", "fern", "log", "tuft0", "mushrooms"]),
             DIRT => one(((lush - 0.45) * 1500.0).max(80.0) as u32, &["pebbles", "tuft1", "pebbles", "branch", "tuft1", "snag", "tuft1", "rock0", "tuft0", "pebbles"]),
@@ -208,6 +237,13 @@ fn decorate(m: &Map) -> Vec<Option<Deco>> {
             _ => one(((lush - 0.66) * 1800.0).max(12.0) as u32, &["tuft0", "tuft1", "shrub0", "tuft0", "shrub1", "tuft0", "tuft1", "rock0", "fern", "mushrooms", "tuft0"]),
         }?;
         let off = |s| scatter(x, y, s) as f32 / 4096.0 * 0.7 + 0.15;
+        let name = match (m.climate[t], name) {
+            _ if m.terrain[t] >= WATER || steep >= 7 => name,
+            (SNOW, "fern" | "shrub0" | "shrub1" | "mushrooms" | "daisies" | "buttercups" | "poppies" | "tuft0") => if pick % 4 == 0 { ["snag", "rock0", "branch"][pick / 4 % 3] } else { return None },
+            (DRY, "fern" | "shrub0" | "mushrooms" | "daisies" | "buttercups" | "tuft0") => ["tuft1", "tuft1", "rock0", "pebbles", "snag"][pick % 5],
+            (LUSH, "tuft1" | "daisies" | "tuft0" | "snag") => ["fern", "shrub0"][pick % 2],
+            _ => name,
+        };
         Some(Deco { name, dx: off(3), dy: off(4), k: 0.62 + scatter(x, y, 6) as f32 / 9000.0, fine: !matches!(name, "crag1" | "rock1" | "shrub0" | "shrub1" | "log" | "snag"), light: match name { "shrub1" => 0.70, "tuft0" | "tuft1" => 0.82, _ => 0.92 } })
     }).collect()
 }
@@ -255,8 +291,8 @@ impl View {
         View {
             cam: Camera { x: 0.0, y: 0.0, zoom: ZOOM, ground: level(&w.map, &[]), mid: middle() }, weights: tex(), extra: tex(), soft: soften(&w.map), deco: decorate(&w.map),
             meadow: (0..w.map.terrain.len()).map(|t| { let (x, y) = w.map.xy(t); let v = noise(x as f32, y as f32, 13.0, 8) * 0.7 + noise(x as f32, y as f32, 5.0, 9) * 0.3; ((v - 0.5) * 900.0).clamp(0.0, 210.0) as u8 }).collect(),
-            fog_tex: tex(), fog: vec![0.0; w.map.terrain.len()], pixels: vec![255; w.map.terrain.len() * 4],
-            weights_at: 0, weights_due: 0.0, fields: HashMap::new(), motion: Motion::default(), wakes: Default::default(), fray: Default::default(), bodies: vec![], floats: vec![], pings: vec![], list: vec![], walls: Walls::default(), painted: vec![], paved: vec![false; w.map.terrain.len()], boxes: vec![], borders: true, time: 0.0,
+            fog_tex: tex(), fog: vec![0.0; w.map.terrain.len()], pixels: weather(&w.map),
+            weights_at: 0, weights_due: 0.0, fields: HashMap::new(), motion: Motion::default(), wakes: Default::default(), fray: Default::default(), bodies: vec![], floats: vec![], pings: vec![], list: vec![], walls: Walls::default(), relief: Relief::new(&w.map), painted: vec![], paved: vec![false; w.map.terrain.len()], boxes: vec![], borders: true, shakes: true, bars: Default::default(), small_trees: false, ranges: false, snowing: true, time: 0.0,
         }
     }
 
@@ -379,6 +415,7 @@ impl View {
             let team = w.players[me as usize].team;
             for (t, px) in b.chunks_exact_mut(4).enumerate() {
                 if w.map.cover[t] >= 2 && w.map.terrain[t] == GRASS { px[0] = px[0].max(70) }
+                if w.map.res[t] == R_ROCK { px[0] = 235 }
                 if let Some(e) = w.get(w.map.occ[t]) {
                     let known = reveal || w.players[e.owner as usize].team == team || e.seen >> team & 1 == 1;
                     if known && e.kind == Kind::Farm { let (x, y) = w.map.xy(t); px[3] = (tilled(e, vec2(x as f32, y as f32) + 0.5, 0.0) * 255.0) as u8 } else if known && e.kind.is_wall() { px[0] = px[0].max(150) }
@@ -445,7 +482,7 @@ impl View {
     pub fn draw(&mut self, art: &mut Art, s: &Scene, dt: f32) {
         self.time += dt as f64;
         // Heavy blows near the middle of the screen are felt.
-        let shake = if self.cam.zoom > 0.42 { self.fray.shake(self.time, |p| if self.light(&s.w.map, p.x, p.y) < 0.6 { 0.0 } else { let d = (self.cam.flat(p.x, p.y) - middle()).abs() / middle(); (1.0 - d.max_element() * 0.8).max(0.0) * (d.max_element() < 1.0) as u8 as f32 }) } else { Vec2::ZERO };
+        let shake = if self.shakes && self.cam.zoom > 0.42 { self.fray.shake(self.time, |p| if self.light(&s.w.map, p.x, p.y) < 0.6 { 0.0 } else { let d = (self.cam.flat(p.x, p.y) - middle()).abs() / middle(); (1.0 - d.max_element() * 0.8).max(0.0) * (d.max_element() < 1.0) as u8 as f32 }) } else { Vec2::ZERO };
         self.cam.mid = middle() + shake;
         self.update_ground(s.w, s.me, s.reveal, dt);
         self.fray.begin(self.time);
@@ -502,6 +539,10 @@ impl View {
         for (x, y) in tiles(2) {
             let t = map.idx(x, y);
             if self.fog[t] <= 0.02 { continue }
+            self.relief.shade(art, t, (x, y), scale, |p| self.cam.project(map, p.x, p.y));
+            // The foot of a mountain gives way to buildings.
+            if self.relief.fold(t).is_some() && map.occ[t] == 0 { list.push((((x + y) as f32 * FP as f32) as i32 + if map.res[t] >= R_ROCK { FP } else { FP / 5 }, Thing::Rock(t))) }
+            if map.res[t] >= R_ROCK { continue }
             if map.res[t] != R_NONE { let j = if map.res[t] == R_TREE { jitter(x, y).element_sum() } else { 0.0 }; list.push((((x + y + 1) as f32 * FP as f32 + j * FP as f32) as i32, Thing::Res(t))) } else if map.occ[t] == 0 {
                 if let Some(d) = self.deco[t].filter(|d| (!d.fine || fine) && (!self.paved[t] || d.name == "pebbles")) { list.push(((((x + y) as f32 + d.dx + d.dy) * FP as f32) as i32, Thing::Deco(t))) }
             }
@@ -557,6 +598,7 @@ impl View {
         art.begin(scale);
         if self.borders { self.draw_borders(art, s.w, tiles(0)) }
         if s.grid || s.ghost.is_some() { self.draw_grid(art, s, tiles(0)) }
+        self.draw_ranges(art, s, &list);
 
         self.under(art, s, &list, scale);
         let above = |p: Vec2, high: f32| self.cam.project(map, p.x, p.y) - vec2(0.0, high * UP * scale);
@@ -592,9 +634,12 @@ impl View {
 
         self.painted.clear();
         self.boxes.clear();
+        let mut behind: Vec<(Rect, Spr, Color)> = vec![];
         for &(_, thing) in &list {
+            art.snow = self.snow_on(s, thing);
             match thing {
                 Thing::Res(t) => self.draw_res(art, s.w, t, scale),
+                Thing::Rock(t) => self.relief.draw(art, map, t, scale, |p| self.cam.project(map, p.x, p.y), |p| self.dimmed(map, p), self.pixels[t * 4 + SNOW as usize] as f32 / 255.0),
                 Thing::Deco(t) => { let (spr, p, k) = self.deco_pose(art, map, t); let (x, y) = map.xy(t); if map.terrain[t] >= WATER { self.plant(t, spr, p, scale * k, |a| a.draw(art)); continue } set(art, spr, p, scale * k, self.fog[t] * self.deco[t].unwrap().light, ground_kind(map, x as f32, y as f32)) }
                 Thing::Crop(id, i) => {
                     let e = s.w.get(id).unwrap();
@@ -608,7 +653,14 @@ impl View {
                 }
                 Thing::Prop(id, i) => if let Some((n, p)) = prop(map, s.w.get(id).unwrap(), i) { let spr = art.get(n); let at = self.cam.project(map, p.x, p.y); if art.plot(spr).is_some() { art.block(spr, at, scale * SMALL, WHITE, self.light(map, p.x, p.y), 0.0, Part::Whole) } else { art.stand(spr, at, scale * 0.85, false, WHITE, self.light(map, p.x, p.y), ground_kind(map, p.x, p.y)) } if n == "campfire" { fire::flame(art, at - vec2(0.0, 11.0 * scale), 1, 26.0 * scale, id & 8 == 0, now + id as f64 * 0.7, Color { a: 0.95, ..WHITE }) } },
                 Thing::Tuft(id, i) => if let Some((n, p, k)) = tuft(map, s.w.get(id).unwrap(), i) { let spr = art.get(n); set(art, spr, self.cam.project(map, p.x, p.y), scale * k, 0.85 * self.light(map, p.x, p.y), 1.0) },
-                Thing::Ent(id) => self.draw_ent(art, s, s.w.get(id).unwrap(), scale),
+                Thing::Ent(id) => {
+                    let e = s.w.get(id).unwrap();
+                    self.draw_ent(art, s, e, scale);
+                    if !e.kind.is_building() && self.relief.hides(self.motion.at(e)) {
+                        let ((spr, k), p) = (self.pose(art, s, e), self.motion.at(e));
+                        behind.push((art.bounds(spr, self.cam.project(map, p.x, p.y), scale * k, false), spr, TEAM[e.owner as usize % 8]));
+                    }
+                }
                 Thing::Grazing(id, i) => {
                     let (spr, p, k) = self.grazing(art, s.w.get(id).unwrap(), i);
                     art.stand(spr, self.cam.project(map, p.x, p.y), scale * k, false, TEAM[s.w.get(id).unwrap().owner as usize % 8], self.light(map, p.x, p.y).max(0.35), 0.0);
@@ -626,7 +678,7 @@ impl View {
                     let drawn = self.walls.draw(art, &Ground { cam: &self.cam, map }, s.w, i, light, ground_kind(map, p.x, p.y));
                     self.cam.mid = mid;
                     let Some((id, spr, r)) = drawn else { continue };
-                    for &(u, unit, c) in &self.painted { if u.overlaps(&r) { art.silhouette(unit, u, spr, r, Color { a: 0.55, ..c }) } }
+                    for &(u, unit, c) in &self.painted { if u.overlaps(&r) { art.silhouette(unit, u, spr, r, Color { a: 1.0, ..c }) } }
                     self.boxes.push((r, id));
                 }
                 Thing::Spent(i) => {
@@ -683,6 +735,9 @@ impl View {
                 }
             }
         }
+        art.snow = 0.0;
+        // Whoever walks behind a mountain shows as an outline.
+        for &(r, unit, c) in &behind { art.silhouette(unit, r, art.white, r, Color { a: 1.0, ..c }) }
         // Smoke rises above whatever stands in front.
         for &(_, thing) in &list {
             match thing {
@@ -716,6 +771,7 @@ impl View {
             if light > 0.6 { fray::draw_crash(art, c, now, z, light, ground_kind(map, c.at.x, c.at.y), false, above) }
         }
         self.draw_shots(art, s, scale);
+        self.snowfall(art, map);
         self.draw_signs(art, s);
 
         if let Some((kind, spots)) = s.ghost.as_ref().filter(|g| g.0.is_wall()) {
@@ -836,7 +892,7 @@ impl View {
                 continue;
             }
             let (x, y, r, round) = match thing {
-                Thing::Res(t) if map.res[t] == R_BERRY || (map.res[t] == R_TREE && !art.low()) => {
+                Thing::Res(t) if map.climate[t] != SNOW && (map.res[t] == R_BERRY || (map.res[t] == R_TREE && !art.low())) => {
                     let (x, y) = map.xy(t);
                     let j = if map.res[t] == R_TREE { jitter(x, y) } else { vec2(0.15, 0.15) };
                     (x as f32 + 0.5 + j.x, y as f32 + 0.5 + j.y, if map.res[t] == R_TREE { 0.6 } else { 0.85 }, 2.0)
@@ -953,11 +1009,71 @@ impl View {
         }).collect()
     }
 
+    /// How deep snow lies on a thing, 0 to 9.
+    fn snow_on(&self, s: &Scene, thing: Thing) -> f32 {
+        let m = &s.w.map;
+        let of = |e: &Ent| if e.kind.is_building() && e.done { (m.tile_at(e.x, e.y), 1.0) } else { (0, 0.0) };
+        let (t, part) = match thing {
+            // Winter trees are painted with their snow, and ore must stay in sight.
+            Thing::Res(t) => (t, match m.res[t] { R_GOLD | R_STONE => 0.6, R_BERRY => 1.0, _ => 0.0 }),
+            Thing::Deco(t) => (t, 1.0),
+            Thing::Ent(id) | Thing::Prop(id, _) | Thing::Tuft(id, _) | Thing::Fence(id) => s.w.get(id).map_or((0, 0.0), of),
+            Thing::Wall(i) => { let p = self.walls.at(i); (m.tile_at((p.x * FP as f32) as i32, (p.y * FP as f32) as i32), 1.0) }
+            _ => return 0.0,
+        };
+        (self.pixels[t * 4 + SNOW as usize] as f32 / 255.0 * 9.0 * part).round()
+    }
+
+    /// Flakes between the viewer and the land, fixed to the world so that they stay behind when the view moves.
+    fn snowfall(&self, art: &mut Art, m: &Map) {
+        if !self.snowing || self.cam.zoom < 0.3 { return }
+        let (size, z) = (vec2(screen_width(), screen_height()) + 40.0, self.cam.zoom);
+        let origin = self.cam.flat(0.0, 0.0);
+        for i in 0..if art.low() { 90 } else { 320 } {
+            let r = |n| trait_of(i, n);
+            let near = 0.6 + 0.9 * r(81);
+            let drift = vec2(26.0 + 18.0 * (self.time * 0.6 + i as f64).sin() as f32, 58.0) * near * self.time as f32;
+            let p = (origin * near.min(1.0) + vec2(r(82) * 9000.0, r(83) * 7000.0) + drift).rem_euclid(size) - 20.0;
+            let g = self.cam.unflat(p);
+            let (x, y) = (g.x as i32, g.y as i32);
+            if g.x < 0.0 || g.y < 0.0 || !m.inside(x, y) { continue }
+            let t = m.idx(x, y);
+            let a = self.pixels[t * 4 + SNOW as usize] as f32 / 255.0 * self.fog[t];
+            if a > 0.1 { let r = 1.9 * near * z.clamp(0.6, 1.3); art.puff(p, r, r, Color::new(0.95, 0.97, 1.0, 0.85 * a), 0.9) }
+        }
+    }
+
+    /// How far the buildings in sight shoot, and the one about to be placed. The ring follows the land.
+    fn draw_ranges(&self, art: &mut Art, s: &Scene, list: &[(i32, Thing)]) {
+        let ring = |art: &mut Art, c: Vec2, r: f32, color: Color| {
+            const N: usize = 72;
+            let p: [Vec2; N] = std::array::from_fn(|i| { let q = c + Vec2::from_angle(i as f32 / N as f32 * std::f32::consts::TAU) * r; self.cam.project(&s.w.map, q.x, q.y) });
+            for i in 0..N { art.line(p[i], p[(i + 1) % N], 3.4, Color::new(0.0, 0.0, 0.0, 0.25)); art.line(p[i], p[(i + 1) % N], 1.6, color) }
+        };
+        if self.ranges {
+            for e in list.iter().filter_map(|l| if let Thing::Ent(id) = l.1 { s.w.get(id) } else { None }).filter(|e| e.kind.is_building() && e.done) {
+                let r = s.w.stat(e).range as f32 / 10.0;
+                if r > 0.0 { ring(art, vec2(e.x as f32, e.y as f32) / FP as f32, r, Color { a: 0.65, ..TEAM[e.owner as usize % 8] }) }
+            }
+        }
+        if let Some((kind, spots)) = &s.ghost {
+            let (r, half) = (s.w.players[s.me as usize].stats[*kind as usize].range as f32 / 10.0, BASE[*kind as usize].size as f32 / 2.0);
+            if r > 0.0 { for &(x, y) in spots { ring(art, vec2(x as f32, y as f32) + half, r, Color::new(1.0, 1.0, 0.92, 0.8)) } }
+        }
+    }
+
     fn dark_around(&self, n: i32, x: i32, y: i32) -> bool {
         [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)].iter().all(|(a, b)| {
             let (x, y) = (x + a, y + b);
             x < 0 || y < 0 || x >= n || y >= n || self.fog[(y * n + x) as usize] < 0.01
         })
+    }
+    /// The same without steps from tile to tile.
+    fn dimmed(&self, m: &Map, p: Vec2) -> f32 {
+        let (x, y) = (p.x - 0.5, p.y - 0.5);
+        let (i, j, u, v) = (x.floor(), y.floor(), x - x.floor(), y - y.floor());
+        let at = |a: f32, b: f32| self.fog[m.idx((i + a).clamp(0.0, m.n as f32 - 1.0) as i32, (j + b).clamp(0.0, m.n as f32 - 1.0) as i32)];
+        (at(0.0, 0.0) * (1.0 - u) + at(1.0, 0.0) * u) * (1.0 - v) + (at(0.0, 1.0) * (1.0 - u) + at(1.0, 1.0) * u) * v
     }
     fn light(&self, m: &Map, x: f32, y: f32) -> f32 { self.fog[m.tile_at((x * FP as f32) as i32, (y * FP as f32) as i32)] }
 
@@ -1022,9 +1138,10 @@ impl View {
         let spr = match r {
             R_TREE => {
                 (px, py) = (px + jitter(x, y).x, py + jitter(x, y).y);
-                k = 1.15 + (salt % 9) as f32 * 0.05;
-                art.trees[salt % 9]
+                k = (1.15 + (salt % 9) as f32 * 0.05) * if self.small_trees { 0.5 } else { 1.0 };
+                tree(art, m, x, y)
             }
+            R_ROCK | R_CLIFF => return None,
             // Three rocks, each full, half dug and nearly spent on the same foot, so a mine sinks without shifting.
             R_GOLD | R_STONE => {
                 let stage = match m.amount[t] as f32 / full_amount(r) as f32 { a if a > 0.6 => 0, a if a > 0.25 => 1, _ => 2 };
@@ -1154,7 +1271,7 @@ impl View {
                 let harm = if e.done && !e.kind.is_wall() { fire::harm(e.hp, st.hp) } else { 0.0 };
                 art.block(spr, p, k, color, light, harm, match e.kind { Kind::Dock if e.done => Part::Wet, Kind::Pasture if e.done => Part::Back, _ => Part::Whole });
                 if e.done && !e.kind.is_wall() { fire::flames(art, e.id, spr, p, k, size as f32, fire::blaze(harm), self.time, light) }
-                for &(r, unit, c) in &self.painted { if r.overlaps(&bounds) { art.silhouette(unit, r, spr, bounds, Color { a: 0.55, ..c }) } }
+                for &(r, unit, c) in &self.painted { if r.overlaps(&bounds) { art.silhouette(unit, r, spr, bounds, Color { a: 1.0, ..c }) } }
             }
         } else {
             let (spr, k) = self.pose(art, s, e);
@@ -1170,11 +1287,7 @@ impl View {
                 let fine = z > 0.42 && screen.contains(p);
                 let (rider, speed) = (BASE[e.kind as usize].class & class::CAV != 0, self.motion.speed(e));
                 if fine && !art.low() && rider && speed > 0.8 && self.fray.room(Sort::Hooves, e.id) { fray::hooves(art, e.id, self.time, speed, z, light, kind, |back, side| on(feet - face * back + face.perp() * side, 0.0)) }
-                // The ox draws a cart, ahead of or behind it on the screen.
-                let cart = (e.kind == Kind::TradeCart).then(|| (art.get("handcart"), on(feet - face * 0.75, 0.0), base * 0.95));
-                if let Some((c, at, k)) = cart.filter(|_| face.x + face.y > 0.0) { art.stand_charred(c, at, k, face.x > face.y, color, light, kind, 0.0, 0.0) }
                 art.stand_charred(spr, on(feet, 0.0), scale, false, color, light, kind, 0.0, lean);
-                if let Some((c, at, k)) = cart.filter(|_| face.x + face.y <= 0.0) { art.stand_charred(c, at, k, face.x > face.y, color, light, kind, 0.0, 0.0) }
                 if fine && e.anim == Anim::Fight && e.kind.is_military() && st.range == 0 {
                     let b = Blow::of(s.w, e, s.alpha);
                     let (t, no) = if b.left < 2.0 { (-b.left, b.no.wrapping_add((b.since + b.left).round() as u32)) } else { (b.since, b.no) };
@@ -1203,12 +1316,14 @@ impl View {
         if s.w.sees(s.me, e) || s.reveal || e.owner == s.me { self.boxes.push((bounds, e.id)) }
         let (picked, health) = (s.sel.contains(&e.id), e.hp as f32 / st.hp.max(1) as f32);
         let since = e.hit_from.iter().max().filter(|h| **h > 0).map_or(u32::MAX, |h| s.w.tick.saturating_sub(*h));
+        use crate::settings::Bars;
+        let (always, hurt) = (self.bars == Bars::Always, self.bars != Bars::Picked);
         if size > 0 {
-            if picked || s.hover == e.id || (health < 1.0 && e.done && since < 80) {
+            if picked || s.hover == e.id || (e.done && (always || (hurt && health < 1.0 && since < 80))) {
                 let w = (size as f32 * 24.0 * z).max(16.0);
                 bar(art, p.x - w / 2.0, bounds.y - 6.0, w, health, None);
             }
-        } else if s.hover == e.id || if z > 0.42 { picked || (health < 1.0 && since < 30) } else { health < if picked { 1.0 } else { 0.35 } && (picked || since < 30) } {
+        } else if s.hover == e.id || always || if z > 0.42 { picked || (hurt && health < 1.0 && since < 30) } else { health < if picked { 1.0 } else { 0.35 } && (picked || (hurt && since < 30)) } {
             // Thin, so that a battle shows soldiers and not bars. From afar only the wounded matter.
             let w = (24.0 * z).max(12.0);
             strip(art, bounds.x + bounds.w / 2.0 - w / 2.0, bounds.y - 3.0, w, 2.0, 0.5, health, None);
@@ -1303,9 +1418,25 @@ fn strip(art: &mut Art, x: f32, y: f32, w: f32, h: f32, edge: f32, k: f32, c: Op
 }
 
 /// A unit's picture for buttons and panels.
-pub fn portrait(art: &Art, name: &str, kind: Kind) -> Spr { if kind == Kind::TradeCart { art.get("handcart") } else if kind.is_ship() { art.ships[name][1].0 } else { art.units[name].at(1, Clip::Idle, 0) } }
+pub fn portrait(art: &Art, name: &str, kind: Kind) -> Spr { if kind.is_ship() { art.ships[name][1].0 } else { art.units[name].at(1, Clip::Idle, 0) } }
 
 /// Screen-space minimap helper: a diamond map with north at the top.
+/// The colour of a tile on the small map.
+pub fn charted(m: &Map, t: usize) -> [u8; 3] {
+    let kind = m.climate[t] as usize;
+    match m.res[t] {
+        R_TREE => return [[38, 66, 30], [112, 134, 132], [92, 92, 48], [22, 66, 34]][kind],
+        R_GOLD => return [240, 200, 60], R_STONE => return [176, 176, 180], R_BERRY => return [190, 70, 90],
+        R_ROCK | R_CLIFF => { let k = 100 + ((t * 7 + t / 13) % 6) as u32 * 6; return if kind == SNOW as usize { [186, 196, 214] } else { [94, 84, 76] }.map(|c: u32| (c * k / 115).min(255) as u8) }
+        _ => {}
+    }
+    match m.terrain[t] {
+        WATER => [44, 86, 130], SHALLOW => [86, 130, 150], SAND => [186, 168, 116],
+        DIRT => [[116, 100, 66], [180, 180, 176], [150, 122, 78], [98, 92, 54]][kind],
+        _ => [[82, 108, 52], [206, 212, 218], [172, 148, 98], [54, 106, 50]][kind],
+    }
+}
+
 pub struct Mini { tex: Option<Texture2D>, at: u32, bytes: Vec<u8> }
 impl Mini {
     pub fn new() -> Mini { Mini { tex: None, at: u32::MAX, bytes: vec![] } }
@@ -1317,8 +1448,7 @@ impl Mini {
             let team = w.players[me as usize].team;
             let vis = &w.vis[team as usize];
             for (t, px) in self.bytes.chunks_exact_mut(4).enumerate() {
-                let mut c = match w.map.terrain[t] { WATER => [44, 86, 130], SHALLOW => [86, 130, 150], SAND => [186, 168, 116], DIRT => [116, 100, 66], _ => [82, 108, 52] };
-                match w.map.res[t] { R_TREE => c = [38, 66, 30], R_GOLD => c = [240, 200, 60], R_STONE => c = [176, 176, 180], R_BERRY => c = [190, 70, 90], _ => {} }
+                let mut c = charted(&w.map, t);
                 if control && w.control[t] > 0 {
                     let k = TEAM[(w.control[t] - 1) as usize % 8];
                     c = [(c[0] as f32 * 0.5 + k.r * 127.0) as u8, (c[1] as f32 * 0.5 + k.g * 127.0) as u8, (c[2] as f32 * 0.5 + k.b * 127.0) as u8];
@@ -1364,7 +1494,7 @@ pub fn under(v: &View, w: &World, me: u8, mouse: Vec2) -> (u32, Option<usize>) {
     let team = w.players[me as usize].team;
     let known = |id: u32| w.get(id).is_some_and(|e| w.players[e.owner as usize].team == team || e.seen >> team & 1 == 1);
     if known(w.map.occ[t]) { return (w.map.occ[t], None) }
-    if v.fog[t] > 0.02 && w.map.res[t] != R_NONE { return (0, Some(t)) }
+    if v.fog[t] > 0.02 && !matches!(w.map.res[t], R_NONE | R_ROCK | R_CLIFF) { return (0, Some(t)) }
     // Tall sprites cover the tiles behind them.
     for (r, id) in v.boxes.iter().rev() {
         let core = Rect::new(r.x + r.w * 0.15, r.y + r.h * 0.12, r.w * 0.7, r.h * 0.85);
@@ -1401,7 +1531,8 @@ fn jitter(x: i32, y: i32) -> Vec2 { let s = scatter(x, y, 7); vec2((s % 64) as f
 /// What a sprite's foot stands on, for the light the ground throws back: grass, earth, sand or water.
 fn ground_kind(m: &Map, x: f32, y: f32) -> f32 {
     let t = m.tile_at((x * FP as f32) as i32, (y * FP as f32) as i32);
-    match m.terrain[t] { GRASS if m.cover[t] < 2 => 0.0, WATER | SHALLOW => 3.0, SAND => 2.0, _ => 1.0 }
+    // Snow is as pale and as loose as sand.
+    match m.terrain[t] { WATER | SHALLOW => 3.0, SAND => 2.0, _ if m.climate[t] == SNOW => 2.0, GRASS if m.cover[t] < 2 && m.climate[t] != DRY => 0.0, _ => 1.0 }
 }
 
 fn wading(m: &Map, p: Vec2) -> bool { m.terrain[m.tile_at((p.x * FP as f32) as i32, (p.y * FP as f32) as i32)] == SHALLOW }
@@ -1514,7 +1645,7 @@ mod tests {
     }
     #[test]
     fn a_building_has_two_different_props_and_no_weeds_in_them() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let c = w.map.n / 2;
         for (x, y) in (-6..6).flat_map(|y| (-6..6).map(move |x| (c + x, c + y))) { let t = w.map.idx(x, y); (w.map.terrain[t], w.map.res[t]) = (GRASS, R_NONE) }
         let first = w.add_building(0, Kind::Barracks, c, c, true);
@@ -1528,7 +1659,7 @@ mod tests {
     }
     #[test]
     fn fields_differ_and_stay_inside_their_farm() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let mut seen = HashSet::new();
         for i in 0..12 {
             let id = w.add_building(0, Kind::Farm, 10 + i * 4, 10, true);
@@ -1549,7 +1680,7 @@ mod tests {
     }
     #[test]
     fn ground_is_level_under_buildings_only() {
-        let w = World::new(&Setup { map: MapKind::Plains, seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let (m, row) = (&w.map, w.map.n as usize + 1);
         let i = (0..m.height.len()).find(|i| i % row + 6 < row && i / row + 6 < row && m.height[*i] != m.height[i + 3]).unwrap();
         let (x, y) = (i % row, i / row);

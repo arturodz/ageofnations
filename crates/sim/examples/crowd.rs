@@ -3,7 +3,7 @@ fn main() {
     let (mut close, mut n, mut res, mut vil, mut ms) = ([0u64; 2], [0u64; 2], [[0i64; 4]; 3], 0, 0.0);
     let runs = 12u64;
     for seed in 0..runs {
-        let mut w = World::new(&Setup { map: MapKind::Plains, seed, pop: 200, seats: (0..2).map(|i| Seat { civ: (seed as u8 + i) % 8, team: i, ai: 3, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed, pop: 200, seats: (0..2).map(|i| Seat { civ: (seed as u8 + i) % 8, team: i, ai: 3, boost: 0 }).collect() });
         let t = std::time::Instant::now();
         for tick in 1..=24000u32 {
             w.step(&[]);
