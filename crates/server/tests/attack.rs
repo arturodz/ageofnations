@@ -50,8 +50,15 @@ impl Raw {
         r
     }
     fn host(server: SocketAddr) -> Raw {
-        let r = Raw::login(server, 7);
-        for (i, q) in [LobbyReq::Create { map: MapKind::Plains, pop: 200 }, LobbyReq::AddAi { level: 1 }, LobbyReq::Start].into_iter().enumerate() { r.ask(i as u32 + 1, q) }
+        let mut r = Raw::login(server, 7);
+        // Together and until it works, like the game itself: single packets can be lost or overtake each other.
+        let reqs: Vec<_> = (1..).zip([LobbyReq::Create { map: MapKind::Plains, pop: 200 }, LobbyReq::AddAi { level: 1 }, LobbyReq::Start]).collect();
+        let t = Instant::now();
+        while r.turn == 0 {
+            assert!(t.elapsed() < Duration::from_secs(10), "the match never began");
+            r.send(&ToServer::Lobby { token: r.token, reqs: reqs.clone(), clock: 0, ping: 0 });
+            r.hear(30);
+        }
         r
     }
 }
