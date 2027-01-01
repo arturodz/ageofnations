@@ -452,13 +452,13 @@ fn pack_units() {
     }
 }
 
-/// What a single people has, in a file each under assets/units, and a picture of each in the common atlas, which is `atlas`.
+/// What a single people has, and what units look like after an upgrade, in a file each under assets/units, and a picture of each in the common atlas, which is `atlas`.
 fn pack_special(ships: Vec<Frame>, mut atlas: Vec<Frame>) {
     let _ = fs::remove_dir_all("assets/units");
     fs::create_dir_all("assets/units").unwrap();
     // As `portrait` in the game shows them.
     let mut face = |name: &str, f: &Frame| atlas.push(Frame { name: format!("face/{name}"), img: f.img.clone(), ax: f.ax, ay: f.ay });
-    for (name, info, frames) in renders(&format!("{SMOOTH}/special")) {
+    for (name, info, frames) in ["special", "upgrade"].iter().flat_map(|d| renders(&format!("{SMOOTH}/{d}"))) {
         // Standing, a step to the left of facing the viewer: the third of sixteen directions.
         let rest = info.lines().find_map(|l| l.strip_prefix("clip idle ")).unwrap().split(' ').next().unwrap().parse::<usize>().unwrap();
         face(&name, &frames[2 * rest]);

@@ -291,7 +291,7 @@ impl Tree {
                     Thing::Kind(k) if k.is_building() => (art.buildings[civ][&k], BUILDING),
                     Thing::Kind(k) => (portrait(art, sheet(k), k), UNIT),
                     // A step in a unit's line shows the unit.
-                    Thing::Tech(i) => (if step { let k = line(i).unwrap_or(c.unique); portrait(art, sheet(k), k) } else { art.get(TECHS[i].icon) }, TECH),
+                    Thing::Tech(i) => (if step { let k = line(i).unwrap_or(c.unique); portrait(art, sheet_at(k, 1 << i), k) } else { art.get(TECHS[i].icon) }, TECH),
                 };
                 let r = icon(x, y);
                 tile(art, r, Some(spr), if what.unique() { UNIQUE } else { kind }, team, st, s);

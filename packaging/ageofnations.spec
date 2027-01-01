@@ -11,7 +11,7 @@ Requires: libGL.so.1()(64bit) libX11.so.6()(64bit) libXi.so.6()(64bit) libxkbcom
 
 %description
 Build a town, raise armies and fight computer or online opponents
-as one of 32 civilizations.
+as one of many civilizations.
 
 %install
 cp -a %{root}/. %{buildroot}/

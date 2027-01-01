@@ -1,6 +1,6 @@
 //! How units move on screen: eased positions, turning, and which frame of which movement to show. It follows the
 //! simulation and never writes to it.
-use crate::art::sheet;
+use crate::art::{sheet, sheet_at, steps};
 use macroquad::prelude::*;
 use sim::*;
 use std::f32::consts::TAU;
@@ -137,14 +137,14 @@ pub fn trait_of(id: u32, seed: u32) -> f32 {
     ((h ^ h >> 15) & 4095) as f32 / 4096.0
 }
 
-/// Who is drawn for this entity. Men and women do the same work.
-pub fn look(e: &Ent) -> &'static str {
+/// Who is drawn for this entity. Men and women do the same work, and soldiers wear what their owner has researched.
+pub fn look(w: &World, e: &Ent) -> &'static str {
     match (e.kind, e.captive > 0, trait_of(e.id, 1) < 0.5) {
         (Kind::Villager, false, false) => "villager_m",
         (Kind::Villager, false, true) => "villager_f",
         (Kind::Villager, true, false) => "captive_m",
         (Kind::Villager, true, true) => "captive_f",
-        _ => sheet(e.kind),
+        _ => sheet_at(e.kind, w.players.get(e.owner as usize).map_or(0, |p| p.done)),
     }
 }
 
@@ -178,7 +178,7 @@ impl Motion {
             let i = (e.id & 0xffff) as usize;
             if self.by_slot.len() <= i { self.by_slot.resize(i + 1, NOBODY) }
             let g = &mut self.by_slot[i];
-            if g.id != e.id { *g = Gait { id: e.id, prev: (e.x, e.y), at: tiles(e.x, e.y), heading: bearing(e.face), dir: sector(bearing(e.face), sectors(e.kind)), phase: trait_of(e.id, 2), sheet: look(e), ..NOBODY } }
+            if g.id != e.id { *g = Gait { id: e.id, prev: (e.x, e.y), at: tiles(e.x, e.y), heading: bearing(e.face), dir: sector(bearing(e.face), sectors(e.kind)), phase: trait_of(e.id, 2), sheet: look(w, e), ..NOBODY } }
             g.prev = (e.x, e.y);
         }
     }
@@ -187,7 +187,7 @@ impl Motion {
     pub fn advance(&mut self, w: &World, alpha: f32, dt: f32, time: f64, stride: impl Fn(&str) -> f32) {
         for e in w.iter() {
             let Some(g) = self.by_slot.get_mut((e.id & 0xffff) as usize).filter(|g| g.id == e.id) else { continue };
-            let sheet = look(e);
+            let sheet = look(w, e);
             if sheet != g.sheet { (g.sheet, g.rite) = (sheet, time) }
             // Units are pushed about a little every tick; following with a slight delay turns that into a flowing line.
             let mut goal = tiles(g.prev.0, g.prev.1).lerp(tiles(e.x, e.y), alpha);
@@ -241,7 +241,7 @@ impl Motion {
     /// Who fell at this spot, for the body: the sheet, the way they looked and where they were drawn.
     pub fn fallen(&self, kind: Kind, x: i32, y: i32) -> Option<(&'static str, i32, Vec2)> {
         let far = |g: &&Gait| (g.prev.0 - x).abs() + (g.prev.1 - y).abs();
-        let same = |g: &&Gait| if kind == Kind::Villager { g.sheet.starts_with("villager") || g.sheet.starts_with("captive") } else { g.sheet == sheet(kind) };
+        let same = |g: &&Gait| if kind == Kind::Villager { g.sheet.starts_with("villager") || g.sheet.starts_with("captive") } else { g.sheet == sheet(kind) || steps(kind).iter().any(|s| s.1 == g.sheet) };
         self.by_slot.iter().filter(same).min_by_key(far).filter(|g| far(g) < FP).map(|g| (g.sheet, g.dir, g.at + g.shift))
     }
 

@@ -99,6 +99,7 @@ impl Screen {
                 hit |= l.switch("Small trees", "Woods at half their height, so that nothing hides behind them.", &mut cfg.small_trees);
                 hit |= l.switch("Range of buildings", "A ring as far as towers, castles and town centers in sight can shoot.", &mut cfg.ranges);
                 hit |= l.switch("Show borders", "Which land belongs to whom, also on the small map.", &mut cfg.borders);
+                if !playing { hit |= l.switch("Look for updates", "Asks GitHub at each start whether there is a newer version. Nothing about you is sent, and nothing is installed without your click.", &mut cfg.updates) }
                 hit |= l.switch("Performance numbers", "Pictures per second and time per step, in a corner.", &mut cfg.stats);
             }
         }
@@ -126,7 +127,7 @@ impl Page {
             Page::Graphics => (cfg.low, cfg.fullscreen, cfg.vsync, cfg.ui_scale, cfg.bars, cfg.shake, cfg.snowing, cfg.drift) = (d.low, d.fullscreen, d.vsync, d.ui_scale, d.bars, d.shake, d.snowing, d.drift),
             Page::Sound => (cfg.master, cfg.volume, cfg.alerts, cfg.music) = (d.master, d.volume, d.volume, d.music),
             Page::Controls => (cfg.edge_scroll, cfg.scroll, cfg.zoom, cfg.wheel_back) = (d.edge_scroll, d.scroll, d.zoom, d.wheel_back),
-            Page::Game => (cfg.speed, cfg.grid, cfg.small_trees, cfg.ranges, cfg.borders, cfg.stats) = (d.speed, d.grid, d.small_trees, d.ranges, d.borders, d.stats),
+            Page::Game => (cfg.speed, cfg.grid, cfg.small_trees, cfg.ranges, cfg.borders, cfg.stats, cfg.updates) = (d.speed, d.grid, d.small_trees, d.ranges, d.borders, d.stats, d.updates),
             Page::Hotkeys => {}
         }
     }

@@ -223,9 +223,9 @@ impl Client {
                 // A connection lost later must not try to make the account again.
                 if let Some(l) = &mut self.login { l.new = false }
             }
-            ToClient::Login { why, door } => {
+            ToClient::Login { why, door, nonce } => {
                 // An answer to a greeting sent before we were let in, or to an earlier try.
-                if if why.is_empty() { self.token != 0 } else { self.entering() && self.salt.is_none() } { return }
+                if if why.is_empty() { self.token != 0 } else { self.entering() && self.salt.is_none_or(|s| nonce.is_some_and(|n| n != s.1)) } { return }
                 (self.gate, self.door, self.token) = (true, door, 0);
                 if !why.is_empty() { (self.login, self.salt, self.making, self.refused) = (None, None, None, why) }
             }
@@ -282,4 +282,18 @@ impl Drop for Client {
     fn drop(&mut self) {
         if self.token != 0 { let _ = self.sock.send_to(&encode(&ToServer::Bye { token: self.token }), self.server); }
     }
+}
+
+#[test]
+fn a_late_refusal_does_not_end_the_next_try() {
+    let mut c = Client::connect("127.0.0.1:9", 1, "x").unwrap();
+    let no = |n: u8| ToClient::Login { why: "no".into(), door: Door::Accounts, nonce: Some([n; 32]) };
+    c.gate = true;
+    c.log_in(Login { name: "Ann".into(), pass: Pass::Word("right this time".into()), new: false, invite: String::new() });
+    c.receive(no(1));
+    c.receive(ToClient::Salt { salt: [0; 16], nonce: [2; 32] });
+    c.receive(no(1));
+    assert!(c.entering() && c.refused.is_empty());
+    c.receive(no(2));
+    assert!(!c.entering() && c.refused == "no");
 }

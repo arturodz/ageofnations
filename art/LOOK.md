@@ -119,3 +119,11 @@ The herds wear a collar in the owner's colour. The painted card is laid over the
 
 The game loads only the animals of the map, on a page of units of their own. What an animal is worth and how it behaves is one row each in `BASE` and
 `BEASTS` (`crates/sim/src/data.rs`); which map has which is `fauna` in `crates/sim/src/beasts.rs`.
+
+## Improved units
+
+Improved units are in `art/blender/upgrades.py`: `GEAR` gives a unit of `units.py` or `specials.py` other clothes and another
+mount, `PARTS` exchanges parts of an engine, elephant or wagon; the movement stays the same, so a sheet has the clips of the
+unit named first. Render and paint as above; the sheets go to `art/raw/upgrade`. Each step needs another outline (helmet,
+plume, shield, cloak, caparison) and brighter metal, because faces and trimmings do not show at the size of the game.
+Patterns on cloth must be broad: the painter washes out small squares.

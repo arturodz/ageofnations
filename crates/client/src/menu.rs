@@ -20,6 +20,7 @@ pub struct Menu {
     /// The window for choosing a map, open over a game being set up.
     pub maps: Option<Chooser>,
     pub note: String,
+    pub update: crate::update::Updater,
     pub settings: settings::Screen,
     /// When the server was last asked to answer.
     asked: f64,
@@ -52,7 +53,7 @@ impl Menu {
         let seat = |civ, team, ai| Seat { civ, team, ai, boost: 0 };
         Menu {
             tab: Tab::Home, setup: Setup { map: MapKind::Plains, size: Default::default(), seed: 0, pop: 300, seats: vec![seat(0, 0, 0), seat(1, 1, 2)] }, llm: false,
-            code: String::new(), chat: String::new(), civ: 0, pick: None, maps: None, note: String::new(), settings: Default::default(), asked: 0.0, shelf: Shelf::default(), tree: Tree::new(0, None), looks: HashMap::new(), top: 0, form: Form::default(),
+            code: String::new(), chat: String::new(), civ: 0, pick: None, maps: None, note: String::new(), update: Default::default(), settings: Default::default(), asked: 0.0, shelf: Shelf::default(), tree: Tree::new(0, None), looks: HashMap::new(), top: 0, form: Form::default(),
         }
     }
 
@@ -113,6 +114,7 @@ impl Menu {
                 }
             }
             if ui.button(art, Rect::new((sw - 300.0 * s) / 2.0, 530.0 * s, 300.0 * s, 50.0 * s), "Quit", true) { go = Go::Quit }
+            if self.update.draw(ui, art) { go = Go::Quit }
             if !self.note.is_empty() { let w = art.width(&self.note, 18.0 * s, false); art.text(&self.note, (sw - w) / 2.0, 190.0 * s, 18.0 * s, BAD, false); }
         } else {
             let r = Rect::new((sw - 1060.0 * s) / 2.0, 72.0 * s, 1060.0 * s, sh - 92.0 * s);

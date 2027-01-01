@@ -1,7 +1,7 @@
 # Age of Nations
 
-A fast 2D real-time strategy game in Rust, in the spirit of Age of Empires II: thirty-two civilizations, counters, castles,
-ships, a live market, captives, monks, and ground that matters. Play against the computer or online with up to eight players.
+A fast medieval real-time strategy game in Rust, in the spirit of Age of Empires II. Raise a town from a few villagers, read the
+ground, counter what your rivals build and stand by your allies. Play against clever computer opponents or friends online.
 
 ![The Rus attack a Viking town in the snow](docs/battle.jpg)
 
@@ -10,7 +10,7 @@ ships, a live market, captives, monks, and ground that matters. Play against the
 | ![A Rajput castle under your command](docs/play.jpg) | ![A Japanese town](docs/japan.jpg) |
 | ![A Byzantine town](docs/desert.jpg) | ![An Inca town between snow and hills](docs/andes.jpg) |
 | ![Khmer siege engines at the edge of a Rajput town](docs/temples.jpg) | ![A fleet leaves a burning harbour](docs/ships.jpg) |
-| ![Elephants, lions and hunters in the Rift Valley](docs/wild.jpg) | ![Choosing one of forty maps](docs/maps.jpg) |
+| ![Elephants, lions and hunters in the Rift Valley](docs/wild.jpg) | ![Choosing a map](docs/maps.jpg) |
 
 This is an early version: expect rough edges, and please [report them](https://github.com/arturodz/ageofnations/issues).
 Animals beyond sheep, cattle and deer, accounts, invite codes and the smoother movement are newer than the 0.1.0 installers: build it
@@ -18,15 +18,15 @@ yourself to have them now.
 
 ## What is in it
 
-- **Thirty-two civilizations**, each with strengths, gaps, a special unit and a technology nobody else has, and buildings in the style of
+- **Civilizations with a character of their own**, from every part of the medieval world, each with strengths, gaps, a special unit and a technology nobody else has, and buildings in the style of
   its part of the world.
-- **Fifty units, with upgrades**, from militia to war elephants, seven kinds of ships among them, in a web of counters: spears stop horses,
+- **Units from militia to war elephants and fighting ships**, with upgrades you can see, in a web of counters: spears stop horses,
   horses run down archers, archers wear down foot soldiers.
-- **Four ages and 99 technologies**, all in one technology tree that also shows what an opponent could build.
+- **Four ages of technologies**, all in one technology tree that also shows what an opponent could build.
 - **Ground that matters**: high ground, cliffs, attacks from the side or behind, and arrows you can dodge.
 - **An economy to steer**: farms that reseed themselves, queues, herds to breed, game to hunt, forests and fish that grow back, and a market whose prices
   follow what everybody trades.
-- **Forty maps in four sizes**, from Arabia and Arena to the Alps and the Nile, in green, desert, jungle and snow, each with its own animals:
+- **Maps in four sizes**, from Arabia and Arena to the Alps and the Nile, in green, desert, jungle and snow, each with its own animals:
   deer and boar here, elephants and lions there. Everybody starts with the same ones at the same distance.
 - **Captives and conversion**: take villagers alive, free your own, and let monks win over almost anything that moves.
 - **Made for teams**: trade between allies, joint sieges, troops as gifts, embassies that train an ally's special unit, and a last stand for
@@ -57,7 +57,9 @@ The installers are not signed by Apple or Microsoft, so the first start needs yo
 - **Windows:** "Windows protected your PC" appears. Choose "More info", then "Run anyway".
 - **macOS:** the first try is refused. Open System Settings > Privacy & Security, scroll down and choose "Open Anyway".
 
-Everybody in an online match needs the same version.
+Everybody in an online match needs the same version. The game asks GitHub at each start whether there is a newer one and offers it in
+the main menu: "Update" downloads and checks it, "Install now" replaces the game and starts it again. Copies from a `.deb`, a `.rpm` or the source are
+shown the page instead. Settings > Game > Look for updates turns this off. Version 0.1.0 cannot do it yet.
 
 ## Build it yourself
 
@@ -261,7 +263,6 @@ credentials are present, and it costs API credit:
     cargo run --release -p client -- --smoke --server 127.0.0.1:4699    # plays, drops and rejoins online, then saves and replays
     cargo run --release -p client -- --open FILE --shot PICTURE.png     # a picture of a saved match or replay
     cargo test --release -p net -- --ignored --nocapture an_hour       # how long an hour with 8 players takes to load
-    cargo run --release -p client -- --soundtrack DIR   # writes the original songs as WAV
 
 | Crate | |
 |---|---|
@@ -297,7 +298,7 @@ Walls and gates start as plain blocks (`walls.py`); `art/kit/paint_walls.py` has
 
 The songs in `assets/music` were generated with Google's Lyria 4 from our own descriptions: `tools/songs.py OUTDIR all` makes
 them through OpenRouter (it costs money; read the top of the file first). Each part of the world has five: peace, a growing town, power, war and siege. They carry Google's SynthID mark and C2PA origin data: keep
-the files as they are. Without them the game performs its own simpler pieces, written as notes in `crates/client/src/music.rs`.
+the files as they are.
 
 ## Licence
 

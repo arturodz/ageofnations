@@ -2,9 +2,8 @@
 //!   ageofnations [--profile NAME] [--server HOST[:PORT]] [--low | --full]
 //!   ageofnations --smoke --server HOST   plays, drops and rejoins a short online match
 //!   ageofnations --bench            render benchmark, prints frame times
-//!   ageofnations --soundtrack DIR   saves every song as a WAV file
 //!   ageofnations --shot FILE ...    see `shots` below
-//! These four run without a window on macOS; add --window to watch.
+//! These three run without a window on macOS; add --window to watch.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod art;
 mod civs;
@@ -35,6 +34,7 @@ mod talk;
 mod town;
 mod tree;
 mod ui;
+mod update;
 mod view;
 mod walls;
 mod water;
@@ -105,6 +105,8 @@ pub struct Config {
     pub small_trees: bool,
     pub ranges: bool,
     pub snowing: bool,
+    /// Asks GitHub at the start for a newer version.
+    pub updates: bool,
     #[serde(skip)]
     path: PathBuf,
     /// Folder for saved matches and replays.
@@ -121,7 +123,7 @@ fn folder(linux: &str, usual: &str) -> PathBuf {
 const OLD: f32 = -1.0;
 impl Default for Config {
     fn default() -> Self {
-        Config { name: "Player".into(), server: format!("127.0.0.1:{}", net::PORT), servers: vec![], secret: net::random(), master: 1.0, volume: 0.75, alerts: OLD, music: 0.5, ui_scale: 1.0, edge_scroll: true, scroll: 1.0, zoom: 1.0, wheel_back: false, speed: 1.0, vsync: true, bars: Default::default(), shake: true, drift: true, borders: true, stats: false, fullscreen: false, low: None, keys: BTreeMap::new(), classic: false, grid: false, small_trees: false, ranges: false, snowing: true, path: PathBuf::new(), saves: PathBuf::new() }
+        Config { name: "Player".into(), server: format!("127.0.0.1:{}", net::PORT), servers: vec![], secret: net::random(), master: 1.0, volume: 0.75, alerts: OLD, music: 0.5, ui_scale: 1.0, edge_scroll: true, scroll: 1.0, zoom: 1.0, wheel_back: false, speed: 1.0, vsync: true, bars: Default::default(), shake: true, drift: true, borders: true, stats: false, fullscreen: false, low: None, keys: BTreeMap::new(), classic: false, grid: false, small_trees: false, ranges: false, snowing: true, updates: true, path: PathBuf::new(), saves: PathBuf::new() }
     }
 }
 impl Config {
@@ -184,7 +186,7 @@ fn is_low(cfg: &Config) -> bool {
 
 fn conf() -> macroquad::conf::Conf {
     #[cfg(target_os = "macos")]
-    if ["--shot", "--bench", "--smoke", "--soundtrack"].into_iter().any(flag) && !flag("--window") { quiet::hide() }
+    if ["--shot", "--bench", "--smoke"].into_iter().any(flag) && !flag("--window") { quiet::hide() }
     let cfg = Config::load(&arg("--profile").unwrap_or_default());
     // A size given by hand is meant in pixels of the screen.
     let (w, h) = arg("--size").and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).unwrap_or((1366, 768));
@@ -211,11 +213,7 @@ async fn main() {
     if let Some(s) = arg("--server") { cfg.server = net::account::address(&s).unwrap_or(s) }
     // A different picture each time, there before anything else is loaded.
     let mut scenes = scenes::Scenes::new(is_low(&cfg), arg("--scene").and_then(|n| n.parse().ok()).unwrap_or(macroquad::miniquad::date::now() as usize));
-    if ["--bench", "--smoke", "--shot", "--soundtrack"].into_iter().all(|f| !flag(f)) { scenes.draw(None, false, 0.0, 0.25); next_frame().await }
-    if let Some(dir) = arg("--soundtrack") {
-        for (i, m) in music::MOODS.into_iter().enumerate() { std::fs::write(PathBuf::from(&dir).join(format!("{} {}.wav", i + 1, music::title(m))), music::record(m, i % 8)).expect("could not write the song") }
-        std::process::exit(0);
-    }
+    if ["--bench", "--smoke", "--shot"].into_iter().all(|f| !flag(f)) { scenes.draw(None, false, 0.0, 0.25); next_frame().await }
     let mut art = Art::load(is_low(&cfg));
     let mut audio = sound::Audio::new().await;
     if !flag("--bench") && !flag("--shot") { audio.set(&cfg) }
@@ -225,6 +223,7 @@ async fn main() {
     let mut tunes = music::Music::default();
     let mut ui = ui::Ui::new(cfg.ui_scale);
     let mut menu = Menu::new();
+    if cfg.updates { menu.update = update::Updater::look(folder("XDG_CACHE_HOME", ".cache").join("update")) }
     let mut net: Option<Client> = None;
     let mut loading: Option<Loading> = None;
     let mut game: Option<Game> = if flag("--watch") { Some(spectate(&mut art).await) } else { None };
@@ -452,6 +451,7 @@ async fn bench(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config) {
     let t = std::time::Instant::now();
     art.equip(g.w.players.iter().map(|p| p.civ), &g.w.fauna.kinds());
     println!("pictures of {} peoples loaded in {:.0} ms, {:.0} MB of textures", art.civs.len(), t.elapsed().as_secs_f64() * 1000.0, art.weight() / 1e6);
+    println!("rows of the pages of units, and looks left out: {:?}", art.depths());
     println!("{} entities, {}x{} window, light graphics: {}", g.w.iter().count(), screen_width(), screen_height(), is_low(&cfg));
     for (label, zoom) in [("close", 0.8), ("far", 0.34)] {
         g.focus(c as f32 / FP as f32, c as f32 / FP as f32);
@@ -729,6 +729,24 @@ fn fleet(g: &mut Game) {
     g.focus(c as f32, c as f32);
 }
 
+/// Every unit that upgrades change, and the special unit of each player's people: a row for each player, who has one step more than the last.
+fn ranks(g: &mut Game) {
+    clear(g);
+    let (c, w) = (g.w.map.n / 2 * FP, &mut g.w);
+    for p in 0..w.players.len() {
+        let common = sim::ALL.into_iter().filter(|k| BASE[*k as usize].class & class::UNIQ == 0);
+        for (i, k) in common.chain([CIVS[w.players[p].civ].unique]).filter(|k| !art::steps(*k).is_empty()).enumerate() {
+            let (col, row) = (i as i32 * 1500 - 7500, p as i32 * 1900 - 2800);
+            for s in art::steps(k).iter().rev().take(p) { w.players[p].done |= 1 << s.0 }
+            let id = w.add_unit(p as u8, k, c + row + col, c + row - col);
+            w.get_mut(id).unwrap().face = (724, 724);
+        }
+        w.players[p].team = w.players[0].team;
+    }
+    g.view.remember(&g.w);
+    g.focus(c as f32 / FP as f32, c as f32 / FP as f32);
+}
+
 /// Two small armies that run into each other: foot in the middle, riders on the wing, archers behind, and engines at a house.
 fn clash(g: &mut Game) {
     clear(g);
@@ -830,7 +848,7 @@ fn siege(g: &mut Game) {
 }
 
 /// Saves a picture of a computer match for checking the art and interface:
-/// `--shot FILE [--minutes N] [--players N] [--map 0..31] [--zoom Z] [--select KIND | army] [--menu TAB] [--open SAVED] [--chat] [--paused | --paused-online] [--game-menu] [--loading] [--scene N] [--tree [PLAYER]] [--copies N] [--find TEXT] [--clicks "X,Y X,Y"] [--server HOST] [--right PIXELS] [--ui SCALE] [--mx X --my Y] [--stage | --harbour | --fleet | --quarter | --clash | --siege | --allied] [--bell] [--civ N] [--rival N] [--fight SOLDIERS] [--bare] [--age N] [--warm N] [--frames N]`.
+/// `--shot FILE [--minutes N] [--players N] [--map 0..31] [--zoom Z] [--select KIND | army] [--menu TAB] [--open SAVED] [--chat] [--paused | --paused-online] [--game-menu] [--loading] [--scene N] [--tree [PLAYER]] [--copies N] [--find TEXT] [--clicks "X,Y X,Y"] [--server HOST] [--right PIXELS] [--ui SCALE] [--mx X --my Y] [--stage | --ranks | --harbour | --fleet | --quarter | --clash | --siege | --allied] [--bell] [--civ N] [--rival N] [--fight SOLDIERS] [--bare] [--update] [--age N] [--warm N] [--frames N]`.
 /// `--bare` leaves the interface out. With `--frames` the last N of them, a twentieth of a second apart, go to FILE with a number before the extension.
 async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &str, scenes: &mut scenes::Scenes) {
     cfg.edge_scroll = false;
@@ -842,6 +860,7 @@ async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &s
     let tree = || tree::Tree { scroll: vec2(num("--right", 0.0), 0.0), ..tree::Tree::new(num("--civ", 0.0) as usize % CIVS.len(), None) };
     if let Some(tab) = arg("--menu") {
         let mut m = Menu::new();
+        if flag("--update") { m.update = update::Updater::example() }
         m.tab = match tab.as_str() { "solo" => Tab::Solo, "saves" => { m.shelf.scan(&cfg.saves); Tab::Saves } "civs" => { m.show_picker(num("--civ", 0.0) as u8, num("--copies", 1.0) as usize, arg("--find").unwrap_or_default()); Tab::Civs } "tree" => Tab::Tree, "settings" | "keys" | "letters" => Tab::Settings, "online" | "servers" | "login" | "ranked" => Tab::Online, _ => Tab::Home };
         m.settings.page = if tab == "settings" { [settings::Page::Graphics, settings::Page::Sound, settings::Page::Controls, settings::Page::Game][num("--page", 0.0) as usize % 4] } else { settings::Page::Hotkeys };
         if tab == "letters" { m.settings.keys.page = 2 }
@@ -885,6 +904,7 @@ async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &s
         if flag("--quarter") { quarter(&mut g) }
         if flag("--fleet") { fleet(&mut g) }
         if flag("--clash") { clash(&mut g) }
+        if flag("--ranks") { ranks(&mut g) }
         if flag("--siege") { siege(&mut g) }
         if flag("--allied") { allied(&mut g) }
         if flag("--harbour") {

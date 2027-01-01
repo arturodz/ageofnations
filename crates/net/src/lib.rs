@@ -165,8 +165,8 @@ pub enum ToClient {
     },
     Reject(String),
     Info { nonce: u64, version: u16, name: String, players: u16, door: Door },
-    /// This server wants an account; why the last try failed, or nothing.
-    Login { why: String, door: Door },
+    /// This server wants an account; why a try failed, or nothing. `nonce` says which try, as an answer may come late.
+    Login { why: String, door: Door, nonce: Option<[u8; 32]> },
     Salt { salt: [u8; 16], nonce: [u8; 32] },
     Top(Vec<Best>),
 }

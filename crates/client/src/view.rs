@@ -76,8 +76,9 @@ impl Body {
 /// The way someone faces as he falls: a step round towards the blow if he drops on his back, away from it if on his face.
 fn topple(sheet: &str, dir: i32, push: Vec2) -> i32 {
     // Horses do not turn, they go down where they stand.
-    let on_face = matches!(sheet, "militia" | "berserk" | "axe_thrower" | "skirmisher" | "villager_f" | "captive_f");
-    if push == Vec2::ZERO || !(on_face || matches!(sheet, "spearman" | "archer" | "longbowman" | "samurai" | "repeater" | "monk" | "villager_m" | "captive_m")) { return dir }
+    let sheet = sheet.trim_start_matches("elite_");
+    let on_face = matches!(sheet, "militia" | "man_at_arms" | "long_swordsman" | "berserk" | "axe_thrower" | "skirmisher" | "villager_f" | "captive_f");
+    if push == Vec2::ZERO || !(on_face || matches!(sheet, "champion" | "spearman" | "pikeman" | "halberdier" | "archer" | "crossbowman" | "arbalester" | "longbowman" | "samurai" | "repeater" | "monk" | "villager_m" | "captive_m")) { return dir }
     let to = if on_face { push } else { -push } * 1024.0;
     let want = (bearing((to.x as i32, to.y as i32)) / std::f32::consts::FRAC_PI_8).round() as i32;
     (dir + ((want - dir + 8).rem_euclid(16) - 8).clamp(-2, 2)) & 15
@@ -1314,7 +1315,7 @@ impl View {
             if !self.painted.iter().rev().take(12).any(|q| q.0.center().distance_squared(b.center()) < 60.0 * z * z) { self.painted.push((b, spr, color)) }
             bounds = if e.kind.is_ship() { Rect { h: p.y + 26.0 * scale - b.y, ..b } } else {
                 // From the standing figure, so that health bars and clicks do not follow every swing of a weapon.
-                art.bounds(art.units[look(e)].at(self.motion.dir(e), Clip::Idle, 0), p, scale, false)
+                art.bounds(art.units[look(s.w, e)].at(self.motion.dir(e), Clip::Idle, 0), p, scale, false)
             };
             if e.capture && e.owner == s.me { art.ring(p, 15.0 * z, 1.5, Color::new(1.0, 0.6, 0.1, 0.9)) }
         }
@@ -1370,7 +1371,7 @@ impl View {
     fn pose(&self, art: &Art, s: &Scene, e: &Ent) -> (Spr, f32) {
         let dir = self.motion.dir(e);
         if e.kind.is_ship() { return (art.ships[sheet(e.kind)][dir as usize].0, 1.0) }
-        let u = &art.units[look(e)];
+        let u = &art.units[look(s.w, e)];
         let (clip, i) = self.motion.pose(s.w, e, s.alpha, self.time, |c| u.len(c));
         // No two quite the same height.
         (u.at(dir, clip, i), u.scale * (0.96 + 0.08 * trait_of(e.id, 6)))
@@ -1681,7 +1682,7 @@ mod tests {
         // Pushed towards the viewer, who is at bearing 0.
         let push = vec2(0.3, 0.3);
         assert_eq!((topple("militia", 4, push), topple("militia", 0, push), topple("archer", 4, push), topple("archer", 8, push)), (2, 0, 6, 8));
-        assert_eq!((topple("knight", 4, push), topple("archer", 4, Vec2::ZERO)), (4, 4));
+        assert_eq!((topple("knight", 4, push), topple("archer", 4, Vec2::ZERO), topple("elite_skirmisher", 4, push)), (4, 4, 2));
     }
     #[test]
     fn ground_is_level_under_buildings_only() {

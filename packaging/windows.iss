@@ -41,3 +41,11 @@ Name: "{autodesktop}\Age of Nations"; Filename: "{app}\ageofnations.exe"; IconFi
 
 [Run]
 Filename: "{app}\ageofnations.exe"; Description: "{cm:LaunchProgram,Age of Nations}"; Flags: nowait postinstall skipifsilent
+; After an update started from the game.
+Filename: "{app}\ageofnations.exe"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;

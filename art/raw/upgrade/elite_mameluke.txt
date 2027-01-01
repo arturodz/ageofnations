@@ -1,0 +1,7 @@
+cell 260 268 84
+stride 1.475
+scale 0.979
+clip idle 4
+clip walk 8
+clip attack 7
+clip die 5

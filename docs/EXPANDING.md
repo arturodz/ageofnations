@@ -35,7 +35,10 @@ Rules that hold for everything:
 
 6. **In the game**: `sheet` in `crates/client/src/art.rs` (special units find theirs by name), the sentence about it in `hud.rs`, its shot and sound
    in `fray.rs` and `game.rs` if it has one. `cargo test` says if a movement is missing.
-7. **Look at it**: `ageofnations --shot FILE --stage` (every movement), `--clash` (in battle), then `arena even` (worth its price?) and the balance rounds.
+7. **Its upgrades**: a step that should be seen gets a look in `art/blender/upgrades.py`, rendered and painted like a special unit, into `art/raw/upgrade`. The sheet
+   has the name of the technology in small letters (`long_swordsman`), or `elite_` and the unit's own for the elite; the game finds it by that name and shows
+   the unit unchanged where there is none. In `topple` (`view.rs`) say how a new figure falls.
+8. **Look at it**: `ageofnations --shot FILE --stage` (every movement), `--clash` (in battle), then `arena even` (worth its price?) and the balance rounds.
 
 What to look for on the review pages: a limb, weapon or cloth that vanishes, doubles or jumps; smears, holes, wrong magenta; feet that do not
 alternate; a movement that does not read as what it is; a sudden change of sharpness. A weapon hidden behind the body for two pictures is right.
@@ -64,7 +67,7 @@ A **style**: a new file in `art/kit` after the pattern of `west_sample.py`, all 
 1. A `Civ` in `CIVS` (`data.rs`), at the end. The array's length and the texts for the README follow; 32 is the limit while `Tech::civs` is a `u32`.
    Give it a character, two or three strengths and a price for them, a `play` and a `team` sentence, and `allies` effects.
 2. Its special unit as above, and its own technology with `only(...)`.
-3. Its part of the world for the music: `music.rs`. `every_people_is_complete` and the tests in `civs.rs` and `tree.rs` say what is missing.
+3. Its part of the world, `set`, also chooses the music. `every_people_is_complete` and the tests in `civs.rs` and `tree.rs` say what is missing.
 4. Balance, below.
 
 ## A map
@@ -85,8 +88,9 @@ the civilization's character, and write down what and why in the commit. Compari
 
 ## Sound and songs
 
-Sounds are computed in `sound.rs`. Songs: `tools/songs.py` (costs money); without files the game plays its own pieces from `music.rs`.
+Sounds are computed in `sound.rs`. Songs: `tools/songs.py` (costs money), one file for each name in `music.rs`.
 
 ## Release
 
-Version in `Cargo.toml`, `git tag vX.Y.Z`, push the tag: three systems are built and a release is drafted. `packaging/` holds the installers.
+Version in `Cargo.toml`, `git tag vX.Y.Z`, push the tag: three systems are built and a release is drafted. Once it is published, every game since 0.2.0
+offers it to its player (`update.rs`), so the names of the files must stay as they are. `packaging/` holds the installers.

@@ -130,7 +130,7 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
     let mut v: Vec<Slot> = vec![];
     let p = g.mine();
     let blds = &art.buildings[p.civ];
-    let spr = |k: Kind| if k == Kind::Farm { art.get("i_plough") } else if k.is_building() { blds[&k] } else { portrait(art, sheet(k), k) };
+    let spr = |k: Kind| if k == Kind::Farm { art.get("i_plough") } else if k.is_building() { blds[&k] } else { portrait(art, sheet_at(k, p.done), k) };
     let line = |s: &str| (s.to_string(), DIM);
     let garrison = |at: usize| Slot { at, spr: blds[&Kind::Tower], tip: vec![("Garrison".into(), GOLD_C), line("Click one of your town centers, castles or watch towers, or right-click it with Alt held. Units inside are safe and heal; archers and villagers add arrows. Riders fit only in castles, siege nowhere")], on: true, lit: g.aiming == Some(Aim::Garrison), cost: [0; 4], act: Do::Aim(Aim::Garrison) };
     let give = |v: &mut Vec<Slot>| if g.allies() { v.push(Slot { at: 9, spr: art.get("i_give"), tip: vec![("Give to an ally".into(), GOLD_C), line("Click a unit or building of an ally, or its name in the list. The units are theirs for good, and need housing there")], on: true, lit: g.aiming == Some(Aim::Donate), cost: [0; 4], act: Do::Aim(Aim::Donate) }) };
@@ -563,7 +563,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
 const HIGH_GROUND: &str = "High ground: +20% damage and longer shots against enemies below";
 
 fn face(g: &Game, art: &Art, e: &Ent) -> Spr {
-    if e.kind == Kind::Farm { art.get("i_plough") } else if e.kind.is_building() { front(art, &g.w, e.kind, e.owner, e.x, e.y) } else { portrait(art, sheet(e.kind), e.kind) }
+    if e.kind == Kind::Farm { art.get("i_plough") } else if e.kind.is_building() { front(art, &g.w, e.kind, e.owner, e.x, e.y) } else { portrait(art, crate::motion::look(&g.w, e), e.kind) }
 }
 
 /// The numbered groups in a row above the selection, and a "+" that makes the selection the next one.
@@ -626,7 +626,7 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
     let owner = e.owner;
     let pic = Rect::new(r.x + 12.0 * s, r.y + 12.0 * s, 78.0 * s, 78.0 * s);
     art.rect(pic.x, pic.y, pic.w, pic.h, Color::new(0.16, 0.14, 0.11, 1.0));
-    let spr = if e.kind == Kind::Farm { art.get("i_plough") } else if e.kind.is_building() { front(art, &g.w, e.kind, owner, e.x, e.y) } else { portrait(art, crate::motion::look(&e), e.kind) };
+    let spr = if e.kind == Kind::Farm { art.get("i_plough") } else if e.kind.is_building() { front(art, &g.w, e.kind, owner, e.x, e.y) } else { portrait(art, crate::motion::look(&g.w, &e), e.kind) };
     art.icon(spr, pic, tint(owner), 1.0);
     bar(art, pic.x, pic.y + pic.h + 5.0 * s, pic.w, e.hp as f32 / st.hp as f32, None);
     art.text(&format!("{} / {}", e.hp.max(0), st.hp), pic.x, pic.y + pic.h + 26.0 * s, 15.0 * s, INK, false);
@@ -681,7 +681,7 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
         for (i, item) in e.prod.iter().enumerate() {
             let b = Rect::new(tx + i as f32 * (q + 3.0 * s), y, q, q);
             if b.x + q > r.x + r.w - 6.0 * s { break }
-            let (spr, name) = match item { Item::Unit(k) => (portrait(art, sheet(*k), *k), k.name().to_string()), Item::Tech(t) => (art.get(TECHS[*t as usize].icon), tech_name(g.mine().civ, *t as usize)), Item::DeepMine => (art.get("i_pick"), "Deep mine".into()) };
+            let (spr, name) = match item { Item::Unit(k) => (portrait(art, sheet_at(*k, g.mine().done), *k), k.name().to_string()), Item::Tech(t) => (art.get(TECHS[*t as usize].icon), tech_name(g.mine().civ, *t as usize)), Item::DeepMine => (art.get("i_pick"), "Deep mine".into()) };
             if ui.icon(art, b, spr, tint(owner), true, i == 0) { cancel = Some(i) }
             ui.hint(b, [(name, GOLD_C), ("Click to cancel for a full refund".to_string(), DIM)]);
         }
@@ -718,7 +718,7 @@ fn garrison_row(g: &mut Game, ui: &mut Ui, art: &mut Art, r: Rect, b: &Ent) -> b
     for (i, (k, id, n)) in kinds.into_iter().enumerate() {
         let c = Rect::new(r.x + 104.0 * s + i as f32 * (q + 4.0 * s), y, q, q);
         if c.x + q > r.x + r.w - 6.0 * s { break }
-        if ui.icon(art, c, portrait(art, sheet(k), k), tint(b.owner), true, false) { g.out.push(Command::Release { at: b.id, who: id }) }
+        if ui.icon(art, c, portrait(art, sheet_at(k, g.w.players[b.owner as usize].done), k), tint(b.owner), true, false) { g.out.push(Command::Release { at: b.id, who: id }) }
         art.text(&n.to_string(), c.x + 3.0 * s, c.y + q - 3.0 * s, 14.0 * s, WHITE, true);
         ui.hint(c, [(k.name().to_string(), GOLD_C), ("Click to let one out".to_string(), DIM)]);
     }

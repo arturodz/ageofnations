@@ -211,7 +211,7 @@ impl Server {
     fn send(&self, to: SocketAddr, m: &ToClient) { let _ = self.sock.send_to(&encode(m), to); }
 
     fn door(&self) -> Door { self.gate.as_ref().map_or(Door::Open, |g| g.door) }
-    fn refuse(&self, to: SocketAddr, why: &str) { self.send(to, &ToClient::Login { why: why.into(), door: self.door() }) }
+    fn refuse(&self, to: SocketAddr, why: &str, nonce: Option<Key>) { self.send(to, &ToClient::Login { why: why.into(), door: self.door(), nonce }) }
 
     fn receive(&mut self, m: ToServer, from: SocketAddr, size: usize) {
         let now = Instant::now();
@@ -221,7 +221,7 @@ impl Server {
                 let proof = self.key.hash_one(from);
                 if cookie != proof { return self.send(from, &ToClient::Challenge { cookie: proof }) }
                 if version != VERSION { return self.send(from, &ToClient::Reject("This version of the game does not match the server. Please update.".into())) }
-                if self.gate.is_some() { return self.refuse(from, "") }
+                if self.gate.is_some() { return self.refuse(from, "", None) }
                 return self.admit(secret, session, &name, from);
             }
             ToServer::Info { nonce } => {
@@ -235,7 +235,7 @@ impl Server {
                 if cookie != self.key.hash_one(from) || version != VERSION { return }
                 let Some(g) = &mut self.gate else { return };
                 if g.entering.get(&from).is_none_or(|e| e.refused.is_some() || e.since.elapsed() > FRESH) {
-                    if !g.asked.take(home(from)) { return self.refuse(from, SLOWER) }
+                    if !g.asked.take(home(from)) { return self.refuse(from, SLOWER, None) }
                     if g.entering.len() >= MAX_ENTERING { g.entering.retain(|_, e| e.since.elapsed() < FRESH) }
                     if g.entering.len() >= MAX_ENTERING { return }
                     g.entering.insert(from, Entering { nonce: account::secure(), since: now, refused: None });
@@ -252,7 +252,7 @@ impl Server {
         // Unknown tokens get no answer, so forged packets cannot be bounced off this server.
         let Some(s) = self.sessions.get_mut(&token) else {
             // Told for as long as they ask, because one answer may get lost, and then they would log in again.
-            if self.gate.as_ref().is_some_and(|g| g.ousted.get(&token).is_some_and(|o| o.0 == from)) { self.refuse(from, "Your account is now used on another computer.") }
+            if self.gate.as_ref().is_some_and(|g| g.ousted.get(&token).is_some_and(|o| o.0 == from)) { self.refuse(from, "Your account is now used on another computer.", None) }
             return;
         };
         // A player's address can change mid-match, but the new one has to prove itself like the first.
@@ -347,7 +347,7 @@ impl Server {
             if let Some(&token) = token { self.send(from, &ToClient::Welcome { token }) }
             return;
         };
-        if let Some(why) = e.refused.clone() { return self.refuse(from, &why) }
+        if let Some(why) = e.refused.clone() { return self.refuse(from, &why, Some(nonce)) }
         let near = home(from);
         let known = self.store.account(name).map(|(id, p)| (id, p.key));
         let friend = known.is_some_and(|k| g.last.get(&k.0) == Some(&near));
@@ -386,7 +386,7 @@ impl Server {
             Err(why) => {
                 // Kept, so that the answer can be repeated if it gets lost.
                 if let Some(e) = g.entering.get_mut(&from) { e.refused = Some(why.clone()) }
-                self.refuse(from, &why);
+                self.refuse(from, &why, Some(nonce));
             }
         }
     }
