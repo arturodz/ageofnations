@@ -108,9 +108,15 @@ impl Art {
     }
     /// Draws a building with the middle of its plan at `at`.
     #[allow(clippy::too_many_arguments)]
-    pub fn block(&mut self, s: Spr, at: Vec2, scale: f32, color: Color, light: f32, charred: f32, part: Part) {
+    pub fn block(&mut self, s: Spr, at: Vec2, scale: f32, color: Color, light: f32, charred: f32, part: Part) { self.slab(s, at, scale, color, light, charred.min(1.0) * 0.45, part) }
+    /// The same while it is being built, `done` from 0 to 1.
+    pub fn rising(&mut self, s: Spr, at: Vec2, scale: f32, color: Color, light: f32, done: f32) {
+        let top = self.frame(s).ay / 78.4;
+        self.slab(s, at, scale, color, light, 0.5 + (top * done.powf(1.35) / 5.0).clamp(0.0, 1.0) * 0.48, Part::Whole)
+    }
+    fn slab(&mut self, s: Spr, at: Vec2, scale: f32, color: Color, light: f32, state: f32, part: Part) {
         let f = self.frame(s);
-        let mode = 10.0 + part as i32 as f32 + charred.min(1.0) * 0.45 + self.page(s);
+        let mode = 10.0 + part as i32 as f32 + state + self.page(s);
         let light = light + 10.0 * self.snow;
         // Corners relative to the middle, in tile sides to the right and toward the viewer.
         let e = |x: f32, y: f32| vec4(light, mode, (x - f.ax) / 90.51, (y - f.ay) / 45.25);

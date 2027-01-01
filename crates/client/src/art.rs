@@ -279,6 +279,20 @@ void main() {
         float kind = floor(mode) - 10.0 - 10.0 * flipped;
         if (kind > 3.5) {
             float z = tall(uv);
+            // Half built: walls stand up to a height, and timber shows where they go on.
+            float built = (fract(mode) - 0.5) / 0.48 * 5.0;
+            if (built > -0.01) {
+                charred = 0.0;
+                float over = z - built - (noise(vec2(uv.x * 43.0, 0.3)).r - 0.5) * 0.30;
+                if (over > 0.0) {
+                    float post = abs(fract(extra.z * 2.3) - 0.5), rail = abs(fract(z * 2.1) - 0.5);
+                    float wood = max(smoothstep(0.415, 0.44, post), smoothstep(0.40, 0.43, rail)) * step(over, 0.85 + 0.5 * noise(vec2(floor(extra.z * 2.3 + 0.5) * 0.137, 0.7)).g);
+                    if (wood < 0.05) { gl_FragColor = vec4(0.0); return; }
+                    c = vec3(0.50, 0.36, 0.21) * (0.55 + 0.75 * noise(soot * vec2(9.0, 60.0)).r) * (post > 0.465 || rail > 0.465 ? 0.72 : 1.0);
+                    t.a *= wood;
+                    deep *= 0.3;
+                }
+            }
             if (kind > 4.5 && kind < 6.5) {
                 // The near fence of a yard is a layer of its own.
                 vec2 q = vec2(extra.z, extra.w + z * 1.732) * 0.7071;

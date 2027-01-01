@@ -1012,7 +1012,7 @@ impl View {
     /// How deep snow lies on a thing, 0 to 9.
     fn snow_on(&self, s: &Scene, thing: Thing) -> f32 {
         let m = &s.w.map;
-        let of = |e: &Ent| if e.kind.is_building() && e.done { (m.tile_at(e.x, e.y), 1.0) } else { (0, 0.0) };
+        let of = |e: &Ent| if e.kind.is_building() && (e.done || e.kind != Kind::Farm) { (m.tile_at(e.x, e.y), 1.0) } else { (0, 0.0) };
         let (t, part) = match thing {
             // Winter trees are painted with their snow, and ore must stay in sight.
             Thing::Res(t) => (t, match m.res[t] { R_GOLD | R_STONE => 0.6, R_BERRY => 1.0, _ => 0.0 }),
@@ -1270,6 +1270,12 @@ impl View {
             if e.kind != Kind::Farm {
                 let harm = if e.done && !e.kind.is_wall() { fire::harm(e.hp, st.hp) } else { 0.0 };
                 art.block(spr, p, k, color, light, harm, match e.kind { Kind::Dock if e.done => Part::Wet, Kind::Pasture if e.done => Part::Back, _ => Part::Whole });
+                let built = e.work as f32 / e.need.max(1) as f32;
+                // First the ground is laid out.
+                if !e.done && built > 0.08 && (!e.kind.is_wall() || e.kind == Kind::Tower) {
+                    let whole = front(art, s.w, e.kind, e.owner, e.x, e.y);
+                    art.rising(whole, p, scale * art.fit(whole, size as f32), color, light, (built - 0.08) / 0.92);
+                }
                 if e.done && !e.kind.is_wall() { fire::flames(art, e.id, spr, p, k, size as f32, fire::blaze(harm), self.time, light) }
                 for &(r, unit, c) in &self.painted { if r.overlaps(&bounds) { art.silhouette(unit, r, spr, bounds, Color { a: 1.0, ..c }) } }
             }

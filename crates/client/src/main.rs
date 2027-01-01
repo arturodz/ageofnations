@@ -582,6 +582,8 @@ fn quarter(g: &mut Game) {
         if w.map.occ[t] == 0 { w.map.res[t] = R_NONE; w.map.forest[t] = false }
     }
     use Kind::*;
+    // `--built 30`: everything is being built, and about that far.
+    let phase = arg("--built").and_then(|n| n.parse::<i32>().ok());
     let rows: [&[Kind]; 6] = [&[TownCenter, Castle, Market, House, House], &[Barracks, ArcheryRange, Stable, SiegeWorkshop, House], &[Pasture, Blacksmith, Monastery, Tower, Mill], &[House, House, House, House, LumberCamp, MiningCamp], &[House, Barracks, TownCenter, Tower], &[House, Tower, House, Castle]];
     for (j, kinds) in rows.into_iter().enumerate() {
         let (mut x, y) = (-13, -13 + [0, 5, 9, 13, 16, 21][j]);
@@ -590,7 +592,8 @@ fn quarter(g: &mut Game) {
             // Trees stand up the light: to the upper left of what they shade.
             for (a, b) in [(-1, size - 1), (0, size)] { let t = w.map.idx(c + x + a, c + y + b); if i % 2 == 0 && w.map.occ[t] == 0 { (w.map.res[t], w.map.amount[t]) = (R_TREE, 100) } }
             let id = w.add_building(0, k, c + x, c + y, j != 4);
-            if j == 4 { let e = w.get_mut(id).unwrap(); e.work = e.need / 2 }
+            let e = w.get_mut(id).unwrap();
+            if let Some(n) = phase { (e.done, e.work) = (false, e.need * (n + 6 * i as i32) / 100) } else if j == 4 { e.work = e.need * [15, 40, 65, 90][i % 4] / 100 }
             x += size + if i % 2 == 0 { 1 } else { 2 };
         }
     }

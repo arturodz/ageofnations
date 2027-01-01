@@ -38,6 +38,8 @@ pub struct AiState {
     pub(crate) full: bool,
     /// Value of the best soldier the store could pay for several times over if only there were a bed for him, 0 otherwise.
     pub(crate) heir: i32,
+    /// Who goes to make room for him, once this pass is over: until then its lists must stay true.
+    pub(crate) leavers: Vec<u32>,
     /// How the hands are divided among the resources, in small parts.
     pub(crate) split: [i32; 4],
     /// The price of a technology worth waiting for.
@@ -57,7 +59,7 @@ impl AiState {
     pub fn new(level: u8) -> Self {
         AiState {
             level: level.clamp(1, 3), plan: Directive::default(), seen: [0; KINDS], course: Plan::Boom, temper: Temper::Steady, whim: [0; PLANS.len()], taste: [0; 3], lore: vec![], edge: [0; 3], deeds: [0; DEEDS.len()], wet: 0,
-            levy: vec![], prices: [1600; 4], split: [0; 4], full: false, heir: 0, bill: [0; 4], need: [0; 4], save: [0; 4], worth: 0, foe: vec![], host: Host::default(), ring: Ring::default(), bell: 0, said: 0,
+            levy: vec![], prices: [1600; 4], split: [0; 4], full: false, heir: 0, leavers: vec![], bill: [0; 4], need: [0; 4], save: [0; 4], worth: 0, foe: vec![], host: Host::default(), ring: Ring::default(), bell: 0, said: 0,
         }
     }
     /// Remaining weight of a sighting, fading over the four-minute recruitment horizon.
@@ -103,7 +105,11 @@ impl World {
     pub(crate) fn think(&mut self, p: u8) {
         let mut ai = self.players[p as usize].ai.take().unwrap();
         if ai.lore.is_empty() { self.study(p, &mut ai) }
-        if self.tick / 10 % (ai.every() / 10) == 0 { self.play(p, &mut ai) }
+        if self.tick / 10 % (ai.every() / 10) == 0 {
+            self.play(p, &mut ai);
+            let ids = std::mem::take(&mut ai.leavers);
+            if !ids.is_empty() { self.run(p, Command::Delete { ids }) }
+        }
         self.players[p as usize].ai = Some(ai);
     }
 

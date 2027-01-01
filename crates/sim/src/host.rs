@@ -486,7 +486,7 @@ impl World {
             let mut weak: Vec<(i32, u32)> = men.iter().filter(|e| idle(e) && !siege(e) && e.kind != Monk).map(|e| (self.price(e), e.id)).filter(|e| e.0 * 3 < ai.heir * 2).collect();
             weak.sort_unstable();
             weak.truncate(5);
-            if !weak.is_empty() { self.run(p, Command::Delete { ids: weak.into_iter().map(|e| e.1).collect() }) }
+            ai.leavers.extend(weak.into_iter().map(|e| e.1));
         }
 
         // --- To go or to wait, with whom and where ---

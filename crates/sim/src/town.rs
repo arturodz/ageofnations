@@ -46,8 +46,7 @@ impl World {
             let mut extra: Vec<(bool, u32)> = men.iter().map(|m| (m.order != Order::Idle, m.id)).collect();
             extra.sort_unstable();
             extra.truncate((n_vil - goal).clamp(0, 5) as usize);
-            let ids: Vec<u32> = t.boats.iter().copied().take(5).chain(extra.into_iter().map(|m| m.1)).collect();
-            if !ids.is_empty() { self.run(p, Command::Delete { ids }) }
+            ai.leavers.extend(t.boats.iter().copied().take(5).chain(extra.into_iter().map(|m| m.1)));
         }
         // Villagers never wait for the price of a soldier.
         let brood = if n_vil < goal && !pressed { 50 * t.has(TownCenter) } else { 0 };

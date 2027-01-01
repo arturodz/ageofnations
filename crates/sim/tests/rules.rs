@@ -658,6 +658,8 @@ fn the_computer_makes_room_for_soldiers_when_captives_fill_its_town() {
     w.pop_limit = 60;
     let (x, y) = home(&w, 0);
     for i in 0..60 { w.add_unit(0, Kind::Villager, x + (i % 10 - 5) * FP / 2, y + 4 * FP + i / 10 * FP / 2); }
+    // Idle boats go as well, in a pass that still has plans for them.
+    for i in 0..3 { w.add_unit(0, Kind::FishingShip, x + i * FP, y + 6 * FP); }
     run(&mut w, 200);
     assert!(w.count(0, Kind::Villager) > 60);
     w.players[0].age = 2;

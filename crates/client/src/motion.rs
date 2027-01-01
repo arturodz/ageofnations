@@ -349,4 +349,50 @@ mod tests {
         assert!(walked > 1.0 && (frames / walked - 1.0).abs() < 0.06, "{frames} cycles over {walked} tiles");
         assert!(turned < 0.2, "turning is gradual");
     }
+    /// What the eye sees of a match between computers, in numbers: cargo test -p client --release smooth -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn smooth() {
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 3, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 3, boost: 0 }).collect() });
+        while w.tick < 20 * 60 * 14 { w.step(&[]) }
+        let mut m = Motion::default();
+        #[derive(Default, Clone, Copy)]
+        struct Sum { secs: f32, dirs: f32, flips: f32, stops: f32, jerk: f32, off: f32, shown: f32, astray: f32 }
+        let mut sums = [Sum::default(); 3];
+        let mut turned: std::collections::HashMap<u32, (i32, f32)> = Default::default();
+        for t in 0..20 * 120 {
+            m.remember(&w);
+            w.step(&[]);
+            let now = t as f32 / 20.0;
+            for f in 1..=3 {
+                let was: Vec<Gait> = m.by_slot.clone();
+                m.advance(&w, f as f32 / 3.0, 1.0 / 60.0, 0.0, |_| 1.0);
+                for e in w.iter().filter(|e| !e.kind.is_building() && !e.kind.is_ship() && !e.kind.is_livestock()) {
+                    let (Some(a), Some(b)) = (was.get((e.id & 0xffff) as usize).filter(|g| g.id == e.id), m.get(e.id)) else { continue };
+                    if !a.walking && !b.walking { continue }
+                    let s = &mut sums[if e.kind == Kind::Villager { 0 } else if BASE[e.kind as usize].class & class::CAV != 0 { 2 } else { 1 }];
+                    s.secs += 1.0 / 60.0;
+                    if a.dir != b.dir {
+                        s.dirs += 1.0;
+                        // Back to where it looked less than a second ago: a twitch.
+                        if turned.get(&e.id).is_some_and(|(d, at)| *d == b.dir && now - at < 1.0) { s.flips += 1.0 }
+                        turned.insert(e.id, (a.dir, now));
+                    }
+                    s.stops += (a.walking != b.walking) as u8 as f32;
+                    s.jerk += (a.speed - b.speed).abs();
+                    let v = b.at - a.at;
+                    if v.length() > 0.005 {
+                        let off = wrap(bearing(((v.x * 1e5) as i32, (v.y * 1e5) as i32)) - b.dir as f32 * FRAC_PI_4).abs();
+                        s.shown += 1.0;
+                        s.off += off;
+                        s.astray += (off > 1.0) as u8 as f32;
+                    }
+                }
+            }
+        }
+        for (name, s) in ["villagers", "on foot", "mounted"].into_iter().zip(sums) {
+            println!("{name:9} {:5.0} s of walking; each second {:.2} turns, {:.2} twitches, {:.2} starts or stops, {:.1} tiles/s of speed change; {:.0} degrees off its way, {:.1}% of the time sideways or back",
+                s.secs, s.dirs / s.secs, s.flips / s.secs, s.stops / s.secs, s.jerk / s.secs, (s.off / s.shown).to_degrees(), 100.0 * s.astray / s.shown);
+        }
+    }
 }
