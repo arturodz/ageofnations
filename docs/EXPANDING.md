@@ -89,6 +89,7 @@ the civilization's character, and write down what and why in the commit. Compari
 ## Sound and songs
 
 Sounds are computed in `sound.rs`. Songs: `tools/songs.py` (costs money), one file for each name in `music.rs`.
+The film before the menu: `tools/intro.py` (costs money) makes `assets/intro.mpg`; `film.rs` plays it and writes the title over its black end.
 
 ## Release
 

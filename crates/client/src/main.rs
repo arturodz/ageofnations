@@ -22,6 +22,7 @@ mod motion;
 #[cfg(target_os = "macos")]
 mod quiet;
 mod relief;
+mod film;
 mod music;
 mod orders;
 mod pages;
@@ -107,6 +108,8 @@ pub struct Config {
     pub snowing: bool,
     /// Asks GitHub at the start for a newer version.
     pub updates: bool,
+    /// The film before the menu.
+    pub film: bool,
     #[serde(skip)]
     path: PathBuf,
     /// Folder for saved matches and replays.
@@ -123,7 +126,7 @@ fn folder(linux: &str, usual: &str) -> PathBuf {
 const OLD: f32 = -1.0;
 impl Default for Config {
     fn default() -> Self {
-        Config { name: "Player".into(), server: format!("127.0.0.1:{}", net::PORT), servers: vec![], secret: net::random(), master: 1.0, volume: 0.75, alerts: OLD, music: 0.5, ui_scale: 1.0, edge_scroll: true, scroll: 1.0, zoom: 1.0, wheel_back: false, speed: 1.0, vsync: true, bars: Default::default(), shake: true, drift: true, borders: true, stats: false, fullscreen: false, low: None, keys: BTreeMap::new(), classic: false, grid: false, small_trees: false, ranges: false, snowing: true, updates: true, path: PathBuf::new(), saves: PathBuf::new() }
+        Config { name: "Player".into(), server: format!("127.0.0.1:{}", net::PORT), servers: vec![], secret: net::random(), master: 1.0, volume: 0.75, alerts: OLD, music: 0.5, ui_scale: 1.0, edge_scroll: true, scroll: 1.0, zoom: 1.0, wheel_back: false, speed: 1.0, vsync: true, bars: Default::default(), shake: true, drift: true, borders: true, stats: false, fullscreen: false, low: None, keys: BTreeMap::new(), classic: false, grid: false, small_trees: false, ranges: false, snowing: true, updates: true, film: true, path: PathBuf::new(), saves: PathBuf::new() }
     }
 }
 impl Config {
@@ -220,6 +223,7 @@ async fn main() {
     if flag("--smoke") { return smoke(&mut art, &mut audio, cfg).await }
     if flag("--bench") { return bench(&mut art, &mut audio, cfg).await }
     if let Some(f) = arg("--shot") { return shot(&mut art, &mut audio, cfg, &f, &mut scenes).await }
+    if cfg.film && !flag("--watch") { film::play(&mut art, &cfg).await }
     let mut tunes = music::Music::default();
     let mut ui = ui::Ui::new(cfg.ui_scale);
     let mut menu = Menu::new();
@@ -281,7 +285,7 @@ async fn main() {
         }
         art.layer();
         let (mood, civ) = game.as_mut().map_or((music::Mood::Menu, 0), |g| (g.mood(), g.w.players[g.me as usize].civ));
-        tunes.update(mood, civ, cfg.music, dt).await;
+        tunes.update(mood, civ, cfg.master * cfg.music, dt).await;
         next_frame().await
     }
 }
@@ -848,7 +852,7 @@ fn siege(g: &mut Game) {
 }
 
 /// Saves a picture of a computer match for checking the art and interface:
-/// `--shot FILE [--minutes N] [--players N] [--map 0..31] [--zoom Z] [--select KIND | army] [--menu TAB] [--open SAVED] [--chat] [--paused | --paused-online] [--game-menu] [--loading] [--scene N] [--tree [PLAYER]] [--copies N] [--find TEXT] [--clicks "X,Y X,Y"] [--server HOST] [--right PIXELS] [--ui SCALE] [--mx X --my Y] [--stage | --ranks | --harbour | --fleet | --quarter | --clash | --siege | --allied] [--bell] [--civ N] [--rival N] [--fight SOLDIERS] [--bare] [--update] [--age N] [--warm N] [--frames N]`.
+/// `--shot FILE [--minutes N] [--players N] [--map 0..31] [--zoom Z] [--select KIND | army] [--menu TAB] [--open SAVED] [--chat] [--paused | --paused-online] [--game-menu] [--loading] [--scene N] [--tree [PLAYER]] [--copies N] [--find TEXT] [--clicks "X,Y X,Y"] [--server HOST] [--right PIXELS] [--ui SCALE] [--mx X --my Y] [--stage | --ranks | --harbour | --fleet | --quarter | --clash | --siege | --allied] [--bell] [--civ N] [--rival N] [--fight SOLDIERS] [--bare] [--update] [--film SECONDS] [--age N] [--warm N] [--frames N]`.
 /// `--bare` leaves the interface out. With `--frames` the last N of them, a twentieth of a second apart, go to FILE with a number before the extension.
 async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &str, scenes: &mut scenes::Scenes) {
     cfg.edge_scroll = false;
@@ -858,6 +862,7 @@ async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &s
     let clicks: Vec<Vec2> = arg("--clicks").unwrap_or_default().split(' ').filter_map(|p| p.split_once(',').and_then(|(x, y)| Some(vec2(x.parse().ok()?, y.parse().ok()?)))).collect();
     let point = |ui: &mut ui::Ui, i: usize, x: f32, y: f32| match clicks.get(i / 30) { Some(p) => (ui.mouse, ui.click) = (*p, i % 30 == 5), None => ui.mouse = vec2(num("--mx", x), num("--my", y)) };
     let tree = || tree::Tree { scroll: vec2(num("--right", 0.0), 0.0), ..tree::Tree::new(num("--civ", 0.0) as usize % CIVS.len(), None) };
+    if arg("--film").is_some() { film::still(art, num("--film", 0.0)); get_screen_data().export_png(file); std::process::exit(0) }
     if let Some(tab) = arg("--menu") {
         let mut m = Menu::new();
         if flag("--update") { m.update = update::Updater::example() }
