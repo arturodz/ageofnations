@@ -228,6 +228,7 @@ impl World {
         if e.inside != 0 { self.rest(e); return true }
         let at = (e.x, e.y);
         if e.carcass() { return true }
+        if e.dazed > self.tick { return true }
         if e.kind.is_livestock() { self.graze(e) }
         match e.order {
             Order::Idle => {

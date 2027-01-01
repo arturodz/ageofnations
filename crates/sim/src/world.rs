@@ -75,6 +75,8 @@ pub struct Ent {
     pub capture: bool,
     /// Original owner of a captive, plus one.
     pub captive: u8,
+    /// Until this tick someone just taken captive or freed stands where they are.
+    pub dazed: u32,
     // Villagers
     pub carry: i32,
     pub carry_res: u8,
@@ -383,7 +385,7 @@ impl World {
         let food = if kind.is_livestock() { meat(kind) * SC } else { 0 };
         self.ents[i as usize] = Some(Ent {
             id, kind, owner, x, y, face: (724, 724), hp: s.hp, order: Order::Idle, queue: VecDeque::new(), target: 0, cooldown: 0,
-            anim: Anim::Idle, stance: Stance::Aggressive, shape: Shape::Line, patrol: false, inside: 0, left: None, capture: false, captive: 0, carry: 0, carry_res: 0, returning: false, job: None, post: 0, posted: false, wp: (x, y), wp_until: 0,
+            anim: Anim::Idle, stance: Stance::Aggressive, shape: Shape::Line, patrol: false, inside: 0, left: None, capture: false, captive: 0, dazed: 0, carry: 0, carry_res: 0, returning: false, job: None, post: 0, posted: false, wp: (x, y), wp_until: 0,
             mark: (x, y), stuck: 0, home: (x, y), run: 0, still: 0, hit_from: [0; 4], felled: Kind::Villager, fought: 0, done: true, work: 0, need: 0, hands: 0,
             prod: VecDeque::new(), prog: 0, rally: None, rally_for: R_NONE, food, worker: 0, dir: 0, ajar: 0, locked: false, guests: vec![], seen: 0, raid: vec![], host: 0, gift: 0, lodged: 0,
         });

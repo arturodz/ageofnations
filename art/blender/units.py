@@ -61,7 +61,8 @@ WILD = {
 FREE = pose(hR=V(.09, -.27, -.43), hL=V(.09, .27, -.43))
 REF = pose(hR=V(.02, -.50, -.30), hL=V(.02, .50, -.30), fR=V(0, -.17, 0), fL=V(0, .17, 0), lean=2., pel=V(0, 0, .945))
 P = lambda base, **k: pose(base, **k)
-cycle = lambda n, f: [f(i / n) for i in range(n)]
+class Cycle(list): f = again = None     # for art/kit/smooth_units.py: `f` gives the moments between, `again` a better version of the whole movement (0 to 1)
+def cycle(n, f): c = Cycle(f(i / n) for i in range(n)); c.f = f; return c
 
 def idle(b):
     """Standing, the weight going over to one leg with a look around, and a glance the other way. Shown 0 1 2 1 0 3 0."""
@@ -109,13 +110,17 @@ def work(kind, b):
     k = P(b, pel=g(-.10, 0, .52), fR=g(-.42, -.13, .06), pR=55., fL=g(.18, .13, 0), kz=.35, lean=38., nod=6.)
     return loop((0, P(k, hR=g(.44, -.10, -.30), hL=g(.30, .12, -.24))), (.30, P(k, lean=20., nod=-2., hR=g(.20, -.10, .04), hL=g(.42, .12, -.26))), (.60, P(k, lean=44., hR=g(.46, -.20, -.30), hL=g(.22, .10, .02))), (.80, P(k, lean=33., look=10., hR=g(.42, -.04, -.26), hL=g(.34, .12, -.22))))
 
-def fall(b, forward=False, n=6):
+def fall(b, forward=False, n=6, topple=False):
+    """Struck, down on a knee, and over; with `topple` straight over, which a tunic of any length survives."""
     g, z = V, .93
     hurt = P(b, pel=g(-.05, 0, .88), lean=-16. if not forward else 24., nod=-14. if not forward else 20., hR=g(.20, -.34, -.10), hL=g(.24, .30, .02), grip=0.)
     sink = P(hurt, pel=g(-.10, 0, .52), lean=14. if not forward else 34., nod=22., fR=g(-.30, -.16, .05), fL=g(.12, .16, 0), pR=40., kz=.3, hR=g(.18, -.36, -.28), hL=g(.20, .34, -.26))
     s = 1 if forward else -1
     down = P(hurt, pel=g(s * .32, 0, .14), ppitch=s * 86., lean=s * 3., nod=s * -4., look=35., proll=0., fR=g(s * -.52, -.20, .0), fL=g(s * -.40, .22, .02), pR=s * 62., pL=s * 58., tR=-30., tL=35., kz=0. if forward else .5, hR=g(.02, -.46, .20 if not forward else .34), hL=g(.05, .40, -.22), wdir=g(-.1 * s, -.9, .4), wup=g(1, 0, 0), sway=1.)
     tip = P(mix(sink, down, .55), pel=g(s * .16, 0, .34))
+    if topple:
+        half = P(mix(hurt, down, .5), pel=g(s * .16, 0, .60), fR=g(s * -.16, -.16, .02), fL=g(s * -.06, .18, .0), bend=8., kz=.15)
+        return [play([(0, b), (.26, hurt), (.58, half), (.86, P(down, pel=down["pel"] + g(0, 0, .03))), (1.0, down)], t) for t in np.linspace(.12, 1, n)]
     return [play([(0, b), (.22, hurt), (.50, sink), (.74, tip), (.92, P(down, pel=down["pel"] + g(0, 0, .05))), (1.0, down)], t) for t in np.linspace(.12, 1, n)]
 
 def slash(b, reach=1.0):
@@ -177,13 +182,40 @@ def soldier(name):
         att = cycle(8, lambda t: P(mix(lo, hi, .5 - .5 * np.cos(2 * np.pi * t)), bend=5 * np.sin(2 * np.pi * t), sway=np.sin(2 * np.pi * t)))
     return on_foot(name, w, b, att, 1.25 if name == "monk" else 1.62, swing, fwd, .08 if name == "monk" else .11)
 
+def falls(name, w, b, fwd): c = Cycle(person_mesh(name, w, p) for p in fall(b, fwd)); c.again = lambda u: person_mesh(name, w, fall(b, fwd, 11, True)[round(u * 10)]); return c
 def on_foot(name, w, b, att, stride=1.62, swing=(.35, .30), fwd=False, lift=.11):
     walks = cycle(8, lambda t: walk(t, b, stride, .8, arms=swing, lift=lift))
     clips = [("idle", idle(b)), ("walk", walks), ("attack", att), ("die", fall(b, fwd))]
-    return [(c, [person_mesh(name, w, p) for p in ps]) for c, ps in clips], dict(stride=stride)
+    return [(c, falls(name, w, b, fwd) if c == "die" else [person_mesh(name, w, p) for p in ps]) for c, ps in clips], dict(stride=stride)
 
+@remembers
 def person_mesh(tag, wear, p, more={}):
     m = Mesh(); m.begin(tag); person(m, p, {**wear, **more}); return m
+
+def more(name):
+    """Movements that were never painted: they take their paint from the movements named with them."""
+    w, g, poor = WEAR[name], V, name.startswith("captive")
+    b = P(FREE, lean=11. if poor else 4., nod=10. if poor else 0.)
+    kneel = P(b, pel=g(-.06, 0, .49), fR=g(-.44, -.12, .05), pR=60., fL=g(-.44, .12, .05), pL=60., kz=-.1)
+    up = P(b, lean=-3., nod=-4., hR=g(.16, -.34, .46), hL=g(.16, .34, .46))
+    low = P(kneel, lean=6., nod=4., hR=g(.16, -.34, .42), hL=g(.16, .34, .42)); bow = P(kneel, lean=30., nod=26., hR=g(.10, -.12, -.16), hL=g(.10, .12, -.16))
+    yield_ = [(0, b), (.14, up), (.24, up), (.42, low), (.60, low), (.76, bow), (.86, bow), (1.0, b)]
+    joy = P(b, pel=b["pel"] + g(0, 0, .09), lean=-9., nod=-14., hR=g(.06, -.26, .62), hL=g(.06, .26, .62), fR=g(-.06, -.12, .10), fL=g(.06, .12, .10))
+    crouch = P(b, pel=b["pel"] - g(0, 0, .09), lean=16., hR=g(.10, -.30, -.30), hL=g(.10, .30, -.30))
+    cheer = [(0, b), (.14, crouch), (.28, joy), (.40, crouch), (.54, joy), (.66, P(joy, pel=b["pel"], fR=b["fR"], fL=b["fL"], lean=-4.)), (.82, P(joy, pel=b["pel"], fR=b["fR"], fL=b["fL"], lean=-4.)), (1.0, b)]
+    hands = ["idle", "walk", "forage"]
+    # Bent over a bush or an animal, one hand after the other.
+    bend = P(b, pel=g(-.12, 0, .86), lean=58., nod=-14., fR=g(-.14, -.17, 0), fL=g(.16, .15, 0), hR=g(.50, -.13, -.10), hL=g(.46, .14, -.08))
+    pick = loop((0, P(bend, lean=62., hR=g(.54, -.10, -.12))), (.28, P(bend, lean=50., hR=g(.26, -.04, -.10), hL=g(.50, .14, -.10))), (.55, P(bend, lean=61., twist=9., hR=g(.44, -.12, -.06), hL=g(.55, .10, -.12))), (.80, P(bend, lean=51., hR=g(.50, -.14, -.10), hL=g(.27, .05, -.10))))
+    out = [("attack", [person_mesh(name, w, p, dict(tool=axe)) for p in (play([(0, q[0]), (.24, q[1]), (.32, q[1]), (.43, q[2]), (.60, q[3]), (1.0, q[0])], t) for q in [blows(b)] for t in np.arange(13) / 14)], ["chop"]), ("forage", [person_mesh(name, w, pick(t)) for a, c in zip(WORK, [*WORK[1:], 1.]) for t in (a, (a + c) / 2)], ["farm", "chop", "idle"])]
+    return out + ([("yield", [person_mesh(name, w, play(yield_, t)) for t in np.linspace(0, 1, 36)], hands)] if poor else [("cheer", [person_mesh(name, w, play(cheer, t)) for t in np.linspace(0, 1, 36)], hands)])
+def blows(b):
+    """On guard, drawn back, struck, followed through: an axe held in both hands like a weapon."""
+    g = V; st = dict(fR=g(.24, -.14, 0), fL=g(-.24, .14, 0), grip=-.20)
+    guard = P(b, **st, pel=g(0, 0, .90), lean=9., twist=-16., look=14., hR=g(.28, -.16, .02), wdir=g(.50, -.25, .83), wup=g(.83, 0, -.50))
+    up = P(b, **st, pel=g(-.05, 0, .92), lean=-6., twist=-28., look=24., hR=g(.10, -.22, .44), wdir=g(-.45, -.30, .84), wup=g(.84, 0, .45))
+    hit = P(b, **st, pel=g(.12, 0, .84), lean=27., twist=14., nod=-6., hR=g(.46, -.06, .0), wdir=g(.93, .22, -.18), wup=g(-.18, 0, -.97))
+    return guard, up, hit, P(hit, lean=29., twist=24., hR=g(.36, .04, -.16), wdir=g(.66, .45, -.60), wup=g(-.60, 0, -.70))
 
 JOBS = {"chop": axe, "mine": pickaxe, "farm": hoe, "build": hammer, "forage": None, "sow": seedbag}
 def villager(name):
@@ -198,8 +230,9 @@ def villager(name):
     for j, tool in JOBS.items():
         if poor and j == "sow": continue       # the textures have no room for it
         f = work(j, b)
-        out.append((j, [person_mesh(name, w, f(t), dict(tool=tool)) for t in WORK]))
-    out.append(("die", [person_mesh(name, w, p) for p in fall(b, fem)]))
+        make = lambda t, f=f, tool=tool: person_mesh(name, w, f(t), dict(tool=tool))
+        ms = Cycle(make(t) for t in WORK); ms.f = lambda i, make=make: make((WORK[int(i)] + [*WORK, 1.][int(i) + 1]) / 2); out.append((j, ms))
+    out.append(("die", falls(name, w, b, fem)))
     return out, dict(stride=stride)
 
 def rider(name, base=None, att=None):
@@ -215,14 +248,16 @@ def rider(name, base=None, att=None):
         # From the saddle the blow goes down past the horse's shoulder.
         att = [P(p, hR=p["hR"] + g(0, -.10, -.06 if i in (3, 4) else 0), wdir=unit(p["wdir"] + g(0, -.25, -.25 if i in (3, 4) else 0)), lean=p["lean"] * .9) for i, p in enumerate(att)]
     att = [P(p, twist=p["twist"] * .85) for p in att]
+    @remembers
     def mount(p, legs=STAND, nod=0., tail=0., turn=0., tilt=0., fold=0., fly=0., low=None, thrown=None):
         m = Mesh()
         if low: m.xf = low
         m.begin(name + "_mount"); seat, Tr = beast(m, b, legs, nod, tail, turn, gear, fold)
         z = seat[2]
-        if thrown: m.xf = None; m.begin(name); person(m, thrown, w); return m
         q = P(p, pel=seat + V(-.02, 0, .10), fR=V(.14, -.37, z - .80), fL=V(.14, .37, z - .80), kz=.45, tR=-12., tL=12., pR=-8., pL=-8., ppitch=tilt, sway=tail)
         q["fly"] = fly
+        if thrown:      # the pose on the ground, and how much of the way there is done
+            q, s = mix(q, {**q, **thrown[0]}, thrown[1]), 1 - thrown[1]; m.xf = (roll(thrown[2] * s), low[1] * s)
         m.begin(name); person(m, q, w)
         return m
     def ride(t):
@@ -233,27 +268,33 @@ def rider(name, base=None, att=None):
     def rest(t):
         s = np.sin(2 * np.pi * t); return mount(idle(base)[round(t * 4)], nod=9 * max(s, 0), tail=.8 * np.sin(2 * np.pi * t + 1), turn=6 * s)
     land = fall(base, True)
-    def fallen(t):
+    def fallen(t, flat=0.):
         # The mount goes down on its left side and throws the rider clear.
         r = 82 * smooth((t - .15) / .75); drop = lerp(0, .28, smooth(t))
         p = P(base, lean=base["lean"] + 30 * smooth(t * 2) , bend=18 * smooth(t), hR=V(.25, -.40, .10), hL=V(.30, .30, -.05), grip=0., load=0.)
         off = None if t < .5 else P(land[3 if t < .7 else 4 if t < .9 else 5], load=0.)
-        if off: off["pel"] = off["pel"] + V(.35, .75 if t < .7 else 1.05, .35 if t < .7 else 0); off["fR"] = off["fR"] + (V(0, 0, .35) if t < .7 else 0); off["fL"] = off["fL"] + (V(0, 0, .35) if t < .7 else 0)
-        return mount(p, STAND, thrown=off, nod=-20 * np.sin(np.pi * t) + 6 * t, tail=.5, fold=.75 * smooth(t * 1.4), low=(roll(-r) @ pitch(6 * np.sin(np.pi * t)), V(0, -.55 * smooth(t), lerp(-.42 * smooth(t * 2.2), .20 if k == 1 else .18, smooth((t - .3) / .6)))))
-    clips = [("idle", cycle(4, rest)), ("walk", cycle(8, ride)), ("attack", [mount(p, nod=(-7 if i in (2, 3) else 0), tail=.4 * np.sin(i)) for i, p in enumerate(att)]), ("die", [fallen(t) for t in np.linspace(.2, 1, 5)])]
+        if off: off["pel"] = off["pel"] + V(.35, .75 if t < .7 else 1.05, .35 if t < .7 else 0); off["fR"] = off["fR"] + (V(0, 0, .35) if t < .7 else 0); off["fL"] = off["fL"] + (V(0, 0, .35) if t < .7 else 0); off = off, 1., 0.
+        if flat: off = P(land[5], load=0.); off["pel"] = off["pel"] + V(.35, 1.05, 0); off = off, smooth((t - .25) / .6), -r
+        return mount(p, STAND, thrown=off, nod=-20 * np.sin(np.pi * t) + 6 * t + flat * 46 * smooth((t - .25) / .6), tail=.5, fold=lerp(.75, .34, flat) * smooth(t * 1.4), low=(roll(-r) @ pitch(6 * np.sin(np.pi * t)), V(0, -.55 * smooth(t), lerp(-.42 * smooth(t * 2.2), .20 if k == 1 else .18, smooth((t - .3) / .6)))))
+    die = Cycle(fallen(t) for t in np.linspace(.2, 1, 5)); die.again = lambda u: fallen(.2 + .8 * u, 1.)
+    clips = [("idle", cycle(4, rest)), ("walk", cycle(8, ride)), ("attack", [mount(p, nod=(-7 if i in (2, 3) else 0), tail=.4 * np.sin(i)) for i, p in enumerate(att)]), ("die", die)]
     return clips, dict(stride=2.9 if k == 1 else 3.1)
 
 def animal(name):
     b, gear = WILD[name]
     stride = {"sheep": 1.0, "cow": 1.75}[name]
-    def m_(**k): m = Mesh(); low = k.pop("low", None); m.xf = low; m.begin(name + "_mount"); beast(m, b, gear=gear, **k); return m
+    @remembers
+    def m_(hooves=STAND, nod=0., tail=0., turn=0., fold=0., low=None): m = Mesh(); m.xf = low; m.begin(name + "_mount"); beast(m, b, hooves, nod, tail, turn, gear, fold); return m
     graze = 58 if name == "sheep" else 62
     idle_ = [m_(nod=graze * a, tail=t, turn=u) for a, t, u in ((0, 0, 0), (.45, .3, 4), (1, .8, 6), (.94, 0, -5), (1, -.8, -8), (.45, -.3, 0))]
-    die = [m_(nod=20 * t, fold=.5 * smooth(t), low=(roll(-86 * smooth((t - .1) / .8)), V(0, 0, lerp(0, .20 if name == "sheep" else .27, smooth(t))))) for t in np.linspace(.25, 1, 4)]
+    def fallen(t, flat=0.): return m_(nod=lerp(20, 50, flat) * t, fold=lerp(.5, .22, flat) * smooth(t), low=(roll(-86 * smooth((t - .1) / .8)), V(0, 0, lerp(0, .20 if name == "sheep" else .27, smooth(t)))))
+    die = Cycle(fallen(t) for t in np.linspace(.25, 1, 4)); die.again = lambda u: fallen(.25 + .75 * u, 1.)
     return [("idle", idle_), ("walk", cycle(8, lambda t: m_(hooves=gait(t, stride, "walk"), nod=5 * np.sin(4 * np.pi * t), tail=np.sin(2 * np.pi * t)))), ("die", die)], dict(stride=stride)
 
+@remembers
+def engine(f, k): m = Mesh(); m.begin(None); f(m, **k); return m
 def siege(name):
-    def e(f, **k): m = Mesh(); m.begin(None); f(m, **k); return m
+    e = lambda f, **k: engine(f, k)
     fl = lambda i: i * 1.3
     if name == "ram":
         r, wheel_ = engines.ram, 2 * np.pi * .40
@@ -267,7 +308,10 @@ def siege(name):
         att = [e(r, arm=a, sling=s, stone=i < 3 or i > 5, sway=fl(i)) for i, (a, s) in enumerate(((0, 0), (.22, .25), (.62, .75), (1.0, 1.0), (1.08, 1.3), (.94, 1.3), (.45, 0)))]
     # A wheel turned on by one spoke looks as before, so four frames roll for ever.
     turn = wheel_ / (6 if name == "trebuchet" else 8)
-    clips = [("idle", [e(r)]), ("walk", [e(r, roll_=turn * i / 4, sway=np.pi / 2 * i) for i in range(4)]), ("attack", att), ("die", [e(r, wreck=t) for t in (.35, .75, 1.)])]
+    die = Cycle(e(r, wreck=t) for t in (.35, .75, 1.))
+    if name == "trebuchet": die.again = lambda u: e(r, wreck=.35, fall=1.15 * u * (.5 + .5 * u))
+    elif name == "ram": die.again = lambda u: e(r, wreck=.1 + .9 * u, whole=True)
+    clips = [("idle", [e(r)]), ("walk", cycle(4, lambda t: e(r, roll_=turn * t, sway=2 * np.pi * t))), ("attack", att), ("die", die)]
     return clips, dict(stride=turn)
 
 FOOT = ["militia", "spearman", "archer", "skirmisher", "longbowman", "axe_thrower", "berserk", "samurai", "repeater", "monk"]

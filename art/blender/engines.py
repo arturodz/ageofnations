@@ -19,7 +19,8 @@ def pennant(m, at, sway, L=.42):
     m.tube([at, at + V(0, 0, .55)], .012, WOODC, "wood", n=6)
     m.loft([[at + V(-L * t, .05 * np.sin(5 * t + sway) * (.35 + t), .52 - .07 * t - z * .24 * (1 - .75 * t)) for z in np.linspace(0, 1, 4)] for t in np.linspace(0, 1, 9)], TEAM, "cloth", cap=False, closed=False)
 
-def ram(m, roll_=0., swing=0., sway=0., wreck=0.):
+def ram(m, roll_=0., swing=0., sway=0., wreck=0., whole=False):
+    """`whole`: a wreck that keeps its roof and its cloth."""
     k = wreck
     for x in (-.85, .85):
         for y in (-.62, .62):
@@ -35,10 +36,10 @@ def ram(m, roll_=0., swing=0., sway=0., wreck=0.):
     for s in (-1, 1):
         for i in range(9):
             x = -1.32 + i * .33
-            if k and i % 3 == 1: continue
+            if k and not whole and i % 3 == 1: continue
             m.beam((x, s * .08, 1.90), (x + .02 * np.sin(i * 2.1), s * (.66 + .02 * np.sin(i * 3)), .78), .36, tuple(np.array(PALE) * (.75 + .25 * abs(np.sin(i * 1.7)))), "wood", .045, up=(1, 0, 0))
         for i, (x, col) in enumerate(((-.95, HIDE), (-.32, TEAM), (.32, HIDE), (.98, TEAM))):
-            if k and i % 2: continue
+            if k and not whole and i % 2: continue
             m.loft([[V(x - .27 + u * .54 + .02 * np.sin(t * 7), s * (.10 + .60 * t + .035), 1.95 - 1.10 * t * (.86 + .05 * np.sin(u * 6 + i))) for u in np.linspace(0, 1, 7)] for t in np.linspace(0, 1, 7)], col, "leather" if col is HIDE else "cloth", cap=False, closed=False)
     d = swing
     for x in (-.7, .7): m.beam((x, 0, 1.75), (x + d, 0, 1.02), .025, ROPE, "cloth")
@@ -70,15 +71,15 @@ def mangonel(m, roll_=0., arm=10., sway=0., stone=True, wreck=0.):
     pennant(m, V(.30, .42, 1.62), sway)
     m.xf = None
 
-def trebuchet(m, arm=0., sling=0., sway=0., stone=True, roll_=0., wreck=0.):
-    """`arm` 0 is pulled down and loaded, 1 fully swung."""
-    k = wreck; H = 2.55
+def trebuchet(m, arm=0., sling=0., sway=0., stone=True, roll_=0., wreck=0., fall=0.):
+    """`arm` 0 is pulled down and loaded, 1 fully swung. With `fall` the frame gives way until the axle lies near the ground."""
+    k = wreck; H = 2.55 - 1.75 * fall ** 1.6; arm = arm + .30 * fall; lean = .55 * fall
     m.xf = (roll(0) @ pitch(0), V(0, 0, 0))
     for y in (-.62, .62):
         m.beam((-1.55, y, .20), (1.55, y, .20), .20, OAK, "wood")
         if k > .5: continue
-        for x in (-1.15, 1.15): m.beam((x, y, .25), (0, y * .62, H), .15, OAK, "wood")
-        m.beam((-.58, y * .82, 1.35), (.58, y * .82, 1.35), .10, OAK, "wood"); m.beam((0, y, .25), (0, y * .62, H), .12, PALE, "wood")
+        for x in (-1.15, 1.15): m.beam((x * (1 + .3 * fall), y * (1 + .25 * fall), .25), (lean, y * .62, H), .15, OAK, "wood")
+        h = lerp(1.35, .45, fall ** 1.6); m.beam((-.58, y * .82, h), (.58 + lean * .6, y * .82, h), .10, OAK, "wood"); m.beam((0, y, .25), (lean, y * .62, H), .12, PALE, "wood")
     for x in (-1.45, -.5, .5, 1.45): m.beam((x, -.75, .20), (x, .75, .20), .16, OAK, "wood")
     for x in (-1.2, 1.2):
         for y in (-.80, .80): wheel(m, (x, y, .30), .30, roll_, .10, 6)
@@ -86,18 +87,19 @@ def trebuchet(m, arm=0., sling=0., sway=0., stone=True, roll_=0., wreck=0.):
         # Broken timbers in a heap.
         for i in range(9): a = i * 2.4; m.beam((np.cos(a) * .9, np.sin(a) * .6, .30 + .05 * i), (-np.cos(a + .5) * .8, -np.sin(a + .4) * .7, .38 + .06 * i), .14, OAK if i % 2 else PALE, "wood")
         m.box((.5, 0, .55), (.8, .75, .6), OAK, "wood", roll(18) @ pitch(12)); m.xf = None; return
-    m.tube([(0, -.55, H), (0, .55, H)], .07, IRON, "steel", side=(1, 0, 0), n=10)
+    m.tube([(lean, -.55, H), (lean, .55, H)], .07, IRON, "steel", side=(1, 0, 0), n=10)
     # Long end points back and down when loaded, up and forward when loosed.
-    a = np.radians(lerp(218, 68, arm)); d = V(np.cos(a), 0, np.sin(a)); o = V(0, 0, H)
+    a = np.radians(lerp(218, 68, arm)); d = V(np.cos(a), 0, np.sin(a)); o = V(lean, 0, H)
     m.tube([o - d * .85, o, o + d * 1.6, o + d * 2.85], [.15, .15, .10, .06], PALE, "wood", n=10)
     for t in (.4, 1.0, 1.7): m.tube([o + d * (t - .05), o + d * (t + .05)], .13 - .02 * t, ROPE, "straw", n=10)
-    q = o - d * .80; w = q + V(.22 * np.sin(sling * 2.5), 0, -.62)
+    q = o - d * .80; w = q + V(.22 * np.sin(sling * 2.5), 0, -.62); w[2] = max(w[2], .42) if fall else w[2]
     for y in (-.22, .22): m.beam(q + V(0, y, 0), w + V(0, y, .3), .05, IRON, "steel")
     m.box(w, (.80, .72, .72), OAK, "wood", taper=1.12); m.box(w + V(0, 0, .33), (.80, .74, .16), (.26, .23, .20), "horn")
     tip = o + d * 2.85
     pouch = lerp(V(-.35, 0, .32), tip + V(.55, 0, .75) * (1 if stone else .6), smooth(sling)) if sling < 1.2 else tip + V(.3, 0, -.9)
+    if fall: pouch[2] = max(pouch[2], .15); tip[2] = max(tip[2], .12)
     for y in (-.05, .05): m.tube([tip + V(0, y, 0), pouch + V(0, y * 2, .05)], .014, ROPE, "cloth", n=5)
     if stone: m.ball(pouch, V(.17, .17, .16), (.33, .32, .30), "horn", n=10, k=7)
     else: m.ball(pouch, V(.14, .09, .04), HIDE, "leather", n=8, k=5)
-    pennant(m, V(0, .38, H + .05), sway, .55)
+    pennant(m, V(lean, .38, H + .05), sway, .55)
     m.xf = None

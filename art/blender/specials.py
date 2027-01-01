@@ -253,6 +253,7 @@ def elephant(name):
     body = like(ELEPHANT, coat=(.155, .135, .125) if war else (.18, .145, .12))
     aim = P(FREE, lean=14., fR=g(-.10, -.14, 0), fL=g(.08, .14, 0), hR=g(.38, -.10, -.18), hL=g(.38, .10, -.18))
     b = UPRIGHT if war else aim
+    @remembers
     def m_(legs=STAND, nod=0., tail=0., turn=0., crew=b, trunk={}, pull=1., bolt=True, low=None):
         m = Mesh(); m.xf = low; d = legs[1]
         m.begin("mount"); beast(m, body, legs, nod, tail, turn, [blanket(-1.0, .72, 1.15 if war else 1.35, lambda i, j: T if .1 < i < .9 and .12 < j < .88 else (.45, .33, .16), "cloth", .03, .05), head_cloth, tower if war else ballista(pull, bolt), ears_and_trunk(**trunk)])
@@ -264,6 +265,9 @@ def elephant(name):
     if war:   # head and trunk toss upwards on the blow while the spearman stabs down over the side
         att = [m_(nod=n, turn=u, crew=P(p, pel=V(0, 0, .92)), trunk=dict(curl=c, flap=f)) for n, u, c, f, p in zip((0, 10, 17, -17, -12, -5, 0), (0, 3, 6, -4, -4, -2, 0), (.05, .02, .0, .80, .65, .3, .1), (.1, .5, .9, .9, .6, .3, .1), stab(UPRIGHT, -.6))]
     else: att = [m_(crew=P(aim, lean=l), pull=p, bolt=k, nod=n) for l, p, k, n in ((14., 1, True, 0), (19., 1, True, 0), (20., 1, True, 1), (10., .15, False, -5), (12., .10, False, -2), (24., .5, False, 0), (16., .95, True, 0))]
+    if not war:   # larger movements than the painted ones, which nobody could see from above
+        at = lambda u, *v: np.interp(u * 6, range(7), v); att = Cycle(att)
+        att.again = lambda u: m_(crew=P(aim, lean=at(u, 14, 23, 27, -9, 2, 35, 18)), pull=at(u, 1, 1, 1, .05, .05, .55, 1), bolt=not .42 < u < .95, nod=at(u, 0, 3, 5, -12, -7, 0, 0), trunk=dict(curl=at(u, 0, .02, .05, .5, .3, .1, 0)))
     def fallen(t): return m_(nod=-18 * np.sin(np.pi * t) + 8 * t, crew=fall(b)[min(1, int(t * 2))], trunk=dict(curl=.5 * np.sin(np.pi * t)), bolt=False, pull=.1, low=(roll(-80 * smooth((t - .2) / .8)) @ pitch(10 * np.sin(np.pi * t)), V(0, -1.1 * smooth(t), lerp(0, .62, smooth((t - .2) / .7)))))
     return [("idle", cycle(4, rest)), ("walk", cycle(8, go)), ("attack", att), ("die", [fallen(t) for t in np.linspace(.2, 1, 5)])], dict(stride=stride)
 
@@ -283,7 +287,8 @@ def shift(m, x):
 def war_wagon(name):
     """A plank fort on wheels behind two horses; three crossbowmen shoot over the walls."""
     stride, r = 2.6, .46; b = P(FREE, hR=g(.18, -.17, -.16), grip=.30, wdir=g(.85, .30, -.10), wup=g(0, 0, 1), draw=1.)
-    def m_(crew, t=None, k=0., nod=4., sway=0.):
+    @remembers
+    def m_(crew, t=None, k=0., nod=4., sway=0., stay=False):
         m = Mesh(); m.begin(None)
         for x in (-2.05, -.35):
             for y in (-.68, .68): loose_wheel(m, x, y, r, 0 if t is None else stride * t, k)
@@ -297,20 +302,24 @@ def war_wagon(name):
             for x in (-1.85, -.60): m.box((x, y * 1.06, 1.30), (.42, .05, .50), T, "cloth"); m.box((x, y * 1.09, 1.30), (.05, .05, .24), (.02, .02, .02), "wood")
         for x in (-2.55, .15):
             for i in range(4): m.beam((x, -.66, .86 + .235 * i), (x, .66, .86 + .235 * i), .055, engines.PALE, "wood", .215)
-        if k < .6:
+        if k < .6 or stay:
             for x, s in ((-2.0, -1), (-1.2, 1), (-.4, -1)): B = yaw(30 * s); m.xf = (body[0] @ B, body[1] + body[0] @ V(x, -.10 * s, .77)); person(m, crew, WEAR["wagoner"])
         m.xf = body; engines.pennant(m, V(-2.45, .66, 1.85), sway, .55); m.beam((.10, 0, .62), (2.35, 0, .80), .09, engines.OAK, "wood")
         for y in (-.42, .42): drawn(m, like(CART, coat=(.24, .13, .065) if y < 0 else (.11, .07, .05)), 1.55, y, t, stride, nod, k)
         return shift(m, .35)
     aim = P(b, lean=8., twist=-14., look=10., hR=g(.20, -.13, .06), wdir=g(.96, .26, .0))
     att = [aim, aim, P(aim, lean=9.), P(aim, lean=4., hR=g(.13, -.14, .08), draw=.0), P(aim, lean=6., hR=g(.17, -.13, .07), draw=.2), P(aim, hR=g(.19, -.13, .05), draw=.8), aim]
+    at = lambda u, *v: np.interp(u * 6, range(7), v); att = Cycle(m_(p, sway=i) for i, p in enumerate(att))
+    att.again = lambda u: m_(P(aim, lean=at(u, 8, 13, 16, -8, 2, 32, 8), hR=g(at(u, .20, .21, .22, .10, .13, .16, .20), -.13, at(u, .06, .08, .10, .14, .04, -.10, .06)), draw=at(u, 1, 1, 1, 0, .1, .8, 1)), sway=6 * u, nod=at(u, 4, 4, 6, -12, -5, 2, 4))
+    die = Cycle(m_(fall(b)[0], k=t) for t in (.35, .75, 1.)); die.again = lambda u: m_(P(b, pel=V(0, 0, .955 - .72 * u), lean=6 + 62 * u, nod=30 * u, bend=14 * u), k=.35 + .65 * u, nod=4 + 34 * u, stay=True)      # the crew sinks down behind the planks
     return [("idle", [m_(p, nod=4 + 14 * max(0, np.sin(i * 1.57)), sway=i) for i, p in enumerate(idle(b))]), ("walk", cycle(8, lambda t: m_(b, t, nod=8 + 4 * np.sin(4 * np.pi * t), sway=2 * np.pi * t))),
-            ("attack", [m_(p, sway=i) for i, p in enumerate(att)]), ("die", [m_(fall(b)[0], k=t) for t in (.35, .75, 1.)])], dict(stride=stride)
+            ("attack", att), ("die", die)], dict(stride=stride)
 
 def trade_cart(name):
     """A mule and its driver; the clip `ore` is, as with villagers, the walk with a load."""
     stride, r = 2.5, .58; mule = like(CART, coat=(.30, .20, .12), points=(.14, .10, .07), ears=(.88, 1.92, .050, .22), thick=.98); hand = P(FREE, hL=g(.24, .20, .02))
     lump = lambda q: q * (1 + .05 * np.sin(q[:, 1:2] * 7 + q[:, 2:3] * 5))
+    @remembers
     def m_(p, t=None, full=False, k=0., nod=4.):
         m = Mesh(); m.begin(None)
         for y in (-.62, .62): loose_wheel(m, -1.05, y, r, 0 if t is None else stride * t, k)
@@ -336,6 +345,7 @@ def trade_cart(name):
 def hwacha(name):
     """A two-wheeled cart whose box looses a hundred rockets."""
     r = .62; turn = 2 * np.pi * r / 8
+    @remembers
     def m_(rolled=0., tilt=0., left=1., sway=0., k=0., kick=0.):
         m = Mesh(); m.begin(None)
         for y in (-.66, .66): loose_wheel(m, 0, y, r, rolled, k)
@@ -354,7 +364,7 @@ def hwacha(name):
                 c, x = q(.41, -.42 + .12 * i, -.24 + .12 * j), R[:, 0]; m.ball(c, .040, (.015, .012, .012), "wood", R, 7, 4)
                 if (i * 5 + j * 3) % 13 / 13 < left: m.tube([c, c + x * .24], .014, STRAW, "wood", n=5); m.tube([c + x * .10, c + x * .20], .026, (.45, .10, .05), "cloth", n=6); m.tube([c + x * .24, c + x * .33], [.024, .002], STEEL, "steel", n=5)
         engines.pennant(m, V(-.30, .50, 1.45), sway); m.xf = None; return m
-    return [("idle", [m_()]), ("walk", [m_(turn * i / 4, sway=np.pi / 2 * i) for i in range(4)]), ("attack", [m_(tilt=t, left=l, kick=c, sway=i * 1.3) for i, (t, l, c) in enumerate(((0, 1, 0), (6, 1, 0), (10, 1, 0), (10, .55, .05), (10, .15, .08), (6, 0, .03), (0, 0, 0)))]), ("die", [m_(k=t, left=.4) for t in (.35, .75, 1.)])], dict(stride=turn)
+    return [("idle", [m_()]), ("walk", cycle(4, lambda t: m_(turn * t, sway=2 * np.pi * t))), ("attack", [m_(tilt=t, left=l, kick=c, sway=i * 1.3) for i, (t, l, c) in enumerate(((0, 1, 0), (6, 1, 0), (10, 1, 0), (10, .55, .05), (10, .15, .08), (6, 0, .03), (0, 0, 0)))]), ("die", [m_(k=t, left=.4) for t in (.35, .75, 1.)])], dict(stride=turn)
 
 # Maker, cell in metres (width, height, foot), pixels per metre in the atlas, and size in the game relative to a person.
 SPECIAL = {**{n: (footman, (6.4, 5.4, 2.0) if n in ("reislaufer", "schiltron_spearman") else (5.6, 4.6, 1.7), 48, 1.0) for n in FOOTMEN},

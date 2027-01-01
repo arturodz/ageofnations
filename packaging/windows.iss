@@ -28,6 +28,7 @@ Type: filesandordirs; Name: "{app}\assets"
 
 [Files]
 Source: "target\release\ageofnations.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "target\release\server.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs
 Source: "README.md"; DestDir: "{app}"
 Source: "LICENSE"; DestDir: "{app}"

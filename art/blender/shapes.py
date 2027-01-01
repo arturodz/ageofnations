@@ -1,5 +1,6 @@
 """Mesh building blocks. A figure is rebuilt from joint positions for every frame, so limbs bend without creases and cloth
 drapes over the legs. Lengths in metres; a figure looks along +x, its left is +y, up is +z."""
+import functools, inspect
 import numpy as np
 
 TEAM = (0.60, 0.05, 0.60)  # magenta: the game puts the player's colour here
@@ -15,6 +16,28 @@ def pitch(d): return rot((0, 1, 0), d)   # positive leans forward
 def roll(d): return rot((1, 0, 0), d)
 def lerp(a, b, t): return a + (b - a) * t
 def smooth(t): t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
+
+def remembers(f):
+    """Marks a maker of figures: each figure keeps what it was made with, so that `halfway` can make the moments between."""
+    sig = inspect.signature(f)
+    @functools.wraps(f)
+    def g(*a, **k): m = f(*a, **k); q = sig.bind(*a, **k); q.apply_defaults(); m.made = (f, dict(q.arguments)); return m
+    return g
+def blend(w, xs):
+    """Poses, numbers, turns and lists of them, weighed together; whatever cannot be weighed stays as in the second."""
+    a = xs[1]
+    if any(isinstance(x, (bool, str, type(None))) for x in xs): return a
+    if isinstance(a, dict): return {k: unit(blend(w, [x[k] for x in xs])) if k in ("wdir", "wup") else blend(w, [x[k] for x in xs]) for k in a} if all(isinstance(x, dict) and a.keys() <= x.keys() for x in xs) else a
+    if isinstance(a, (list, tuple)): return type(a)(blend(w, q) for q in zip(*xs)) if all(isinstance(x, (list, tuple)) and len(x) == len(a) for x in xs) else a
+    if callable(a) or np.ndim(a) and len({np.shape(x) for x in xs}) > 1: return a
+    o = sum(k * np.asarray(x, float) for k, x in zip(w, xs))
+    if np.shape(o) == (3, 3): u, _, v = np.linalg.svd(o); return u @ v
+    return o if np.ndim(o) else float(o)
+def halfway(p, a, b, c, t):
+    """The figure `t` of the way from `a` to `b`, in a curve that comes from `p` and goes on to `c`; None if they were made differently."""
+    if any(getattr(m, "made", (None,))[0] is not getattr(a, "made", (0,))[0] for m in (p, a, b, c)): return None
+    w = (-t / 2 + t * t - t ** 3 / 2, 1 - 2.5 * t * t + 1.5 * t ** 3, t / 2 + 2 * t * t - 1.5 * t ** 3, (t ** 3 - t * t) / 2); f = a.made[0]
+    return f(**blend(w, [m.made[1] for m in (p, a, b, c)]))
 
 class Mesh:
     def __init__(self): self.v, self.f, self.c, self.r, self.m, self.n, self.xf, self.tag, self.parts = [], [], [], [], [], 0, None, None, []

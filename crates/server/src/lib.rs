@@ -1,13 +1,15 @@
 //! Match relay: lobbies, matchmaking, and turn ordering. It never simulates the game; it stamps commands with a
 //! turn number every 50 ms and forwards them. It waits for nobody, so one bad connection cannot slow a match.
 //! The full command log of each match is kept, which is all a player needs to reconnect.
-use net::*;
+mod store;
+
+use net::{account::Key, *};
 use sim::{Command, MapKind, Seat, Setup, Size, CIVS, RANKED};
 use std::{
     collections::{hash_map::RandomState, BTreeMap, HashMap},
-    hash::BuildHasher,
+    hash::{BuildHasher, Hash},
     io,
-    net::{SocketAddr, UdpSocket},
+    net::{IpAddr, Ipv6Addr, SocketAddr, UdpSocket},
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -16,6 +18,7 @@ use std::{
 fn draw_lot() -> u8 { (random() % CIVS.len() as u64) as u8 }
 
 const TURN: Duration = Duration::from_millis(TURN_MS);
+const SLOWER: &str = "Too many tries. Wait a minute, then try again.";
 const OFFLINE: Duration = Duration::from_secs(5);
 const FORGET: Duration = Duration::from_secs(120);
 const ABANDONED: Duration = Duration::from_secs(300);
@@ -43,8 +46,54 @@ const COUNTDOWN: Duration = Duration::from_secs(3);
 /// How long a new match stands still, so that slow machines have loaded it before anything happens.
 const LEAD_IN: Duration = Duration::from_secs(6);
 
+/// How long what the server gave to sign stays good.
+const FRESH: Duration = Duration::from_secs(60);
+const MAX_ENTERING: usize = 10_000;
+
+/// Lets each of its keys do something so often and no more.
+struct Meter<K> { every: Duration, burst: u32, paid: HashMap<K, Instant> }
+impl<K: Hash + Eq> Meter<K> {
+    fn new(every: Duration, burst: u32) -> Meter<K> { Meter { every, burst, paid: HashMap::new() } }
+    fn open(&self, k: &K) -> bool { self.paid.get(k).is_none_or(|t| *t + self.every <= Instant::now() + self.every * self.burst) }
+    fn take(&mut self, k: K) -> bool {
+        let now = Instant::now();
+        if !self.open(&k) { return false }
+        if self.paid.len() >= 50_000 && !self.paid.contains_key(&k) {
+            self.paid.retain(|_, t| *t > now);
+            if self.paid.len() >= 50_000 { return false }
+        }
+        let t = self.paid.entry(k).or_insert(now);
+        *t = (*t).max(now) + self.every;
+        true
+    }
+}
+/// The network someone is in: a home with IPv6 has more addresses than anyone could count.
+fn home(a: SocketAddr) -> IpAddr {
+    match a.ip().to_canonical() { IpAddr::V6(v) => IpAddr::V6(Ipv6Addr::from(u128::from(v) >> 64 << 64)), v => v }
+}
+
+/// Someone about to log in.
+struct Entering { nonce: Key, since: Instant, refused: Option<String> }
+
+/// Everything about getting in on a server with accounts.
+struct Gate {
+    /// How players reach this server. A login meant for another address is refused; with none given, any will do.
+    known_as: Vec<String>,
+    door: Door,
+    entering: HashMap<SocketAddr, Entering>,
+    asked: Meter<IpAddr>,
+    failed: Meter<IpAddr>,
+    failed_name: Meter<String>,
+    made: Meter<IpAddr>,
+    /// Where each account was last let in from: strangers guessing at a name cannot lock its owner out.
+    last: HashMap<u64, IpAddr>,
+    /// Tokens of sessions that another computer took over, and since when.
+    ousted: HashMap<u64, (SocketAddr, Instant)>,
+}
+
 struct Session {
-    secret: u64,
+    /// The secret of the player's program, or on a server with accounts the number of the account.
+    who: u64,
     session: u64,
     name: String,
     addr: SocketAddr,
@@ -75,8 +124,8 @@ struct Room {
     size: Size,
     pop: u16,
     slots: Vec<Slot>,
-    /// Secret and team of each human at the start, for rating the result even if someone left.
-    players: Vec<(u64, u8)>,
+    /// Who each human is, with team and name, for rating the result even if someone left.
+    players: Vec<(u64, u8, String)>,
     host: u64,
     ranked: bool,
     /// When and by which team each line was said.
@@ -97,10 +146,15 @@ struct Room {
 pub struct Server {
     sock: UdpSocket,
     sessions: HashMap<u64, Session>,
-    by_secret: HashMap<u64, u64>,
+    by_who: HashMap<u64, u64>,
     rooms: HashMap<String, Room>,
-    ratings: HashMap<u64, i32>,
-    file: Option<PathBuf>,
+    store: store::Store,
+    best: Vec<Best>,
+    gate: Option<Gate>,
+    /// What the list of servers shows.
+    name: String,
+    online: u16,
+    infos: Meter<IpAddr>,
     /// Turns addresses into cookies.
     key: RandomState,
     /// Lobby snapshots sent.
@@ -109,10 +163,27 @@ pub struct Server {
     pub lead_in: Duration,
 }
 
+/// New invite codes for the server that keeps this file, which may be running: nothing is written.
+pub fn codes(file: PathBuf, n: usize) -> io::Result<Vec<String>> {
+    if !file.exists() { return Err(io::Error::new(io::ErrorKind::NotFound, format!("there is no {}; start the server once before making codes", file.display()))) }
+    let store = store::Store::open(Some(file))?;
+    if store.changed { return Err(io::Error::new(io::ErrorKind::InvalidData, "this file is from an older version; start the server once before making codes")) }
+    Ok((0..n).map(|_| store.code()).collect())
+}
+
 impl Server {
-    pub fn new(sock: UdpSocket, file: Option<PathBuf>) -> Server {
-        let ratings = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| decode(&b)).unwrap_or_default();
-        Server { sock, sessions: HashMap::new(), by_secret: HashMap::new(), rooms: HashMap::new(), ratings, file, key: RandomState::new(), seq: 0, longest_pause: LONGEST_PAUSE, lead_in: LEAD_IN }
+    /// Fails if there is a file that cannot be read: starting without it would write over everyone's ratings.
+    pub fn new(sock: UdpSocket, file: Option<PathBuf>) -> io::Result<Server> {
+        let store = store::Store::open(file)?;
+        let best = store.best();
+        Ok(Server { sock, sessions: HashMap::new(), by_who: HashMap::new(), rooms: HashMap::new(), store, best, gate: None, name: String::new(), online: 0, infos: Meter::new(Duration::from_millis(100), 50), key: RandomState::new(), seq: 0, longest_pause: LONGEST_PAUSE, lead_in: LEAD_IN })
+    }
+    pub fn named(mut self, name: &str) -> Server { self.name = clean(name, 24); self }
+    /// Only people with an account get in, and with `invited` making one takes a code. `known_as`: see `Gate`.
+    pub fn with_accounts(mut self, known_as: Vec<String>, invited: bool) -> Server {
+        let s = Duration::from_secs;
+        self.gate = Some(Gate { known_as, door: if invited { Door::Invited } else { Door::Accounts }, entering: HashMap::new(), asked: Meter::new(s(1), 60), failed: Meter::new(s(6), 10), failed_name: Meter::new(s(30), 30), made: Meter::new(s(600), 10), last: HashMap::new(), ousted: HashMap::new() });
+        self
     }
 
     pub fn run(mut self) -> io::Result<()> {
@@ -132,14 +203,17 @@ impl Server {
             self.sock.set_read_timeout(Some((next - now).max(Duration::from_micros(200))))?;
             // Errors here are timeouts, or ICMP noise from clients that went away.
             if let Ok((n, from)) = self.sock.recv_from(&mut buf) {
-                if let Some(m) = decode::<ToServer>(&buf[..n]) { self.receive(m, from) }
+                if let Some(m) = decode::<ToServer>(&buf[..n]) { self.receive(m, from, n) }
             }
         }
     }
 
     fn send(&self, to: SocketAddr, m: &ToClient) { let _ = self.sock.send_to(&encode(m), to); }
 
-    fn receive(&mut self, m: ToServer, from: SocketAddr) {
+    fn door(&self) -> Door { self.gate.as_ref().map_or(Door::Open, |g| g.door) }
+    fn refuse(&self, to: SocketAddr, why: &str) { self.send(to, &ToClient::Login { why: why.into(), door: self.door() }) }
+
+    fn receive(&mut self, m: ToServer, from: SocketAddr, size: usize) {
         let now = Instant::now();
         let token = match m {
             ToServer::Hello { version, cookie, secret, session, name } => {
@@ -147,31 +221,40 @@ impl Server {
                 let proof = self.key.hash_one(from);
                 if cookie != proof { return self.send(from, &ToClient::Challenge { cookie: proof }) }
                 if version != VERSION { return self.send(from, &ToClient::Reject("This version of the game does not match the server. Please update.".into())) }
-                let token = match self.by_secret.get(&secret) {
-                    Some(&t) if self.sessions[&t].session == session => t,
-                    Some(&t) => self.restart(t, session),
-                    None => {
-                        let near = self.sessions.values().filter(|s| s.addr.ip() == from.ip()).count();
-                        if self.sessions.len() >= MAX_SESSIONS || near >= MAX_PER_ADDRESS { return self.send(from, &ToClient::Reject("The server is full.".into())) }
-                        let t = random().max(1);
-                        self.by_secret.insert(secret, t);
-                        self.sessions.insert(t, Session {
-                            secret, session, name: String::new(), addr: from, heard: now, told: now - TURN * 100, req_ack: 0, room: None, queue: None,
-                            error: String::new(), talk: now, cmd_ack: 0, entries: 0, turn: 0, clock: 0, ping: 0, budget: LOG_BURST, winner: None,
-                        });
-                        t
-                    }
-                };
-                let s = self.sessions.get_mut(&token).unwrap();
-                (s.addr, s.heard) = (from, now);
-                s.name = clean(&name, 20);
-                if s.name.is_empty() { s.name = "Player".into() }
-                return self.send(from, &ToClient::Welcome { token });
+                if self.gate.is_some() { return self.refuse(from, "") }
+                return self.admit(secret, session, &name, from);
             }
-            ToServer::Lobby { token, .. } | ToServer::Play { token, .. } | ToServer::Bye { token } => token,
+            ToServer::Info { nonce } => {
+                if size < INFO || !self.infos.take(home(from)) { return }
+                let m = encode(&ToClient::Info { nonce, version: VERSION, name: self.name.clone(), players: self.online, door: self.door() });
+                debug_assert!(m.len() <= INFO);
+                let _ = self.sock.send_to(&m, from);
+                return;
+            }
+            ToServer::Salt { version, cookie, name } => {
+                if cookie != self.key.hash_one(from) || version != VERSION { return }
+                let Some(g) = &mut self.gate else { return };
+                if g.entering.get(&from).is_none_or(|e| e.refused.is_some() || e.since.elapsed() > FRESH) {
+                    if !g.asked.take(home(from)) { return self.refuse(from, SLOWER) }
+                    if g.entering.len() >= MAX_ENTERING { g.entering.retain(|_, e| e.since.elapsed() < FRESH) }
+                    if g.entering.len() >= MAX_ENTERING { return }
+                    g.entering.insert(from, Entering { nonce: account::secure(), since: now, refused: None });
+                }
+                let nonce = g.entering[&from].nonce;
+                return self.send(from, &ToClient::Salt { salt: account::salt(&self.store.seed, &name), nonce });
+            }
+            ToServer::Enter { cookie, session, name, address, nonce, new, invite, sig } => {
+                if cookie != self.key.hash_one(from) { return }
+                return self.enter(from, session, &name, &address, nonce, new, &invite, &sig);
+            }
+            ToServer::Lobby { token, .. } | ToServer::Play { token, .. } | ToServer::Bye { token } | ToServer::Top { token } => token,
         };
         // Unknown tokens get no answer, so forged packets cannot be bounced off this server.
-        let Some(s) = self.sessions.get_mut(&token) else { return };
+        let Some(s) = self.sessions.get_mut(&token) else {
+            // Told for as long as they ask, because one answer may get lost, and then they would log in again.
+            if self.gate.as_ref().is_some_and(|g| g.ousted.get(&token).is_some_and(|o| o.0 == from)) { self.refuse(from, "Your account is now used on another computer.") }
+            return;
+        };
         // A player's address can change mid-match, but the new one has to prove itself like the first.
         if s.addr != from { return self.send(from, &ToClient::Challenge { cookie: self.key.hash_one(from) }) }
         s.heard = now;
@@ -221,7 +304,90 @@ impl Server {
                 s.queue = None;
                 if s.room.as_ref().is_some_and(|c| self.rooms.get(c).is_some_and(|r| r.game.is_none())) { self.leave(token) }
             }
-            ToServer::Hello { .. } => {}
+            ToServer::Top { .. } => self.send(from, &ToClient::Top(self.best.clone())),
+            ToServer::Hello { .. } | ToServer::Info { .. } | ToServer::Salt { .. } | ToServer::Enter { .. } => {}
+        }
+    }
+
+    /// Lets someone in whose address and identity are certain.
+    fn admit(&mut self, who: u64, session: u64, name: &str, from: SocketAddr) {
+        let now = Instant::now();
+        let token = match self.by_who.get(&who) {
+            Some(&t) if self.sessions[&t].session == session => t,
+            Some(&t) => {
+                // Or two computers would take the account from each other for ever.
+                if let (Some(g), true) = (&mut self.gate, self.sessions[&t].addr != from) { g.ousted.insert(t, (self.sessions[&t].addr, now)); }
+                self.restart(t, session)
+            }
+            None => {
+                let near = self.sessions.values().filter(|s| s.addr.ip() == from.ip()).count();
+                if self.sessions.len() >= MAX_SESSIONS || near >= MAX_PER_ADDRESS { return self.send(from, &ToClient::Reject("The server is full.".into())) }
+                let t = random().max(1);
+                self.by_who.insert(who, t);
+                self.sessions.insert(t, Session {
+                    who, session, name: String::new(), addr: from, heard: now, told: now - TURN * 100, req_ack: 0, room: None, queue: None,
+                    error: String::new(), talk: now, cmd_ack: 0, entries: 0, turn: 0, clock: 0, ping: 0, budget: LOG_BURST, winner: None,
+                });
+                t
+            }
+        };
+        let s = self.sessions.get_mut(&token).unwrap();
+        (s.addr, s.heard) = (from, now);
+        s.name = clean(name, 20);
+        if s.name.is_empty() { s.name = "Player".into() }
+        self.send(from, &ToClient::Welcome { token });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn enter(&mut self, from: SocketAddr, session: u64, name: &str, address: &str, nonce: Key, new: Option<Key>, invite: &str, sig: &[u8]) {
+        let Some(g) = &mut self.gate else { return };
+        let Some(e) = g.entering.get(&from).filter(|e| e.nonce == nonce && e.since.elapsed() < FRESH) else {
+            // Already in, but the welcome was lost on the way.
+            let token = self.store.account(name).and_then(|a| self.by_who.get(&a.0)).filter(|t| self.sessions.get(t).is_some_and(|s| s.addr == from && s.session == session));
+            if let Some(&token) = token { self.send(from, &ToClient::Welcome { token }) }
+            return;
+        };
+        if let Some(why) = e.refused.clone() { return self.refuse(from, &why) }
+        let near = home(from);
+        let known = self.store.account(name).map(|(id, p)| (id, p.key));
+        let friend = known.is_some_and(|k| g.last.get(&k.0) == Some(&near));
+        let same = name.to_lowercase();
+        let mut try_it = || -> Result<u64, String> {
+            if !g.known_as.is_empty() && !g.known_as.iter().any(|a| a == address) { return Err(format!("This server is called {}. Use that address.", g.known_as[0])) }
+            if !g.failed.open(&near) || (!friend && !g.failed_name.open(&same)) { return Err(SLOWER.into()) }
+            let key = if let Some(k) = new { Some(k) } else { known.and_then(|k| k.1) };
+            if !key.is_some_and(|k| account::signed(&k, sig, &nonce, session, name, address, &new)) {
+                g.failed.take(near);
+                if account::same(name).is_some() { g.failed_name.take(same.clone()); }
+                return Err("Wrong name or password.".into());
+            }
+            match (new, known) {
+                (Some(k), _) => {
+                    // Counts also when the name is taken, or a program could try out every name.
+                    if !g.made.take(near) { return Err("Too many new accounts from your address. Try again later.".into()) }
+                    if g.door != Door::Invited { return Ok(self.store.register(name, k)?) }
+                    if invite.is_empty() { return Err("You need an invite code to make an account here.".into()) }
+                    let invite = self.store.invite(invite).ok_or("That invite code is wrong or already used.")?;
+                    let id = self.store.register(name, k)?;
+                    self.store.spend(invite);
+                    Ok(id)
+                }
+                (None, Some((id, _))) => Ok(id),
+                _ => Err("Wrong name or password.".into()),
+            }
+        };
+        match try_it() {
+            Ok(id) => {
+                g.entering.remove(&from);
+                g.last.insert(id, near);
+                let name = self.store.players[&id].name.clone();
+                self.admit(id, session, &name, from);
+            }
+            Err(why) => {
+                // Kept, so that the answer can be repeated if it gets lost.
+                if let Some(e) = g.entering.get_mut(&from) { e.refused = Some(why.clone()) }
+                self.refuse(from, &why);
+            }
         }
     }
 
@@ -234,7 +400,7 @@ impl Server {
             for x in room.slots.iter_mut().filter(|x| x.token == Some(old)) { x.token = Some(token) }
             if room.host == old { room.host = token }
         }
-        self.by_secret.insert(s.secret, token);
+        self.by_who.insert(s.who, token);
         self.sessions.insert(token, s);
         token
     }
@@ -429,7 +595,7 @@ impl Server {
             }),
         });
         let mut m = ToClient::Lobby {
-            seq: self.seq, ack: s.req_ack, clock: s.echo(), rating: self.ratings.get(&s.secret).copied().unwrap_or(1000),
+            seq: self.seq, ack: s.req_ack, clock: s.echo(), rating: self.store.rating(s.who),
             waiting: s.queue.map_or(0, |q| q.2.elapsed().as_secs().min(9998) as u16 + 1), room, error: s.error.clone(),
         };
         // Old chat gives way: in some scripts five long lines would not fit in a packet.
@@ -448,7 +614,7 @@ impl Server {
             loop {
                 let mut q: Vec<(i32, u64, u8, u64)> = self.sessions.iter()
                     .filter(|(_, s)| s.heard.elapsed() < OFFLINE)
-                    .filter_map(|(t, s)| s.queue.filter(|q| q.0 == mode).map(|q| (self.ratings.get(&s.secret).copied().unwrap_or(1000), *t, q.1, q.2.elapsed().as_secs())))
+                    .filter_map(|(t, s)| s.queue.filter(|q| q.0 == mode).map(|q| (self.store.rating(s.who), *t, q.1, q.2.elapsed().as_secs())))
                     .collect();
                 q.sort_unstable();
                 let Some(g) = q.windows(need).find(|w| (w[need - 1].0 - w[0].0) as u64 <= 100 + 15 * w.iter().map(|p| p.3).max().unwrap_or(0)) else { break };
@@ -462,7 +628,7 @@ impl Server {
                     room.slots.push(Slot { name: self.sessions[&p.1].name.clone(), civ, team, ai: 0, boost: 0, token: Some(p.1) });
                 }
                 room.start(self.lead_in);
-                room.players = room.slots.iter().filter_map(|s| s.token).map(|t| self.sessions[&t].secret).zip(room.slots.iter().map(|s| s.team)).collect();
+                room.players = room.slots.iter().filter_map(|s| Some((self.sessions[&s.token?].who, s.team, s.name.clone()))).collect();
                 let code = self.new_code();
                 for p in &g {
                     let s = self.sessions.get_mut(&p.1).unwrap();
@@ -478,7 +644,6 @@ impl Server {
 
     /// Settles finished matches and forgets what nobody needs.
     fn sweep(&mut self) {
-        let mut changed = false;
         for room in self.rooms.values_mut().filter(|r| r.game.is_some() && r.finished.is_none()) {
             // Everyone still here has to agree on the winner.
             let votes: Vec<Option<u8>> = room.slots.iter().filter_map(|s| s.token).filter_map(|t| self.sessions.get(&t)).filter(|s| s.heard.elapsed() < OFFLINE).map(|s| s.winner).collect();
@@ -486,16 +651,13 @@ impl Server {
             if votes.iter().any(|v| *v != Some(win)) { continue }
             room.finished = Some(Instant::now());
             if !room.ranked || room.desync { continue }
-            let mean = |won: bool, r: &HashMap<u64, i32>| {
-                let v: Vec<i32> = room.players.iter().filter(|p| (p.1 == win) == won).map(|p| r.get(&p.0).copied().unwrap_or(1000)).collect();
-                v.iter().sum::<i32>() as f64 / v.len().max(1) as f64
-            };
-            let (w, l) = (mean(true, &self.ratings), mean(false, &self.ratings));
-            let gain = (32.0 * (1.0 - 1.0 / (1.0 + 10f64.powf((l - w) / 400.0)))).round() as i32;
-            for (secret, team) in &room.players { *self.ratings.entry(*secret).or_insert(1000) += if *team == win { gain } else { -gain } }
-            changed = true;
+            self.store.settle(&room.players, win);
+            self.best = self.store.best();
         }
-        if changed { self.save() }
+        // A day: the other computer may have been asleep.
+        if let Some(g) = &mut self.gate { g.ousted.retain(|_, o| o.1.elapsed() < Duration::from_secs(86_400)) }
+        self.store.save();
+        self.online = self.sessions.values().filter(|s| s.heard.elapsed() < OFFLINE).count() as u16;
         let dead: Vec<String> = self.rooms.iter()
             .filter(|(_, r)| r.finished.is_some_and(|f| f.elapsed() > FINISHED) || (r.game.is_some() && r.active.elapsed() > ABANDONED))
             .map(|(c, _)| c.clone()).collect();
@@ -509,15 +671,8 @@ impl Server {
         }).map(|(t, _)| *t).collect();
         for t in gone {
             self.leave(t);
-            if let Some(s) = self.sessions.remove(&t) { self.by_secret.remove(&s.secret); }
+            if let Some(s) = self.sessions.remove(&t) { self.by_who.remove(&s.who); }
         }
-    }
-
-    fn save(&self) {
-        let Some(f) = &self.file else { return };
-        // Write beside and swap, so a crash cannot leave half a file.
-        let tmp = f.with_extension("tmp");
-        if let Err(e) = std::fs::write(&tmp, encode(&self.ratings)).and_then(|_| std::fs::rename(&tmp, f)) { eprintln!("could not save ratings: {e}") }
     }
 }
 

@@ -288,34 +288,18 @@ impl Walls {
             let (from, step) = (pa.x.min(pb.x), (pb.x - pa.x).abs() / 4.0);
             (l, r) = (if q == 0 { l } else { from + step * q as f32 }, if q == 3 { r } else { from + step * (q + 1) as f32 });
         }
-        // An unfinished piece is a lower one: its lower part is still to come, so it is cut off along the foot. A square
-        // post has two sides to the front.
-        let down = (1.0 - built) * (-t - 24.0).max(40.0);
         let timber = p.kit == TIMBER;
         let front = match way { Some(Way::X | Way::Y) => if timber { 7.0 } else { 15.0 }, Some(Way::Level) => if timber { 5.0 } else { 11.0 }, _ => b };
-        let split = built < 1.0 && matches!(p.part, Part::Post(false) | Part::Pier(false));
-        // A stretch that runs toward the viewer shows its end, where the foot turns back up.
-        let turn = f32::copysign(if timber { 28.0 } else { 20.0 }, slope);
-        let shapes = match p.part {
-            _ if split => vec![(l, 0.0, 0.5, front), (0.0, r, -0.5, front)],
-            Part::Wall(Way::X) | Part::Arm(0) if built < 1.0 => vec![(l, turn, slope, front), (turn, r, -slope, front + turn)],
-            Part::Wall(Way::Y) | Part::Arm(2) if built < 1.0 => vec![(l, turn, -slope, front - turn), (turn, r, slope, front)],
-            _ => vec![(l, r, slope, front)],
-        };
+        // What runs toward the viewer grows from its near end to its far one.
+        let stands = (built < 1.0).then_some(((front - t) * 0.2 / 16.0 * built, timber));
         // The ground rises differently at the two ends.
         let (ha, hb) = (g.cam.height(g.map, p.a.x, p.a.y), g.cam.height(g.map, p.b.x, p.b.y));
         let lift = |v: Vec2| if way == Some(Way::Down) { ha + (hb - ha) * ((v.y - t) / (b - t)).clamp(0.0, 1.0) } else if (pb.x - pa.x).abs() > 1.0 { ha + (hb - ha) * (v.x - pa.x) / (pb.x - pa.x) } else { ha };
-        let mut all: Option<Rect> = None;
-        for (l, r, slope, front) in shapes {
-            let low = |x: f32| if built < 1.0 { (x * slope + front - down).min(b) } else { b };
-            let q = [vec2(l, t), vec2(r, t), vec2(r, low(r)), vec2(l, low(l))];
-            let to = q.map(|v| base + (v + vec2(0.0, down)) * k - vec2(0.0, lift(v) * RISE * g.cam.zoom));
-            art.piece(spr, q, to, color, light, earth, q.map(|v| 1.0 - (v.x * slope + front.min(24.0) - v.y - down) / 16.0));
-            let (y0, y1) = (to[0].y.min(to[1].y), to[2].y.max(to[3].y));
-            let box_ = Rect::new(to[0].x, y0, to[1].x - to[0].x, y1 - y0);
-            all = Some(all.map_or(box_, |a| a.combine_with(box_)));
-        }
-        all.map(|r| (spr, r))
+        let q = [vec2(l, t), vec2(r, t), vec2(r, b), vec2(l, b)];
+        let to = q.map(|v| base + v * k - vec2(0.0, lift(v) * RISE * g.cam.zoom));
+        art.part_built(spr, q, to, color, light, earth, q.map(|v| 1.0 - (v.x * slope + if built < 1.0 { front } else { front.min(24.0) } - v.y) / 16.0), stands);
+        let (y0, y1) = (to[0].y.min(to[1].y), to[2].y.max(to[3].y));
+        Some((spr, Rect::new(to[0].x, y0, to[1].x - to[0].x, y1 - y0)))
     }
 
     /// A quarter of the door: a portcullis that slides up into the arch, or for a palisade two leaves that swing back.

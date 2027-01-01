@@ -1,8 +1,9 @@
 //! Screens outside a match: single player setup, online lobby, civilizations, settings.
 use crate::{art::*, civs::*, maps::{Chooser, Chosen}, saves::{Opened, Shelf}, scenes::Scenes, settings, sound::*, tree::{Pick, Tree}, ui::*, Config};
 use macroquad::prelude::*;
-use net::{Client, LobbyReq, Mode, Talk};
+use net::{account, look, Client, Door, LobbyReq, Login, Mode, Pass, Seen, Talk};
 use sim::*;
+use std::{collections::HashMap, net::SocketAddr, sync::mpsc::Receiver};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab { Home, Solo, Saves, Online, Civs, Tree, Settings }
@@ -24,12 +25,24 @@ pub struct Menu {
     asked: f64,
     pub shelf: Shelf,
     pub tree: Tree,
+    looks: HashMap<String, Look>,
+    /// First server shown, when there are more than fit.
+    top: usize,
+    form: Form,
 }
+
+/// What is known about a server on the list.
+#[derive(Default)]
+struct Look { at: f64, wait: Option<Receiver<Option<Seen>>>, seen: Option<Seen> }
+
+/// What the player is typing to add a server or to log in.
+#[derive(Default)]
+struct Form { address: String, name: String, word: String, again: String, invite: String, new: bool, forget: bool, wrong: String }
 
 /// Who the civilization being chosen is for.
 enum For { Tree, Ranked, Solo(usize), Me, Computer(u8) }
 
-pub enum Go { Stay, Solo(Setup, bool), Open(Box<Opened>, bool), Connect, Disconnect, Quit }
+pub enum Go { Stay, Solo(Setup, bool), Open(Box<Opened>, bool), Connect(Option<SocketAddr>), Disconnect, Quit }
 
 const LEVELS: [&str; 4] = ["Open", "Easy", "Standard", "Hard"];
 const POPS: [u16; 5] = [100, 200, 300, 400, 500];
@@ -39,7 +52,7 @@ impl Menu {
         let seat = |civ, team, ai| Seat { civ, team, ai, boost: 0 };
         Menu {
             tab: Tab::Home, setup: Setup { map: MapKind::Plains, size: Default::default(), seed: 0, pop: 300, seats: vec![seat(0, 0, 0), seat(1, 1, 2)] }, llm: false,
-            code: String::new(), chat: String::new(), civ: 0, pick: None, maps: None, note: String::new(), settings: Default::default(), asked: 0.0, shelf: Shelf::default(), tree: Tree::new(0, None),
+            code: String::new(), chat: String::new(), civ: 0, pick: None, maps: None, note: String::new(), settings: Default::default(), asked: 0.0, shelf: Shelf::default(), tree: Tree::new(0, None), looks: HashMap::new(), top: 0, form: Form::default(),
         }
     }
 
@@ -96,7 +109,6 @@ impl Menu {
                     audio.play(Sfx::Click, 0.6);
                     self.tab = tab;
                     if tab == Tab::Civs { self.choose(self.tree.civ as u8, For::Tree) }
-                    if tab == Tab::Online { (go, self.asked) = (Go::Connect, get_time()) }
                     if tab == Tab::Saves { self.shelf.scan(&cfg.saves) }
                 }
             }
@@ -114,10 +126,11 @@ impl Menu {
             // The settings bring their own.
             if self.tab == Tab::Home || self.tab == Tab::Settings { return go }
             if ui.button(art, Rect::new(r.x + 24.0 * s, r.y + r.h - 54.0 * s, 130.0 * s, 38.0 * s), "Back", true) || escape {
-                if self.tab == Tab::Online { go = Go::Disconnect }
-                self.shelf = Shelf::default();
                 cfg.save();
                 ui.focus = 0;
+                // From a server back to the list of them.
+                if self.tab == Tab::Online && net.is_some() { (self.form, self.looks) = Default::default(); return Go::Disconnect }
+                self.shelf = Shelf::default();
                 self.tab = Tab::Home;
             }
         }
@@ -174,26 +187,162 @@ impl Menu {
         Go::Stay
     }
 
+    /// The list of servers, with what each says about itself.
+    fn servers(&mut self, ui: &mut Ui, art: &mut Art, r: Rect, cfg: &mut Config) -> Go {
+        let (s, now) = (ui.s, get_time());
+        let x = r.x + 24.0 * s;
+        art.text("Play online", x, r.y + 40.0 * s, 26.0 * s, GOLD_C, true);
+        art.text("Choose a server", r.x + 200.0 * s, r.y + 38.0 * s, 16.0 * s, DIM, false);
+        for v in &mut cfg.servers {
+            let l = self.looks.entry(v.address.clone()).or_default();
+            if let Some(a) = l.wait.as_ref().and_then(|w| w.try_recv().ok()) {
+                (l.wait, l.at, l.seen) = (None, now, a);
+                if let Some(a) = l.seen.as_ref().filter(|a| !a.name.is_empty()) { v.name.clone_from(&a.name) }
+            } else if l.wait.is_none() && (l.at == 0.0 || now - l.at > 8.0) { l.wait = Some(look(v.address.clone())) }
+        }
+        let (row, mut join, mut drop) = (62.0 * s, None, None);
+        let fit = (((r.h - 200.0 * s) / row) as usize).max(1);
+        if ui.over(Rect::new(r.x, r.y, 730.0 * s, r.h)) { let w = mouse_wheel().1; if w < 0.0 { self.top += 1 } else if w > 0.0 { self.top = self.top.saturating_sub(1) } }
+        self.top = self.top.min(cfg.servers.len().saturating_sub(fit));
+        if cfg.servers.is_empty() { art.text("No servers yet. Add one below.", x, r.y + 96.0 * s, 20.0 * s, INK, false); }
+        for (i, v) in cfg.servers.iter().enumerate().skip(self.top).take(fit) {
+            let b = Rect::new(x, r.y + 62.0 * s + (i - self.top) as f32 * row, 694.0 * s, row - 8.0 * s);
+            let (l, last) = (&self.looks[&v.address], v.address == cfg.server);
+            art.rect(b.x, b.y, b.w, b.h, Color::new(0.05, 0.045, 0.04, 0.9));
+            art.frame_rect(b, 1.0, if last { GOLD_C } else { Color::new(0.30, 0.24, 0.15, 1.0) });
+            let fits = |art: &Art, t: &str, size: f32, w: f32| { let mut t = t.to_string(); while art.width(&t, size, false) > w { t.pop(); } t };
+            let t = fits(art, if v.name.is_empty() { &v.address } else { &v.name }, 19.0 * s, 290.0 * s);
+            art.text(&t, b.x + 12.0 * s, b.y + 23.0 * s, 19.0 * s, INK, false);
+            let t = if v.name.is_empty() { String::new() } else { format!("{}   ", v.address) } + &v.account.as_ref().map_or(String::new(), |a| format!("as {}", a.0));
+            let t = fits(art, &t, 14.0 * s, 290.0 * s);
+            art.text(&t, b.x + 12.0 * s, b.y + 43.0 * s, 14.0 * s, DIM, false);
+            let mid = b.x + 314.0 * s;
+            match &l.seen {
+                Some(a) => {
+                    let fine = a.version == net::VERSION;
+                    art.text(if !fine { "Other version of the game" } else { match a.door { Door::Open => "Open to everyone", Door::Accounts => "With accounts", Door::Invited => "By invitation" } }, mid, b.y + 23.0 * s, 16.0 * s, if fine { INK } else { BAD }, false);
+                    art.text(&if a.players == 1 { "1 player online".into() } else { format!("{} players online", a.players) }, mid, b.y + 43.0 * s, 14.0 * s, DIM, false);
+                    ping(ui, art, vec2(b.x + 554.0 * s, b.y + 33.0 * s), a.ping, true);
+                }
+                None => { art.text(if l.at == 0.0 { "Looking..." } else { "No answer" }, mid, b.y + 33.0 * s, 16.0 * s, if l.at == 0.0 { DIM } else { BAD }, false); }
+            }
+            let on = l.seen.as_ref().is_none_or(|a| a.version == net::VERSION);
+            if ui.toggle(art, Rect::new(b.x + 568.0 * s, b.y + 10.0 * s, 78.0 * s, 34.0 * s), "Join", on, last) || (last && on && ui.focus == 0 && is_key_pressed(KeyCode::Enter)) { join = Some((v.address.clone(), l.seen.as_ref().map(|a| a.at))) }
+            let c = Rect::new(b.x + 652.0 * s, b.y + 10.0 * s, 32.0 * s, 34.0 * s);
+            if ui.button(art, c, "X", true) { drop = Some(i) }
+            ui.hint(c, [("Take it off the list".to_string(), GOLD_C)]);
+        }
+        let more = cfg.servers.len().saturating_sub(self.top + fit);
+        if more > 0 { art.text(&format!("{more} more below"), x, r.y + 62.0 * s + fit as f32 * row + 10.0 * s, 14.0 * s, DIM, false); }
+        let y = r.y + r.h - 112.0 * s;
+        let field = Rect::new(x, y, 560.0 * s, 38.0 * s);
+        let entered = ui.field(art, field, 5, &mut self.form.address, 120);
+        if self.form.address.is_empty() && ui.focus != 5 { art.text("Address of a server, or an invitation", field.x + 10.0 * s, field.y + 25.0 * s, 16.0 * s, DIM, false); }
+        if (ui.button(art, Rect::new(x + 568.0 * s, y, 126.0 * s, 38.0 * s), "Add server", !self.form.address.is_empty()) || entered) && !self.form.address.is_empty() {
+            if let Some((a, code)) = account::invitation(&self.form.address) {
+                // Straight to making the account, with the code filled in.
+                cfg.server = a; cfg.saved(); cfg.save();
+                (self.asked, self.form, ui.focus) = (now, Form { invite: code, new: true, ..Form::default() }, 0);
+                return Go::Connect(None);
+            }
+            match account::address(&self.form.address) {
+                Some(a) => { cfg.server = a; cfg.saved(); cfg.save(); self.form = Form::default(); ui.focus = 0; self.top = usize::MAX }
+                None => self.form.wrong = "That is not an address. It looks like play.example.org or 203.0.113.7:4655.".into(),
+            }
+        }
+        if !self.form.wrong.is_empty() { art.text(&self.form.wrong, x + 146.0 * s, r.y + r.h - 29.0 * s, 15.0 * s, BAD, false); }
+        let (x, w) = (r.x + 748.0 * s, 284.0 * s);
+        art.text("Your name", x, r.y + 78.0 * s, 20.0 * s, GOLD_C, true);
+        ui.field(art, Rect::new(x, r.y + 90.0 * s, w, 38.0 * s), 1, &mut cfg.name, 18);
+        let mut y = r.y + 150.0 * s;
+        for (t, c) in [("Others see it on servers that are open to everyone. Where there are accounts, you go by the name of your account.", INK), ("You can also host a server yourself: the page where you got the game tells how.", DIM)] {
+            for l in wrap(art, t, 15.0 * s, w) { art.text(&l, x, y, 15.0 * s, c, false); y += 20.0 * s }
+            y += 12.0 * s;
+        }
+        if let Some(i) = drop {
+            let v = cfg.servers.remove(i);
+            if v.address == cfg.server { cfg.server = cfg.servers.first().map_or(String::new(), |v| v.address.clone()) }
+            cfg.save();
+        }
+        let Some((address, at)) = join else { return Go::Stay };
+        (cfg.server, self.asked, self.form, ui.focus) = (address, now, Form::default(), 0);
+        cfg.save();
+        Go::Connect(at)
+    }
+
+    fn log_in(&mut self, ui: &mut Ui, art: &mut Art, r: Rect, c: &mut Client, title: &str) {
+        let (s, f) = (ui.s, &mut self.form);
+        let x = r.x + 24.0 * s;
+        art.text(title, x, r.y + 40.0 * s, 26.0 * s, GOLD_C, true);
+        if c.entering() {
+            art.text(&format!("Logging in{}", ".".repeat(1 + (get_time() * 2.0) as usize % 3)), x, r.y + 96.0 * s, 20.0 * s, INK, false);
+            return;
+        }
+        for (i, (label, new)) in [("I have an account", false), ("Make an account", true)].into_iter().enumerate() {
+            if ui.toggle(art, Rect::new(x + 214.0 * i as f32 * s, r.y + 66.0 * s, 206.0 * s, 38.0 * s), label, true, f.new == new) { f.new = new; f.wrong.clear(); c.refused.clear() }
+        }
+        let fields = if !f.new { 2 } else if c.door == Door::Invited { 4 } else { 3 };
+        if is_key_pressed(KeyCode::Tab) { ui.focus = 10 + (ui.focus.max(9) - 9) % fields }
+        let mut done = false;
+        for (i, (label, text, max)) in [("Name", &mut f.name, *account::NAME.end()), ("Password", &mut f.word, *account::PASSWORD.end()), ("Password again", &mut f.again, *account::PASSWORD.end()), ("Invite code", &mut f.invite, 24)].into_iter().take(fields as usize).enumerate() {
+            let y = r.y + (126.0 + 50.0 * i as f32) * s;
+            art.text(label, x, y + 25.0 * s, 18.0 * s, INK, false);
+            done |= ui.entry(art, Rect::new(x + 150.0 * s, y, 270.0 * s, 38.0 * s), 10 + i as u32, text, max, i == 1 || i == 2);
+        }
+        let y = r.y + (126.0 + 50.0 * fields as f32) * s;
+        art.text("Remember me", x, y + 25.0 * s, 18.0 * s, INK, false);
+        for (i, (label, forget)) in [("On", false), ("Off", true)].into_iter().enumerate() {
+            if ui.toggle(art, Rect::new(x + (150.0 + 137.0 * i as f32) * s, y, 133.0 * s, 38.0 * s), label, true, f.forget == forget) { f.forget = forget }
+        }
+        done |= ui.toggle(art, Rect::new(x + 150.0 * s, y + 54.0 * s, 270.0 * s, 42.0 * s), if f.new { "Make the account" } else { "Log in" }, true, true);
+        if done {
+            c.refused.clear();
+            f.wrong = if account::same(&f.name).is_none() { "Names have 3 to 16 letters, digits, - or _." }
+                else if f.word.is_empty() { "Type your password." }
+                else if f.new && f.word.chars().count() < *account::PASSWORD.start() { "That password is too short. It needs at least 8 characters." }
+                else if f.new && f.word != f.again { "The two passwords are not the same." }
+                else if fields == 4 && f.invite.trim().is_empty() { "Making an account here takes an invite code." } else { "" }.into();
+            if f.wrong.is_empty() {
+                f.again.clear();
+                c.log_in(Login { name: f.name.clone(), pass: Pass::Word(std::mem::take(&mut f.word)), new: f.new, invite: f.invite.clone() });
+                ui.focus = 0;
+            }
+        }
+        let why = if c.refused.is_empty() { &f.wrong } else { &c.refused };
+        art.text(why, x + 150.0 * s, y + 124.0 * s, 17.0 * s, BAD, false);
+        let mut y = r.y + 84.0 * s;
+        art.text("Accounts on this server", r.x + 540.0 * s, y, 20.0 * s, GOLD_C, true);
+        for (t, c) in [("An account holds your name and your rating. All it takes is a name and a password.", INK), ("Your password never leaves this computer: the server only gets a key that can check it.", INK), (if c.door == Door::Invited { "This server is by invitation: ask whoever runs it for a code. Each code makes one account." } else { "" }, INK), ("Nobody can look up or reset a forgotten password, so keep it somewhere safe.", DIM)] {
+            y += 10.0 * s;
+            for l in wrap(art, t, 16.0 * s, 470.0 * s) { y += 21.0 * s; art.text(&l, r.x + 540.0 * s, y, 16.0 * s, c, false); }
+        }
+    }
+
     fn online(&mut self, ui: &mut Ui, art: &mut Art, r: Rect, cfg: &mut Config, net: &mut Option<Client>) -> Go {
         let s = ui.s;
-        art.text("Play online", r.x + 24.0 * s, r.y + 40.0 * s, 26.0 * s, GOLD_C, true);
         // A name that cannot be found leaves no connection at all; a silent server leaves one that never answers.
         let waited = get_time() - self.asked;
-        let Some(c) = net.as_mut().filter(|c| c.connected() || c.room.is_some()) else {
+        let Some(c) = net.as_mut() else { return self.servers(ui, art, r, cfg) };
+        let title = if cfg.saved().name.is_empty() { c.address.clone() } else { cfg.saved().name.clone() };
+        if c.gate && !c.connected() && (c.answered() || waited < 5.0) && (!c.entering() || c.room.is_none()) { self.log_in(ui, art, r, c, &title); return Go::Stay }
+        if !c.connected() && c.room.is_none() {
             let x = r.x + 24.0 * s;
-            if net.is_some() && waited < 5.0 {
-                art.text(&format!("Connecting to {}{}", cfg.server, ".".repeat(1 + (waited * 2.0) as usize % 3)), x, r.y + 96.0 * s, 20.0 * s, INK, false);
+            art.text("Play online", x, r.y + 40.0 * s, 26.0 * s, GOLD_C, true);
+            if waited < 5.0 && c.error.is_empty() {
+                art.text(&format!("Connecting to {title}{}", ".".repeat(1 + (waited * 2.0) as usize % 3)), x, r.y + 96.0 * s, 20.0 * s, INK, false);
                 return Go::Stay;
             }
-            art.text(&format!("No answer from {}", cfg.server), x, r.y + 100.0 * s, 24.0 * s, BAD, true);
-            for (i, l) in ["The server may be off, or the address may be wrong.", "To host your own, start the server program and enter that computer's address in Settings."].into_iter().enumerate() {
-                art.text(l, x, r.y + (130.0 + 24.0 * i as f32) * s, 17.0 * s, INK, false);
-            }
-            if ui.toggle(art, Rect::new(x, r.y + 180.0 * s, 200.0 * s, 42.0 * s), "Try again", true, true) { self.asked = get_time(); return Go::Connect }
-            if ui.button(art, Rect::new(x + 212.0 * s, r.y + 180.0 * s, 240.0 * s, 42.0 * s), "Change the address", true) { self.settings.page = settings::Page::Game; self.tab = Tab::Settings; return Go::Disconnect }
+            art.text(&if c.error.is_empty() { format!("No answer from {title}") } else { c.error.clone() }, x, r.y + 100.0 * s, 24.0 * s, BAD, true);
+            if c.error.is_empty() { art.text("The server may be off, or the address may be wrong.", x, r.y + 130.0 * s, 17.0 * s, INK, false); }
+            if ui.toggle(art, Rect::new(x, r.y + 156.0 * s, 200.0 * s, 42.0 * s), "Try again", true, true) { self.asked = get_time(); return Go::Connect(None) }
             return Go::Stay;
-        };
-        art.text(&format!("{}. Your rating: {}", cfg.server, c.rating), r.x + 200.0 * s, r.y + 38.0 * s, 16.0 * s, DIM, false);
+        }
+        if let (true, Some((name, key))) = (c.connected(), c.key()) {
+            let known = (!self.form.forget).then(|| (name.to_string(), key));
+            if cfg.saved().account != known { cfg.saved().account = known; cfg.save() }
+        }
+        art.text("Play online", r.x + 24.0 * s, r.y + 40.0 * s, 26.0 * s, GOLD_C, true);
+        art.text(&format!("{title}. {}our rating: {}", c.key().map_or("Y".into(), |k| format!("{}, y", k.0)), c.rating), r.x + 200.0 * s, r.y + 38.0 * s, 16.0 * s, DIM, false);
         ping(ui, art, vec2(r.x + r.w - 24.0 * s, r.y + 38.0 * s), c.rtt_ms.clamp(0.0, 9999.0) as u16, true);
         if !c.error.is_empty() { art.text(&c.error.clone(), r.x + 24.0 * s, r.y + r.h - 70.0 * s, 17.0 * s, BAD, false); }
         let Some(room) = c.room.clone() else {
@@ -215,6 +364,18 @@ impl Menu {
             art.text("Civilization for ranked games", r.x + 420.0 * s, r.y + 90.0 * s, 20.0 * s, GOLD_C, true);
             if civ_button(ui, art, Rect::new(r.x + 420.0 * s, r.y + 104.0 * s, 280.0 * s, 42.0 * s), self.civ, true) { self.choose(self.civ, For::Ranked) }
             card(ui, art, Rect::new(r.x + 740.0 * s, r.y + 58.0 * s, 296.0 * s, r.h - 130.0 * s), self.civ);
+            let (x, y) = (r.x + 420.0 * s, r.y + 184.0 * s);
+            art.text("Best players here", x, y, 20.0 * s, GOLD_C, true);
+            if c.top.is_empty() { art.text("Nobody has finished a ranked match yet.", x, y + 26.0 * s, 15.0 * s, DIM, false); }
+            for (i, p) in c.top.iter().enumerate() {
+                let (y, color) = (y + (26.0 + 22.0 * i as f32) * s, if c.key().is_some_and(|k| k.0.eq_ignore_ascii_case(&p.name)) { GOLD_C } else { INK });
+                let right = |art: &mut Art, t: &str, x: f32, c: Color| { let w = art.width(t, 16.0 * s, false); art.text(t, x - w, y, 16.0 * s, c, false); };
+                right(art, &format!("{}.", i + 1), x + 22.0 * s, DIM);
+                art.text(&net::clean(&p.name, 20), x + 30.0 * s, y, 16.0 * s, color, false);
+                right(art, &p.rating.to_string(), x + 220.0 * s, color);
+                right(art, &format!("{} {}", p.games, if p.games == 1 { "match" } else { "matches" }), x + 300.0 * s, DIM);
+            }
+            if c.gate && ui.button(art, Rect::new(r.x + 166.0 * s, r.y + r.h - 54.0 * s, 130.0 * s, 38.0 * s), "Log out", true) { cfg.saved().account = None; cfg.save(); self.looks.clear(); return Go::Disconnect }
             return Go::Stay;
         };
         art.text(&format!("Code {}", room.code), r.x + 24.0 * s, r.y + 72.0 * s, 24.0 * s, INK, true);

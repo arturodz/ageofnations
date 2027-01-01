@@ -2,7 +2,7 @@
 //! with thousands of sprites costs only a handful of draw calls.
 use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation, FilterMode as Filter, MipmapFilterMode, PipelineParams, TextureWrap, UniformDesc, UniformType};
 use macroquad::{models::Vertex, prelude::*};
-use crate::{fire, motion::{Clip, CLIPS}, pile::arrange, town::{self, Plot, UP}, water};
+use crate::{fire, motion::{Clip, CLIPS}, pages::Page, pile::arrange, town::{self, Plot, UP}, water};
 use sim::{Kind, BASE, CIVS};
 use std::{collections::HashMap, path::PathBuf, rc::Rc, sync::{atomic::{AtomicUsize, Ordering}, mpsc, OnceLock}};
 
@@ -20,10 +20,11 @@ pub type Spr = usize;
 
 /// The shader's names for the textures: the common atlas, the buildings, the units everybody has and those of one people each.
 /// The second and the last are put together for each match, see `Art::equip`.
-const PAGES: [&str; 4] = ["Texture", "town", "units", "special"];
+/// The units everybody has fill as many of the last four as they need.
+const PAGES: [&str; 7] = ["Texture", "town", "special", "units0", "units1", "units2", "units3"];
 const TOWN: usize = 1;
-const UNITS: usize = 2;
-const SPECIAL: usize = 3;
+const SPECIAL: usize = 2;
+const UNITS: usize = 3;
 /// Pixels across every page. Shaders count on it.
 const ACROSS: u32 = 4096;
 
@@ -31,13 +32,13 @@ const ACROSS: u32 = 4096;
 /// their file, `first` the first of them in `Art::frames`.
 struct Piece { file: String, page: usize, first: Spr, own: Vec<Frame>, plots: Vec<(Spr, Frame, f32)> }
 
-/// The movements of a unit in 8 directions: for each direction in turn, all frames of all clips.
+/// The movements of a unit: clip by clip, and of each clip all frames of one direction after the other.
 #[derive(Default, Debug)]
 pub struct UnitArt {
     first: Spr,
-    cols: usize,
-    /// First column and number of frames, by `Clip`; an absent clip has none.
-    clips: [(usize, usize); CLIPS.len()],
+    count: usize,
+    /// First picture, number of frames and of directions, by `Clip`; an absent clip has none.
+    clips: [(usize, usize, usize); CLIPS.len()],
     /// Tiles covered in one cycle of the walk.
     pub stride: f32,
     /// From atlas pixels to the 128 pixels a tile has in the common atlas.
@@ -45,7 +46,11 @@ pub struct UnitArt {
 }
 impl UnitArt {
     pub fn len(&self, c: Clip) -> usize { self.clips[c as usize].1.max(1) }
-    pub fn at(&self, dir: i32, c: Clip, i: usize) -> Spr { self.first + (dir & 7) as usize * self.cols + self.clips[c as usize].0 + i.min(self.len(c) - 1) }
+    /// `dir` counts sixteenths of a turn.
+    pub fn at(&self, dir: i32, c: Clip, i: usize) -> Spr {
+        let (start, _, dirs) = self.clips[c as usize];
+        self.first + start + (dir & 15) as usize * dirs / 16 * self.len(c) + i.min(self.len(c) - 1)
+    }
 }
 
 /// Reads the index `spritegen pack` writes; frames are added to `frames`.
@@ -58,7 +63,7 @@ fn read_units(text: &str, page: usize, frames: &mut Vec<Frame>) -> HashMap<Strin
                 let done = std::mem::replace(&mut now, (name.into(), UnitArt { first: frames.len(), ..Default::default() }));
                 units.insert(done.0, done.1);
             }
-            ["clip", name, n] => if let Some((_, c)) = CLIPS.iter().find(|c| c.0 == name) { let n = n.parse().unwrap_or(0); now.1.clips[*c as usize] = (now.1.cols, n); now.1.cols += n },
+            ["clip", name, n, dirs] => if let (Some((_, c)), Ok(n), Ok(dirs)) = (CLIPS.iter().find(|c| c.0 == name), n.parse(), dirs.parse()) { now.1.clips[*c as usize] = (now.1.count, n, dirs); now.1.count += n * dirs },
             ["stride", v] => now.1.stride = v.parse().unwrap_or(1.0),
             ["scale", v] => now.1.scale = v.parse().unwrap_or(1.0),
             _ => if let [x, y, w, h, ax, ay] = p.iter().filter_map(|v| v.parse().ok()).collect::<Vec<f32>>()[..] { frames.push(Frame { x, y, w, h, ax, ay, page }) },
@@ -141,6 +146,8 @@ pub struct Art {
     idx: Vec<u16>,
     texts: Vec<(String, f32, f32, f32, Color, bool)>,
     on_half: bool,
+    /// Whether the units of some peoples have been loaded before.
+    mustered: bool,
     pub drawn: usize,
 }
 
@@ -171,8 +178,16 @@ vec3 grade(vec3 c) {
 
 /// The page a sprite lies on, so that buildings and units share one draw call.
 const PAGE: &str = "
-uniform sampler2D Texture; uniform sampler2D town; uniform sampler2D units; uniform sampler2D special;
-vec4 page(float p, vec2 at) { return p < 0.5 ? texture2D(Texture, at) : p < 1.5 ? texture2D(town, at) : p < 2.5 ? texture2D(units, at) : texture2D(special, at); }";
+uniform sampler2D Texture; uniform sampler2D town; uniform sampler2D special; uniform sampler2D units0; uniform sampler2D units1; uniform sampler2D units2; uniform sampler2D units3;
+vec4 page(float p, vec2 at) {
+    if (p < 0.5) return texture2D(Texture, at);
+    if (p < 1.5) return texture2D(town, at);
+    if (p < 2.5) return texture2D(special, at);
+    if (p < 3.5) return texture2D(units0, at);
+    if (p < 4.5) return texture2D(units1, at);
+    if (p < 5.5) return texture2D(units2, at);
+    return texture2D(units3, at);
+}";
 
 /// Colours are premultiplied. extra.x is brightness, extra.y the mode, plus 100 for each page:
 /// 0 interface sprite; 1 plain tint; 2 outline of a hidden unit, where extra.zw is a second atlas position that must be covered too, among the buildings if the mode is 2.3;
@@ -183,7 +198,7 @@ vec4 page(float p, vec2 at) { return p < 0.5 ? texture2D(Texture, at) : p < 1.5 
 /// see `town::Part`, extra.zw its place relative to the middle of the plan. From 10 on extra.x has 10 x the depth of snow added.
 const SPRITE: &str = "
 varying vec2 uv; varying vec4 color; varying vec4 extra;
-uniform sampler2D effects; uniform float time; uniform vec4 rows;
+uniform sampler2D effects; uniform float time; uniform vec4 rows; uniform vec4 crew;
 vec3 noise(vec2 p) { return texture2D(effects, vec2(0.0, 0.875) + (fract(p) * 0.984 + 0.008) * 0.125).rgb; }
 float lace(vec2 p) { return texture2D(effects, vec2(0.125, 0.875) + (fract(p) * 0.984 + 0.008) * 0.125).r; }
 FOAM BURN SHADED
@@ -204,7 +219,7 @@ void main() {
     float bright = extra.x - 10.0 * deep;
     deep /= 9.0;
     // The pages differ in height from match to match.
-    float tall_page = p < 0.5 ? rows.x : p < 1.5 ? rows.y : p < 2.5 ? rows.z : rows.w;
+    float tall_page = p < 0.5 ? rows.x : p < 1.5 ? rows.y : p < 2.5 ? rows.z : p < 3.5 ? crew.x : p < 4.5 ? crew.y : p < 5.5 ? crew.z : crew.w;
     vec2 soot = vec2(uv.x, uv.y * tall_page / 1812.0);
     if (mode > 3.5 && mode < 7.5) {
         if (mode < 4.5) gl_FragColor = mix(texture2D(effects, uv), texture2D(effects, uv + extra.zw), extra.x) * vec4(color.rgb * vec3(1.12, 1.30, 1.15), 1.0) * color.a;
@@ -315,6 +330,21 @@ void main() {
             if (kind > 6.5) { vec4 w = dip(c, t.a, (0.10 - z) * 78.4, extra.z * 90.5); gl_FragColor = vec4(w.rgb * bright, 1.0) * w.a * color.a; return; }
             gl_FragColor = vec4(c * bright, 1.0) * t.a * color.a;
             return;
+        }
+        // A wall half built, course by course between its poles, or a palisade, stake by stake (extra.w 0.5).
+        float built = (fract(mode) - 0.5) / 0.48 * 5.0;
+        if (built > -0.01) {
+            charred = 0.0;
+            vec2 px = vec2(uv.x * 4096.0, uv.y * tall_page);
+            float course = floor(extra.z * 10.0), stake = step(0.25, extra.w);
+            float odd = noise(vec2(floor(px.x / mix(13.0, 7.0, stake) + 0.5 * (1.0 - stake) * mod(course, 2.0)) * 0.137, course * 0.21 * (1.0 - stake))).r - 0.5;
+            float over = mix(course * 0.1 + 0.05, extra.z, stake) - built - odd * mix(0.5, 1.6, stake);
+            if (over > 0.0) {
+                float pole = abs(fract(px.x / 24.0) - 0.5), high = extra.z - built;
+                if (stake > 0.5 || high > 0.50 || (pole > 0.07 && abs(high - 0.34) > 0.022)) { gl_FragColor = vec4(0.0); return; }
+                c = vec3(0.50, 0.36, 0.21) * (pole > 0.035 ? 0.62 : 1.0);
+                deep *= 0.3;
+            }
         }
         if (deep > 0.0) {
             // Without heights: along the upper edge, and on what is painted lighter than what is above it.
@@ -574,13 +604,15 @@ impl Art {
         let text = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
         let (mut frames, mut names, mut pieces) = (vec![], HashMap::new(), vec![]);
         read_names(&text("atlas.txt"), 0, &mut frames, &mut names);
-        let mut units = read_units(&text("units.txt"), UNITS, &mut frames);
+        let crew: Vec<String> = (0..PAGES.len() - UNITS).map(|i| std::fs::read_to_string(dir.join(format!("units{i}.txt"))).unwrap_or_default()).collect();
+        let mut units = HashMap::new();
+        for (i, t) in crew.iter().enumerate() { units.extend(read_units(t, UNITS + i, &mut frames)) }
         for (folder, page) in [("town", TOWN), ("units", SPECIAL)] {
             let mut files: Vec<String> = std::fs::read_dir(dir.join(folder)).expect(folder).filter_map(|f| Some(format!("{folder}/{}", f.ok()?.file_name().to_str()?.strip_suffix(".txt")?))).collect();
             files.sort();
             for file in files {
                 let (first, text) = (frames.len(), text(&format!("{file}.txt")));
-                let plots = if text.starts_with("unit ") { units.extend(read_units(&text, page, &mut frames)); vec![] } else { read_names(&text, page, &mut frames, &mut names) };
+                let plots = if text.contains("\nunit ") { units.extend(read_units(&text, page, &mut frames)); vec![] } else { read_names(&text, page, &mut frames, &mut names) };
                 pieces.push(Piece { file, page, first, own: frames[first..].to_vec(), plots });
             }
         }
@@ -591,12 +623,18 @@ impl Art {
         let buildings: Vec<HashMap<Kind, Spr>> = CIVS.iter().map(|c| sim::ALL[Kind::TownCenter as usize..].iter().map(|&k| (k, of(c, building(k)))).collect()).collect();
         // Pages that are put together later stay empty for now.
         let (mut half, mut full, mut size, mut rocky) = (vec![], vec![], vec![], 0);
-        for file in ["atlas.png", "", "units.png", ""] {
+        for file in ["atlas.png", "", ""] {
             let mut img = if file.is_empty() { Image::gen_image_color(4, 4, BLANK) } else { let mut i = open(file); premultiply(&mut i); i };
             if size.is_empty() { rocky = pave(&mut img, &halve(&open("t_rock.png"))) }
             size.push(vec2(img.width as f32, img.height as f32));
             half.push(smooth(&halve(&img)));
             if !low { full.push(smooth(&img)) }
+        }
+        let read: Vec<Page> = std::thread::scope(|s| crew.iter().enumerate().map(|(i, t)| s.spawn(move || if t.is_empty() { Page::new(8, 8) } else { Page::read(&format!("units{i}.png"), t) })).collect::<Vec<_>>().into_iter().map(|t| t.join().expect("units")).collect());
+        for p in read {
+            size.push(vec2(p.w as f32, p.h as f32));
+            half.push(p.load(1));
+            if !low { full.push(p.load(0)) }
         }
         let full = (!low).then_some(full);
         let font = |n: &str| {
@@ -609,16 +647,16 @@ impl Art {
             let full = format!("#version 100\n{light}precision highp float;{GRADE}{f}");
             load_material(ShaderSource::Glsl { vertex: VERT, fragment: &full }, MaterialParams { pipeline_params: p, uniforms, textures: textures.iter().map(|t| t.to_string()).collect() }).expect("shader")
         };
-        let units_on = |m: Material, t: &[Texture2D]| { m.set_texture(PAGES[UNITS], t[UNITS].weak_clone()); m };
+        let units_on = |m: Material, t: &[Texture2D]| { for i in UNITS..PAGES.len() { m.set_texture(PAGES[i], t[i].weak_clone()) } m };
         let (fx, ground_art) = (effects(low), town::Ground::of(&[0; 4], vec2(2.0, 2.0), &[0; 4], &[0; 4], vec2(2.0, 2.0)));
         let sprite = [full.as_ref().unwrap_or(&half), &half].map(|t| {
             // Width of the outline around hidden units, 2.5 atlas pixels.
             let code = format!("\n#define TEXEL {:.8}\n{PAGE}{SPRITE}", 2.5 / ACROSS as f32).replace("ROCKY", &format!("{rocky}.0")).replace("FOAM", water::FOAM).replace("BURN", fire::BURN).replace("SHADED", town::SHADED);
-            let m = units_on(material(&code, over(), vec![UniformDesc::new("time", UniformType::Float1), UniformDesc::new("sun", UniformType::Float4), UniformDesc::new("rim", UniformType::Float1), UniformDesc::new("rows", UniformType::Float4)], &["town", "units", "special", "effects", "height", "shades"]), t);
+            let m = units_on(material(&code, over(), vec![UniformDesc::new("time", UniformType::Float1), UniformDesc::new("sun", UniformType::Float4), UniformDesc::new("rim", UniformType::Float1), UniformDesc::new("rows", UniformType::Float4), UniformDesc::new("crew", UniformType::Float4)], &[&PAGES[1..], &["effects", "height", "shades"]].concat()), t);
             for (name, t) in [("effects", &fx), ("shades", &fx)] { m.set_texture(name, t.weak_clone()) }
             m
         });
-        let mask = units_on(material(&format!("{PAGE}{}", town::MASK), over(), vec![], &["town", "units", "special", "shade"]), &half);
+        let mask = units_on(material(&format!("{PAGE}{}", town::MASK), over(), vec![], &[&PAGES[1..], &["shade"]].concat()), &half);
         let decal = material(DECAL, over(), vec![], &["worn"]);
         let shade = material(SHADE, over(), vec![UniformDesc::new("texel", UniformType::Float2)], &[]);
         let ground = material(&GROUND.replace("SEA", water::SEA), PipelineParams::default(), vec![UniformDesc::new("size", UniformType::Float1), UniformDesc::new("time", UniformType::Float1)],
@@ -627,7 +665,7 @@ impl Art {
         let mut art = Art {
             woods: WOODS.map(|w| w.map(|w| w.split(' ').map(get).collect())), snow: 0.0, crops: std::array::from_fn(|i| get(&format!("wheat{i}"))), fish: std::array::from_fn(|i| get(&format!("fish{i}"))), game: std::array::from_fn(|i| get(&format!("game{i}"))),
             white: get("white"), units, buildings, body: font("AlegreyaSans-Medium.ttf"), title: font("AlegreyaSC-Bold.ttf"),
-            size, plots: HashMap::new(), ground_art, cover: Vec2::ONE, unit: 1.0, ships, looks, frames, names, pieces, civs: vec![], full, half, sprite, mask, decal, shade, ground, grass: tiled("t_grass.png", Some("t_snow.png"), low), earth: tiled("t_dirt.png", None, low), hearths: HashMap::new(), _effects: fx, shadows: None, pass: Pass::Sprites, verts: vec![], idx: vec![], texts: vec![], on_half: false, drawn: 0,
+            size, plots: HashMap::new(), ground_art, cover: Vec2::ONE, unit: 1.0, ships, looks, frames, names, pieces, civs: vec![], full, half, sprite, mask, decal, shade, ground, grass: tiled("t_grass.png", Some("t_snow.png"), low), earth: tiled("t_dirt.png", None, low), hearths: HashMap::new(), _effects: fx, shadows: None, pass: Pass::Sprites, verts: vec![], idx: vec![], texts: vec![], on_half: false, mustered: false, drawn: 0,
         };
         // Three styles for the first screen.
         art.equip([0, 2, 3]);
@@ -646,7 +684,7 @@ impl Art {
         self.civs = civs;
         for page in [TOWN, SPECIAL] {
             let on: Vec<usize> = (0..self.pieces.len()).filter(|&i| self.pieces[i].page == page && files.contains(&self.pieces[i].file)).collect();
-            self.assemble(page, &on);
+            if page == TOWN { self.assemble(&on) } else { self.muster(&on) }
         }
         // Whatever is not there looks like a building site, or as it does on a button.
         let site = self.names["foundation"];
@@ -659,20 +697,59 @@ impl Art {
     }
 
     /// Bytes of graphics memory the pages take.
-    pub fn weight(&self) -> f32 { self.size.iter().map(|s| s.x * s.y).sum::<f32>() * 4.0 * if self.low() { 0.25 } else { 1.25 } }
+    pub fn weight(&self) -> f32 { self.size.iter().enumerate().map(|(i, s)| s.x * s.y * if i >= SPECIAL && crate::pages::can() { 1.0 } else { 4.0 }).sum::<f32>() * if self.low() { 0.25 } else { 1.25 } }
 
-    /// Lays the pictures of some pieces on a page of their own.
-    fn assemble(&mut self, page: usize, on: &[usize]) {
-        let town = page == TOWN;
+    /// Lays the units of some peoples on a page of their own, whole sheets beside and below each other.
+    fn muster(&mut self, on: &[usize]) {
+        let pieces = &self.pieces;
+        let sheets: Vec<Page> = std::thread::scope(|s| on.iter().map(|&i| s.spawn(move || {
+            let file = &pieces[i].file;
+            Page::read(&format!("{file}.png"), &std::fs::read_to_string(asset_dir().join(format!("{file}.txt"))).unwrap_or_else(|e| panic!("{file}: {e}")))
+        })).collect::<Vec<_>>().into_iter().map(|t| t.join().expect("a unit")).collect());
+        // In four columns, each sheet where it lies highest; the wide ones take two or all of them.
+        let mut deep = [0; 4];
+        let spots: Vec<(usize, usize)> = sheets.iter().map(|p| {
+            let n = p.w * 4 / ACROSS as usize;
+            let at = (0..=4 - n).step_by(n).min_by_key(|&c| deep[c..c + n].iter().max().copied()).unwrap();
+            let y = *deep[at..at + n].iter().max().unwrap();
+            deep[at..at + n].fill(y + p.h);
+            (at * ACROSS as usize / 4, y)
+        }).collect();
+        let mut page = Page::new(ACROSS as usize, (*deep.iter().max().unwrap()).max(8));
+        for ((&i, sheet), &(x, y)) in on.iter().zip(&sheets).zip(&spots) {
+            page.lay(sheet, (x, y));
+            let p = &self.pieces[i];
+            for (k, f) in p.own.iter().enumerate() { self.frames[p.first + k] = Frame { x: f.x + x as f32, y: f.y + y as f32, ..*f } }
+        }
+        let old = [Some(std::mem::replace(&mut self.half[SPECIAL], page.load(1))), self.full.as_mut().map(|f| std::mem::replace(&mut f[SPECIAL], page.load(0)))];
+        self.size[SPECIAL] = vec2(page.w as f32, page.h as f32);
+        self.hang(SPECIAL);
+        // The first one is a plain texture that frees itself.
+        if std::mem::replace(&mut self.mustered, true) { for t in old.iter().flatten() { crate::pages::free(t) } }
+    }
+
+    /// Gives the materials a page that has changed.
+    fn hang(&self, page: usize) {
+        let full = self.full.as_ref().unwrap_or(&self.half);
+        for (m, t) in self.sprite.iter().zip([full, &self.half]).chain([(&self.mask, &self.half)]) { m.set_texture(PAGES[page], t[page].weak_clone()) }
+        let y = |i: usize| self.size[i].y;
+        for m in &self.sprite {
+            m.set_uniform("rows", vec4(y(0), y(TOWN), y(SPECIAL), 0.0));
+            m.set_uniform("crew", vec4(y(UNITS), y(UNITS + 1), y(UNITS + 2), y(UNITS + 3)));
+        }
+    }
+
+    /// Lays the buildings of some styles on a page of their own.
+    fn assemble(&mut self, on: &[usize]) {
         let boxes = |f: &Frame| (f.w as u32, f.h as u32);
         let sizes: Vec<_> = on.iter().flat_map(|&p| self.pieces[p].own.iter().map(boxes)).collect();
         // Heights have half the size, so buildings lie at even places.
-        let (spots, rows) = arrange(&sizes, ACROSS, if town { 2 } else { 1 });
+        let (spots, rows) = arrange(&sizes, ACROSS, 2);
         let rows = rows.next_multiple_of(4);
         let mut img = Image { width: ACROSS as u16, height: rows as u16, bytes: vec![0; (ACROSS * rows * 4) as usize] };
         let sizes: Vec<_> = on.iter().flat_map(|&p| self.pieces[p].plots.iter().map(|p| boxes(&p.1))).collect();
         let (beds, deep) = arrange(&sizes, ACROSS / 2, 2);
-        let (mut high, mut shade, mut worn) = (vec![0; if town { ACROSS * rows / 4 } else { 0 } as usize], vec![0; (ACROSS / 2 * deep) as usize], vec![0; (ACROSS / 2 * deep) as usize]);
+        let (mut high, mut shade, mut worn) = (vec![0; (ACROSS * rows / 4) as usize], vec![0; (ACROSS / 2 * deep) as usize], vec![0; (ACROSS / 2 * deep) as usize]);
         // Unpacking a picture takes the time; the few that wait to be laid down take the memory.
         let (pieces, next) = (&self.pieces, AtomicUsize::new(0));
         std::thread::scope(|s| {
@@ -683,22 +760,21 @@ impl Art {
                     let p = &pieces[i];
                     let mut img = open(&format!("{}.png", p.file));
                     premultiply(&mut img);
-                    let more = town.then(|| [".height.png", ".plot.png"].map(|e| open(&format!("{}{e}", p.file))));
+                    let more = [".height.png", ".plot.png"].map(|e| open(&format!("{}{e}", p.file)));
                     let burns: Vec<(Spr, Vec<fire::Hearth>)> = p.plots.iter().map(|p| p.0).map(|s| (s, fire::hearths(&img, p.own[s - p.first]))).collect();
                     let _ = send.send((i, img, more, burns));
                 });
             }
             drop(send);
-            for (i, from, more, burns) in done {
+            for (i, from, [h, bed], burns) in done {
                 let p = &pieces[i];
                 let before = |n: fn(&Piece) -> usize| on.iter().take_while(|&&o| o != i).map(|&o| n(&pieces[o])).sum::<usize>();
                 for (k, (f, &(x, y))) in p.own.iter().zip(&spots[before(|p| p.own.len())..]).enumerate() {
                     let (at, size) = ((f.x as usize, f.y as usize), (f.w as usize, f.h as usize));
                     copy::<4>(&from, 0, at, size, &mut img.bytes, ACROSS, (x, y));
-                    if let Some([h, _]) = &more { copy::<1>(h, 0, (at.0 / 2, at.1 / 2), (size.0.div_ceil(2), size.1.div_ceil(2)), &mut high, ACROSS / 2, (x / 2, y / 2)) }
+                    copy::<1>(&h, 0, (at.0 / 2, at.1 / 2), (size.0.div_ceil(2), size.1.div_ceil(2)), &mut high, ACROSS / 2, (x / 2, y / 2));
                     self.frames[p.first + k] = Frame { x: x as f32, y: y as f32, ..*f };
                 }
-                let Some([_, bed]) = more else { continue };
                 for (&(s, f, tiles), &(x, y)) in p.plots.iter().zip(&beds[before(|p| p.plots.len())..]) {
                     let (at, size) = ((f.x as usize, f.y as usize), (f.w as usize, f.h as usize));
                     for (c, to) in [(0, &mut shade), (1, &mut worn)] { copy::<1>(&bed, c, at, size, to, ACROSS / 2, (x, y)) }
@@ -707,20 +783,16 @@ impl Art {
                 self.hearths.extend(burns.into_iter().map(|(s, h)| (s, h.into())));
             }
         });
-        self.size[page] = vec2(ACROSS as f32, rows as f32);
-        self.half[page] = smooth(&halve(&img));
-        if let Some(f) = &mut self.full { f[page] = smooth(&img) }
-        let full = self.full.as_ref().unwrap_or(&self.half);
-        for (m, t) in self.sprite.iter().zip([full, &self.half]).chain([(&self.mask, &self.half)]) { m.set_texture(PAGES[page], t[page].weak_clone()) }
-        for m in &self.sprite { m.set_uniform("rows", vec4(self.size[0].y, self.size[TOWN].y, self.size[UNITS].y, self.size[SPECIAL].y)) }
-        if town {
-            let half = ACROSS as f32 / 2.0;
-            let new = town::Ground::of(&high, vec2(half, rows as f32 / 2.0), &shade, &worn, vec2(half, deep as f32));
-            std::mem::replace(&mut self.ground_art, new).free();
-            for m in &self.sprite { m.set_texture("height", self.ground_art.height.weak_clone()) }
-            self.mask.set_texture("shade", self.ground_art.shade.weak_clone());
-            self.decal.set_texture("worn", self.ground_art.worn.weak_clone());
-        }
+        self.size[TOWN] = vec2(ACROSS as f32, rows as f32);
+        self.half[TOWN] = smooth(&halve(&img));
+        if let Some(f) = &mut self.full { f[TOWN] = smooth(&img) }
+        self.hang(TOWN);
+        let half = ACROSS as f32 / 2.0;
+        let new = town::Ground::of(&high, vec2(half, rows as f32 / 2.0), &shade, &worn, vec2(half, deep as f32));
+        std::mem::replace(&mut self.ground_art, new).free();
+        for m in &self.sprite { m.set_texture("height", self.ground_art.height.weak_clone()) }
+        self.mask.set_texture("shade", self.ground_art.shade.weak_clone());
+        self.decal.set_texture("worn", self.ground_art.worn.weak_clone());
     }
 
     pub fn get(&self, name: &str) -> Spr { *self.names.get(name).unwrap_or(&self.white) }
@@ -845,11 +917,15 @@ impl Art {
     /// Any four-cornered part of a sprite in the world. `q` holds its corners in atlas pixels from the ground point, `to`
     /// where they land on screen, `foot` how near each is to the ground, 1 being on it and 0 a fifth of a tile above.
     #[allow(clippy::too_many_arguments)]
-    pub fn piece(&mut self, s: Spr, q: [Vec2; 4], to: [Vec2; 4], color: Color, light: f32, kind: f32, foot: [f32; 4]) {
+    pub fn piece(&mut self, s: Spr, q: [Vec2; 4], to: [Vec2; 4], color: Color, light: f32, kind: f32, foot: [f32; 4]) { self.part_built(s, q, to, color, light, kind, foot, None) }
+    /// The same of a wall still being built: how many tiles high it stands, and whether it is of stakes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn part_built(&mut self, s: Spr, q: [Vec2; 4], to: [Vec2; 4], color: Color, light: f32, kind: f32, foot: [f32; 4], built: Option<(f32, bool)>) {
         let f = self.frames[s];
         let uv = q.map(|q| (vec2(f.x + f.ax, f.y + f.ay) + q) / self.size[f.page]);
-        let (mode, light) = (10.0 + kind + self.page(s), light + 10.0 * self.snow);
-        self.push(to, uv, color, foot.map(|h| vec4(light, mode, (1.0 - h) * 0.2, 0.0)));
+        let (state, stakes) = built.map_or((0.0, 0.0), |(h, stakes)| (0.5 + (h / 5.0).clamp(0.0, 1.0) * 0.48, stakes as u8 as f32 * 0.5));
+        let (mode, light) = (10.0 + kind + state + self.page(s), light + 10.0 * self.snow);
+        self.push(to, uv, color, foot.map(|h| vec4(light, mode, (1.0 - h) * 0.2, stakes)));
     }
     /// Four corners with everything about them given, for `Relief::draw`.
     pub fn mesh(&mut self, q: [(Vec2, Vec2, Color, Vec4); 4]) { 
@@ -988,11 +1064,11 @@ fn every_unit_has_its_movements() {
     let (mut frames, mut units, mut names) = (vec![], HashMap::new(), HashMap::new());
     let text = |f: &str| std::fs::read_to_string(asset_dir().join(f)).unwrap();
     read_names(&text("atlas.txt"), 0, &mut frames, &mut names);
-    units.extend(read_units(&text("units.txt"), UNITS, &mut frames));
+    for i in 0..PAGES.len() - UNITS { if let Ok(t) = std::fs::read_to_string(asset_dir().join(format!("units{i}.txt"))) { units.extend(read_units(&t, UNITS + i, &mut frames)) } }
     for f in std::fs::read_dir(asset_dir().join("units")).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).filter(|f| f.ends_with(".txt")) {
         let (name, text) = (f.strip_suffix(".txt").unwrap(), text(&format!("units/{f}")));
         assert!(names.contains_key(&format!("face/{name}")), "no picture of {name} for its button");
-        if text.starts_with("unit ") { units.extend(read_units(&text, SPECIAL, &mut frames)) } else { read_names(&text, SPECIAL, &mut frames, &mut names); assert!((0..8).all(|d| names.contains_key(&format!("{name}/{d}")))) }
+        if text.contains("\nunit ") { units.extend(read_units(&text, SPECIAL, &mut frames)) } else { read_names(&text, SPECIAL, &mut frames, &mut names); assert!((0..8).all(|d| names.contains_key(&format!("{name}/{d}")))) }
     }
     units.remove("");
     let kinds = sim::ALL.iter().filter(|k| !k.is_building() && !k.is_ship()).map(|&k| sheet(k));
@@ -1001,10 +1077,10 @@ fn every_unit_has_its_movements() {
     for (name, u) in &units {
         let name = name.as_str();
         let folk = name.starts_with("villager") || name.starts_with("captive");
-        let need: &[Clip] = if folk { &[Clip::Ore, Clip::Chop, Clip::Mine, Clip::Farm, Clip::Build, Clip::Forage] } else if matches!(name, "sheep" | "cow") { &[] } else if name == "trade_cart" { &[Clip::Ore] } else { &[Clip::Attack] };
-        if name.starts_with("villager") { assert!(u.clips[Clip::Sow as usize].1 > 0, "{name} cannot sow") }
+        let need: &[Clip] = if folk { &[Clip::Attack, Clip::Ore, Clip::Chop, Clip::Mine, Clip::Farm, Clip::Build, Clip::Forage] } else if matches!(name, "sheep" | "cow") { &[] } else if name == "trade_cart" { &[Clip::Ore] } else { &[Clip::Attack] };
+        if folk { for c in if name.starts_with("villager") { [Clip::Sow, Clip::Cheer] } else { [Clip::Yield; 2] } { assert!(u.clips[c as usize].1 > 0, "{name} has no {c:?}") } }
         for c in need.iter().chain(&[Clip::Idle, Clip::Walk, Clip::Die]) { assert!(u.clips[*c as usize].1 > 0, "{name} has no {c:?}") }
-        assert!(u.stride > 0.1 && u.scale > 0.5 && u.at(7, Clip::Die, 99) < frames.len(), "{name}: {u:?}");
+        assert!(u.stride > 0.1 && u.scale > 0.5 && u.at(15, Clip::Die, 99) < frames.len() && u.clips[Clip::Walk as usize].2 == 16, "{name}: {u:?}");
     }
-    assert!(frames.iter().all(|f| f.page < PAGES.len() && f.x + f.w <= ACROSS as f32 && f.y + f.h <= 8192.0));
+    assert!(frames.iter().all(|f| f.page < PAGES.len() && f.x + f.w <= ACROSS as f32 && f.y + f.h <= 16384.0));
 }

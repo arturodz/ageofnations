@@ -11,10 +11,11 @@ case "$(uname -s)" in
 Darwin)
   export MACOSX_DEPLOYMENT_TARGET=11.0
   rustup target add aarch64-apple-darwin x86_64-apple-darwin
-  cargo build --release --locked -p client --target aarch64-apple-darwin --target x86_64-apple-darwin
+  cargo build --release --locked -p client -p server --target aarch64-apple-darwin --target x86_64-apple-darwin
   app="dist/disk/Age of Nations.app/Contents"
   mkdir -p "$app/MacOS" "$app/Resources"
-  lipo -create target/{aarch64,x86_64}-apple-darwin/release/ageofnations -output "$app/MacOS/ageofnations"
+  for p in ageofnations server; do lipo -create target/{aarch64,x86_64}-apple-darwin/release/$p -output "$app/MacOS/$p"; done
+  codesign --force --sign - "$app/MacOS/server"
   cp -R assets "${docs[@]}" packaging/icon.icns "$app/Resources/"
   sed "s/@VERSION@/$version/" packaging/Info.plist > "$app/Info.plist"
   # Signed without an Apple account: Apple processors run nothing unsigned.
@@ -30,6 +31,7 @@ Linux)
   install -m755 target/release/ageofnations $lib/
   cp -R assets $lib/
   ln -s ../lib/ageofnations/ageofnations $root/usr/bin/ageofnations
+  install -m755 target/release/server $root/usr/bin/ageofnations-server
   cp packaging/ageofnations.desktop $root/usr/share/applications/
   cp packaging/icon.png $root/usr/share/icons/hicolor/512x512/apps/ageofnations.png
   cp "${docs[@]}" $root/usr/share/doc/ageofnations/
@@ -51,7 +53,7 @@ Linux)
 
 MINGW* | MSYS*)
   # Built in, or the game would need Microsoft's C++ runtime installed first.
-  RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked -p client
+  RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked -p client -p server
   iscc=$(command -v iscc || echo "/c/Program Files (x86)/Inno Setup 6/ISCC.exe")
   MSYS2_ARG_CONV_EXCL="*" "$iscc" "/DVersion=$version" packaging/windows.iss ;;
 

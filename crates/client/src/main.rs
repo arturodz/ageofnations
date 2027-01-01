@@ -25,6 +25,7 @@ mod quiet;
 mod relief;
 mod music;
 mod orders;
+mod pages;
 mod pile;
 mod saves;
 mod scenes;
@@ -48,12 +49,29 @@ use serde::{Deserialize, Serialize};
 use sim::*;
 use std::{collections::BTreeMap, path::PathBuf};
 
+/// A server on the player's list.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Saved {
+    pub address: String,
+    /// What the server calls itself.
+    #[serde(default)]
+    pub name: String,
+    /// Tells this server who we are, which makes reconnecting automatic. Every server has its own,
+    /// so that none can pass for us on another.
+    secret: u64,
+    /// Name and key of our account there.
+    #[serde(default)]
+    pub account: Option<(String, net::account::Key)>,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Config {
     pub name: String,
+    /// The address of the server used last.
     pub server: String,
-    /// Identifies this installation to the server; it is what makes reconnecting automatic.
+    pub servers: Vec<Saved>,
+    /// From before there was a list of servers; the first one on it takes it over.
     secret: u64,
     /// Everything, battle and work, alerts and clicks, music.
     pub master: f32,
@@ -103,7 +121,7 @@ fn folder(linux: &str, usual: &str) -> PathBuf {
 const OLD: f32 = -1.0;
 impl Default for Config {
     fn default() -> Self {
-        Config { name: "Player".into(), server: format!("127.0.0.1:{}", net::PORT), secret: net::random(), master: 1.0, volume: 0.75, alerts: OLD, music: 0.5, ui_scale: 1.0, edge_scroll: true, scroll: 1.0, zoom: 1.0, wheel_back: false, speed: 1.0, vsync: true, bars: Default::default(), shake: true, drift: true, borders: true, stats: false, fullscreen: false, low: None, keys: BTreeMap::new(), classic: false, grid: false, small_trees: false, ranges: false, snowing: true, path: PathBuf::new(), saves: PathBuf::new() }
+        Config { name: "Player".into(), server: format!("127.0.0.1:{}", net::PORT), servers: vec![], secret: net::random(), master: 1.0, volume: 0.75, alerts: OLD, music: 0.5, ui_scale: 1.0, edge_scroll: true, scroll: 1.0, zoom: 1.0, wheel_back: false, speed: 1.0, vsync: true, bars: Default::default(), shake: true, drift: true, borders: true, stats: false, fullscreen: false, low: None, keys: BTreeMap::new(), classic: false, grid: false, small_trees: false, ranges: false, snowing: true, path: PathBuf::new(), saves: PathBuf::new() }
     }
 }
 impl Config {
@@ -117,11 +135,40 @@ impl Config {
         if known.is_none() { c.save() }
         c
     }
-    /// Alerts were as loud as everything else before they could be set.
-    fn complete(self) -> Config { Config { alerts: if self.alerts < 0.0 { self.volume } else { self.alerts }, ..self } }
+    /// Alerts were as loud as everything else before they could be set, and there was one server without a list.
+    fn complete(mut self) -> Config {
+        if self.alerts < 0.0 { self.alerts = self.volume }
+        self.server = net::account::address(&self.server).unwrap_or_default();
+        if self.servers.is_empty() && !self.server.is_empty() { self.servers.push(Saved { address: self.server.clone(), name: String::new(), secret: self.secret, account: None }) }
+        self
+    }
+    /// The server used last, put on the list if it is not there.
+    pub fn saved(&mut self) -> &mut Saved {
+        let i = self.servers.iter().position(|s| s.address == self.server).unwrap_or_else(|| { self.servers.push(Saved { address: self.server.clone(), name: String::new(), secret: net::random(), account: None }); self.servers.len() - 1 });
+        &mut self.servers[i]
+    }
+    /// Joins the server used last; `at` is where it was found, if it was looked for.
+    fn connect(&mut self, at: Option<std::net::SocketAddr>) -> Option<Client> {
+        let s = self.saved().clone();
+        let mut c = Client::connect(&at.map_or(s.address.clone(), |a| a.to_string()), s.secret, &self.name).ok()?;
+        c.address = s.address;
+        if let Some((name, key)) = s.account { c.log_in(net::Login { name, pass: net::Pass::Key(key), new: false, invite: String::new() }) }
+        Some(c)
+    }
     pub fn save(&self) {
         if let Some(d) = self.path.parent() { let _ = std::fs::create_dir_all(d); }
-        if let Err(e) = std::fs::write(&self.path, serde_json::to_vec_pretty(self).unwrap()) { eprintln!("Settings were not saved: {e}") }
+        let put = || {
+            let mut o = std::fs::OpenOptions::new();
+            o.write(true).create(true).truncate(true);
+            // Keys of accounts are in there. Windows keeps this folder private by itself.
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+            let mut f = o.open(&self.path)?;
+            #[cfg(unix)]
+            f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+            std::io::Write::write_all(&mut f, &serde_json::to_vec_pretty(self).unwrap())
+        };
+        if let Err(e) = put() { eprintln!("Settings were not saved: {e}") }
     }
 }
 
@@ -161,7 +208,7 @@ fn conf() -> macroquad::conf::Conf {
 #[macroquad::main(conf)]
 async fn main() {
     let mut cfg = Config::load(&arg("--profile").unwrap_or_default());
-    if let Some(s) = arg("--server") { cfg.server = s }
+    if let Some(s) = arg("--server") { cfg.server = net::account::address(&s).unwrap_or(s) }
     // A different picture each time, there before anything else is loaded.
     let mut scenes = scenes::Scenes::new(is_low(&cfg), arg("--scene").and_then(|n| n.parse().ok()).unwrap_or(macroquad::miniquad::date::now() as usize));
     if ["--bench", "--smoke", "--shot", "--soundtrack"].into_iter().all(|f| !flag(f)) { scenes.draw(None, false, 0.0, 0.25); next_frame().await }
@@ -224,7 +271,7 @@ async fn main() {
                     loading = Some(Loading::new());
                 }
                 Go::Open(o, llm) => { menu.note.clear(); game = Some(Game::open(*o, llm)); loading = Some(Loading::new()); menu.shelf = Default::default(); menu.tab = Tab::Home }
-                Go::Connect => { menu.note.clear(); net = Client::connect(&cfg.server, cfg.secret, &cfg.name).ok() }
+                Go::Connect(at) => { menu.note.clear(); net = cfg.connect(at) }
                 Go::Disconnect => net = None,
                 // Returning from `main` would leave the window open.
                 Go::Quit => std::process::exit(0),
@@ -280,7 +327,7 @@ async fn smoke(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config) {
     cfg.saves = std::env::temp_dir().join(format!("aon-smoke-{:x}", net::random()));
     let (mut before, mut heard, mut stood): (Option<(u32, usize)>, bool, u32) = (None, false, 0);
     for round in 0..2 {
-        let mut n = Client::connect(&cfg.server, cfg.secret, &cfg.name).expect("no such server");
+        let mut n = cfg.connect(None).expect("no such server");
         let (mut game, mut asked, t0): (Option<Game>, u32, f64) = (None, 0, get_time());
         loop {
             ui.begin();
@@ -597,11 +644,16 @@ fn quarter(g: &mut Game) {
             x += size + if i % 2 == 0 { 1 } else { 2 };
         }
     }
+    // Two walls between the houses, each piece a little further along than the one before.
+    if phase.is_some() { for (k, y) in [(Wall, 2), (Palisade, 4)] { for i in 0..20 {
+        let t = w.map.idx(c - 8 + i, c - 18 + y); w.map.res[t] = R_NONE;
+        let id = w.add_building(0, k, c - 8 + i, c - 18 + y, false); let e = w.get_mut(id).unwrap(); e.work = e.need * (i * 5 + 3) / 100;
+    } } }
     for i in 0..14 { w.add_unit(0, [Villager, Spearman, Knight, Archer][i as usize % 4], (c - 13) * FP + i * 2100, (c + 2) * FP - i % 3 * 300); }
     g.view = view::View::new(&g.w);
     g.view.remember(&g.w);
     g.w.step(&[]);
-    g.focus(c as f32, c as f32);
+    if phase.is_some() && flag("--walls") { g.focus(c as f32 + 1.5, c as f32 - 15.0) } else { g.focus(c as f32, c as f32) }
 }
 
 /// Open sea: every ship in every heading at anchor, and below them fishing, a fire ship and a powder ship at their work.
@@ -762,14 +814,21 @@ async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &s
     let tree = || tree::Tree { scroll: vec2(num("--right", 0.0), 0.0), ..tree::Tree::new(num("--civ", 0.0) as usize % CIVS.len(), None) };
     if let Some(tab) = arg("--menu") {
         let mut m = Menu::new();
-        m.tab = match tab.as_str() { "solo" => Tab::Solo, "saves" => { m.shelf.scan(&cfg.saves); Tab::Saves } "civs" => { m.show_picker(num("--civ", 0.0) as u8, num("--copies", 1.0) as usize, arg("--find").unwrap_or_default()); Tab::Civs } "tree" => Tab::Tree, "settings" | "keys" | "letters" => Tab::Settings, "online" => Tab::Online, _ => Tab::Home };
+        m.tab = match tab.as_str() { "solo" => Tab::Solo, "saves" => { m.shelf.scan(&cfg.saves); Tab::Saves } "civs" => { m.show_picker(num("--civ", 0.0) as u8, num("--copies", 1.0) as usize, arg("--find").unwrap_or_default()); Tab::Civs } "tree" => Tab::Tree, "settings" | "keys" | "letters" => Tab::Settings, "online" | "servers" | "login" | "ranked" => Tab::Online, _ => Tab::Home };
         m.settings.page = if tab == "settings" { [settings::Page::Graphics, settings::Page::Sound, settings::Page::Controls, settings::Page::Game][num("--page", 0.0) as usize % 4] } else { settings::Page::Hotkeys };
         if tab == "letters" { m.settings.keys.page = 2 }
         if tab == "maps" { (m.tab, m.maps) = (Tab::Solo, Some(maps::Chooser::new(MAP_KINDS[num("--map", 4.0) as usize % MAP_KINDS.len()], Default::default(), 4))) }
         m.tree = tree();
         // With a server given, a private game with a computer player in it.
-        let mut net = arg("--server").and_then(|a| Client::connect(&a, cfg.secret, &cfg.name).ok());
-        while let Some(n) = net.as_mut().filter(|n| n.room.as_ref().is_none_or(|r| r.seats.len() < 2)) {
+        let mut net = if arg("--server").is_some() && tab != "servers" { cfg.connect(None) } else { None };
+        let t0 = get_time();
+        // The list waits for the servers on it, the others for what they show.
+        while get_time() - t0 < 5.0 && match &net { None => tab == "servers" && get_time() - t0 < 2.5, Some(n) => tab == "login" && !n.gate || tab == "ranked" && n.top.is_empty() } {
+            if let Some(n) = &mut net { n.poll() }
+            ui.begin(); m.draw(&mut ui, art, audio, &mut cfg, &mut net, scenes); art.layer();
+            next_frame().await
+        }
+        while let Some(n) = net.as_mut().filter(|n| tab == "online" && n.room.as_ref().is_none_or(|r| r.seats.len() < 2)) {
             n.poll();
             if n.connected() { let room = n.room.is_some(); n.ask(if room { net::LobbyReq::AddAi { level: 2 } } else { net::LobbyReq::Create { map: MapKind::Plains, pop: 300 } }); for _ in 0..30 { n.poll(); next_frame().await } }
             next_frame().await

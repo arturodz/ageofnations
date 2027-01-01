@@ -8,7 +8,7 @@ fn serve() -> String { serve_with(Duration::from_secs(180)) }
 fn serve_with(longest_pause: Duration) -> String {
     let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
     let addr = sock.local_addr().unwrap().to_string();
-    let mut s = Server::new(sock, None);
+    let mut s = Server::new(sock, None).unwrap();
     (s.longest_pause, s.lead_in) = (longest_pause, Duration::ZERO);
     std::thread::spawn(|| s.run());
     addr
@@ -296,7 +296,7 @@ fn pings_are_shared_and_true() {
 fn a_match_waits_for_everybody_to_load() {
     let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
     let addr = sock.local_addr().unwrap().to_string();
-    let mut s = Server::new(sock, None);
+    let mut s = Server::new(sock, None).unwrap();
     s.lead_in = Duration::from_secs(2);
     std::thread::spawn(|| s.run());
     let t = Instant::now();

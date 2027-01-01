@@ -7,7 +7,7 @@ use std::{net::{SocketAddr, UdpSocket}, time::{Duration, Instant}};
 fn serve() -> SocketAddr {
     let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
     let addr = sock.local_addr().unwrap();
-    std::thread::spawn(|| { let mut s = Server::new(sock, None); s.lead_in = Duration::ZERO; s.run() });
+    std::thread::spawn(|| { let mut s = Server::new(sock, None).unwrap(); s.lead_in = Duration::ZERO; s.run() });
     addr
 }
 
@@ -39,7 +39,7 @@ impl Raw {
                     if first <= have { self.log.extend(entries.into_iter().skip((have - first) as usize)) }
                     (self.ack, self.turn, self.desync) = (ack, turn, self.desync | desync);
                 }
-                ToClient::Reject(_) => {}
+                _ => {}
             }
         }
         (packets, bytes)

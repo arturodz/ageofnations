@@ -22,7 +22,7 @@ Installers are under [Releases](https://github.com/arturodz/ageofnations/release
 | macOS 11 or newer | `…-macos.dmg` | Open it and drag Age of Nations onto Applications. |
 | Debian 12, Ubuntu 22.04, Mint 21 or newer | `…-linux.deb` | `sudo apt install ./AgeOfNations-*-linux.deb` |
 | Fedora | `…-linux.rpm` | `sudo dnf install ./AgeOfNations-*-linux.rpm` |
-| Other Linux, and to host a server | `…-linux.tar.gz` | Unpack it and run `./ageofnations` or `./server`. |
+| Other Linux | `…-linux.tar.gz` | Unpack it and run `./ageofnations` or `./server`. |
 
 The installers are not signed by Apple or Microsoft, so the first start needs your consent:
 
@@ -161,18 +161,51 @@ half a minute of computing for an hour with eight players on a recent Mac. A fil
 
 ## Host a server
 
-    cargo run --release -p server            # UDP 4655, ratings kept in ./ratings.bin
+Every installer brings the server along. Start it in a terminal, in the folder where it may keep `ratings.bin`; it listens on UDP 4655:
+
+| System | Command |
+|---|---|
+| Windows | `"%LOCALAPPDATA%\Programs\Age of Nations\server.exe"` |
+| macOS | `"/Applications/Age of Nations.app/Contents/MacOS/server"` |
+| Debian, Ubuntu, Fedora | `ageofnations-server` |
+| From the source | `cargo run --release -p server` |
 
 or on any small Linux machine near your players:
 
     docker build -t aon-server .
     docker run -d --restart=always -p 4655:4655/udp -v aon:/data aon-server
 
-Open UDP 4655 in the firewall, then enter the address on the Online screen. The server only orders and relays commands, chat and signals;
+Open UDP 4655 in the firewall and give your friends the address. Under "Play online" they add it to their list of servers: a name or
+number, with `:port` if it is not 4655, or a link such as `aon://play.example.org`. `--name "Friday games"` is what the list calls your
+server, and `--bind ::` makes it listen on IPv6 as well.
+
+Anyone with the address can join, under any name. To let in only people with an account, which they make in the game with a name and a password:
+
+    server 4655 ratings.bin --name "Kingdoms League" --accounts play.example.org
+
+Add `--invite-only` and making an account takes an invite code. `--codes` prints new codes, each good for one account; it works beside a
+running server, with the same ratings file:
+
+    server 4655 ratings.bin --name "Kingdoms League" --accounts play.example.org --invite-only
+    server 4655 ratings.bin --codes 5 --accounts play.example.org
+
+That gives links such as `aon://play.example.org:4655/7K2M-...`: a friend pastes one under "Play online", "Add server", and gets the form with the
+code filled in. A code never runs out and cannot be taken back, so give it only to the person it is for.
+With Docker: `docker exec CONTAINER server 4655 /data/ratings.bin --codes 5`.
+
+After `--accounts` come the addresses players use, with commas between them; a login meant for any other address is refused, so another
+server cannot pass it on. The password never leaves the player's computer: it is turned into a key (Argon2id, Ed25519), the
+server stores the public half, and logging in signs a number the server has just made up. There is no way to reset a forgotten password.
+The protocol is not encrypted, so somebody who controls the network in between can still read and disturb a match.
+
+Ratings follow Elo from 1000, by the average of each side; the first 20 matches count double. Matchmaking looks within 100 points
+at first and 15 more for every second of waiting.
+
+The server only orders and relays commands, chat and signals;
 the game itself runs on the players' machines, so one core and a little memory go a long way. Latency is what matters:
 choose the region by where the players are. It must accept raw UDP, which ordinary Cloudflare Workers do not.
 
-The ratings file is the only thing stored. Use a fresh one for every test run (`server 4699 /tmp/test-ratings.bin`),
+The ratings file is the only thing stored, accounts included, so keep a copy of it. Files from version 0.1.0 are taken over. Use a fresh one for every test run (`server 4699 /tmp/test-ratings.bin`),
 so old ratings do not affect matchmaking.
 
 ## Computer opponents

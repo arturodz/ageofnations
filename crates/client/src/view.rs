@@ -70,7 +70,7 @@ impl Body {
     /// How a fallen unit is seen: picture, place and size. The blow carries it off its feet while it drops.
     fn lying(&self, art: &Art, name: &str, dir: i32, now: f64) -> (Spr, Vec2, f32) {
         let (u, age) = (&art.units[name], (now - self.born) as f32);
-        (u.at(dir, Clip::Die, (age / 0.10) as usize), vec2(self.x, self.y) + self.push * (1.0 - (1.0 - (age / 0.5).min(1.0)).powi(2)), u.scale)
+        (u.at(dir, Clip::Die, (age / 0.05) as usize), vec2(self.x, self.y) + self.push * (1.0 - (1.0 - (age / 0.5).min(1.0)).powi(2)), u.scale)
     }
 }
 /// The way someone faces as he falls: a step round towards the blow if he drops on his back, away from it if on his face.
@@ -79,8 +79,8 @@ fn topple(sheet: &str, dir: i32, push: Vec2) -> i32 {
     let on_face = matches!(sheet, "militia" | "berserk" | "axe_thrower" | "skirmisher" | "villager_f" | "captive_f");
     if push == Vec2::ZERO || !(on_face || matches!(sheet, "spearman" | "archer" | "longbowman" | "samurai" | "repeater" | "monk" | "villager_m" | "captive_m")) { return dir }
     let to = if on_face { push } else { -push } * 1024.0;
-    let want = (bearing((to.x as i32, to.y as i32)) / std::f32::consts::FRAC_PI_4).round() as i32;
-    (dir + ((want - dir + 4).rem_euclid(8) - 4).clamp(-1, 1)) & 7
+    let want = (bearing((to.x as i32, to.y as i32)) / std::f32::consts::FRAC_PI_8).round() as i32;
+    (dir + ((want - dir + 8).rem_euclid(16) - 8).clamp(-2, 2)) & 15
 }
 /// Seconds that the mark of an order stays.
 const PING: f32 = 1.4;
@@ -289,7 +289,7 @@ impl View {
         let n = w.map.n as u16;
         let tex = || { let t = Texture2D::from_image(&Image::gen_image_color(n, n, BLANK)); t.set_filter(FilterMode::Linear); t };
         View {
-            cam: Camera { x: 0.0, y: 0.0, zoom: ZOOM, ground: level(&w.map, &[]), mid: middle() }, weights: tex(), extra: tex(), soft: soften(&w.map), deco: decorate(&w.map),
+            cam: Camera { x: 0.0, y: 0.0, zoom: ZOOM * (screen_height() / 1080.0).clamp(1.0, 2.0), ground: level(&w.map, &[]), mid: middle() }, weights: tex(), extra: tex(), soft: soften(&w.map), deco: decorate(&w.map),
             meadow: (0..w.map.terrain.len()).map(|t| { let (x, y) = w.map.xy(t); let v = noise(x as f32, y as f32, 13.0, 8) * 0.7 + noise(x as f32, y as f32, 5.0, 9) * 0.3; ((v - 0.5) * 900.0).clamp(0.0, 210.0) as u8 }).collect(),
             fog_tex: tex(), fog: vec![0.0; w.map.terrain.len()], pixels: weather(&w.map),
             weights_at: 0, weights_due: 0.0, fields: HashMap::new(), motion: Motion::default(), wakes: Default::default(), fray: Default::default(), bodies: vec![], floats: vec![], pings: vec![], list: vec![], walls: Walls::default(), relief: Relief::new(&w.map), painted: vec![], paved: vec![false; w.map.terrain.len()], boxes: vec![], borders: true, shakes: true, bars: Default::default(), small_trees: false, ranges: false, snowing: true, time: 0.0,
@@ -367,7 +367,7 @@ impl View {
         let (mut px, mut py) = (x as f32 / FP as f32, y as f32 / FP as f32);
         let size = if kind.is_gate() { 3.0 } else { BASE[kind as usize].size as f32 };
         if kind == Kind::Farm { return }
-        let dir = (bearing(face) / std::f32::consts::FRAC_PI_4).round() as i32 & 7;
+        let dir = sector(bearing(face), sectors(kind));
         let (mut fall, mut ship, mut push) = (None, None, Vec2::ZERO);
         if size == 0.0 {
             let (sheet, dir, at) = self.motion.fallen(kind, x, y).unwrap_or((sheet(kind), dir, vec2(px, py)));
@@ -1424,7 +1424,7 @@ fn strip(art: &mut Art, x: f32, y: f32, w: f32, h: f32, edge: f32, k: f32, c: Op
 }
 
 /// A unit's picture for buttons and panels.
-pub fn portrait(art: &Art, name: &str, kind: Kind) -> Spr { if kind.is_ship() { art.ships[name][1].0 } else { art.units[name].at(1, Clip::Idle, 0) } }
+pub fn portrait(art: &Art, name: &str, kind: Kind) -> Spr { if kind.is_ship() { art.ships[name][1].0 } else { art.units[name].at(2, Clip::Idle, 0) } }
 
 /// Screen-space minimap helper: a diamond map with north at the top.
 /// The colour of a tile on the small map.
@@ -1681,8 +1681,8 @@ mod tests {
     fn the_dying_turn_a_step_with_the_blow() {
         // Pushed towards the viewer, who is at bearing 0.
         let push = vec2(0.3, 0.3);
-        assert_eq!((topple("militia", 2, push), topple("militia", 0, push), topple("archer", 2, push), topple("archer", 4, push)), (1, 0, 3, 4));
-        assert_eq!((topple("knight", 2, push), topple("archer", 2, Vec2::ZERO)), (2, 2));
+        assert_eq!((topple("militia", 4, push), topple("militia", 0, push), topple("archer", 4, push), topple("archer", 8, push)), (2, 0, 6, 8));
+        assert_eq!((topple("knight", 4, push), topple("archer", 4, Vec2::ZERO)), (4, 4));
     }
     #[test]
     fn ground_is_level_under_buildings_only() {

@@ -1,8 +1,9 @@
-use crate::*;
+use crate::{account::{self, Key, Salt}, *};
 use std::{
     collections::VecDeque,
     io,
     net::{SocketAddr, ToSocketAddrs, UdpSocket},
+    sync::mpsc::{channel, Receiver},
     time::{Duration, Instant},
 };
 
@@ -10,12 +11,37 @@ use std::{
 #[derive(Clone, Copy, Default)]
 pub struct Chaos { pub loss_pct: u32, pub dup_pct: u32, pub lag_ms: u32, pub jitter_ms: u32 }
 
+#[derive(Clone)]
+pub enum Pass {
+    Word(String),
+    /// Made from the password at an earlier login.
+    Key(Key),
+}
+
+/// Who wants in, on a server with accounts.
+#[derive(Clone)]
+pub struct Login { pub name: String, pub pass: Pass, pub new: bool, pub invite: String }
+
 pub struct Client {
     sock: UdpSocket,
     server: SocketAddr,
     secret: u64,
     session: u64,
     name: String,
+    /// As the player wrote it; signed when logging in.
+    pub address: String,
+    /// The server wants an account.
+    pub gate: bool,
+    pub door: Door,
+    /// Why it did not let us in.
+    pub refused: String,
+    login: Option<Login>,
+    /// What the server gave to sign, and when.
+    salt: Option<(Salt, Key, Instant)>,
+    /// A key being made from the password.
+    making: Option<Receiver<Key>>,
+    pub top: Vec<Best>,
+    top_asked: Option<Instant>,
     cookie: u64,
     token: u64,
     start: Instant,
@@ -66,7 +92,7 @@ impl Client {
         sock.set_nonblocking(true)?;
         let now = Instant::now();
         Ok(Client {
-            sock, server: addr, secret, session: random(), name: name.chars().take(20).collect(), cookie: 0, token: 0, start: now, last_send: None, last_heard: now,
+            sock, server: addr, secret, session: random(), name: name.chars().take(20).collect(), address: account::address(server).unwrap_or_else(|| server.into()), gate: false, door: Door::Open, refused: String::new(), login: None, salt: None, making: None, top: vec![], top_asked: None, cookie: 0, token: 0, start: now, last_send: None, last_heard: now,
             reqs: VecDeque::new(), next_req: 1, seen: 0, room: None, rating: 1000, waiting: 0, error: String::new(), cmds: VecDeque::new(), next_cmd: 1,
             entries: vec![], turns: 0, playout: Playout::default(), held: false, hash: (0, 0), winner: None, online: 0, desync: false, rtt_ms: 0.0,
             traffic: (0, 0), chaos: Chaos::default(), dice: secret | 1, held_in: vec![], held_out: vec![],
@@ -75,6 +101,17 @@ impl Client {
 
     pub fn ms(&self) -> f64 { self.start.elapsed().as_secs_f64() * 1000.0 }
     pub fn connected(&self) -> bool { self.token != 0 && self.last_heard.elapsed() < Duration::from_secs(3) }
+    /// Whether the server answers at all, let in or not.
+    pub fn answered(&self) -> bool { self.cookie != 0 && self.last_heard.elapsed() < Duration::from_secs(3) }
+    /// Tries to get in; `gate`, `refused` and `connected` tell how it goes.
+    pub fn log_in(&mut self, l: Login) {
+        (self.login, self.salt, self.making, self.last_send) = (Some(l), None, None, None);
+        self.refused.clear();
+    }
+    /// Waiting for the server, or for the key to be made.
+    pub fn entering(&self) -> bool { self.gate && self.login.is_some() }
+    /// For the next time, once inside: the name and the key, never the password.
+    pub fn key(&self) -> Option<(&str, Key)> { match &self.login { Some(Login { name, pass: Pass::Key(k), .. }) if self.token != 0 => Some((name, *k)), _ => None } }
     pub fn in_game(&self) -> bool { self.room.as_ref().is_some_and(|r| r.game.is_some()) }
 
     pub fn ask(&mut self, r: LobbyReq) {
@@ -102,7 +139,13 @@ impl Client {
         self.held_in = wait;
         for (_, b) in due { if let Some(m) = decode(&b) { self.receive(m) } }
 
-        if self.last_send.is_none_or(|t| t.elapsed() >= Duration::from_millis(TURN_MS)) {
+        if let Some(k) = self.making.as_ref().and_then(|m| m.try_recv().ok()) {
+            self.making = None;
+            if let Some(l) = &mut self.login { l.pass = Pass::Key(k) }
+        }
+        // Nothing is in a hurry while the player types a password.
+        let every = if self.token == 0 && self.gate && self.login.is_none() { 1000 } else { TURN_MS };
+        if self.last_send.is_none_or(|t| t.elapsed() >= Duration::from_millis(every)) {
             self.last_send = Some(now);
             // An unanswered session may have been dropped by a server restart; greet again.
             if self.last_heard.elapsed() > Duration::from_secs(4) { self.token = 0 }
@@ -127,16 +170,45 @@ impl Client {
     }
     fn ping(&self) -> u16 { if self.rtt_ms == 0.0 { 0 } else { self.rtt_ms.clamp(1.0, 9999.0) as u16 } }
 
-    fn outgoing(&self) -> Vec<ToServer> {
+    /// The next step of getting in on a server with accounts.
+    fn knock(&mut self) -> Option<ToServer> {
+        let l = self.login.as_ref().filter(|_| self.gate)?;
+        // An answer may have been lost, and what there is to sign grows old.
+        if self.salt.is_some_and(|s| s.2.elapsed() > Duration::from_secs(5)) && self.making.is_none() { self.salt = None }
+        let Some((salt, nonce, _)) = self.salt else { return Some(ToServer::Salt { version: VERSION, cookie: self.cookie, name: l.name.clone() }) };
+        match &l.pass {
+            Pass::Key(k) => {
+                let new = l.new.then(|| account::public(k));
+                Some(ToServer::Enter { cookie: self.cookie, session: self.session, name: l.name.clone(), address: self.address.clone(), nonce, new, invite: if l.new { l.invite.clone() } else { String::new() }, sig: account::sign(k, &nonce, self.session, &l.name, &self.address, &new) })
+            }
+            Pass::Word(w) if self.making.is_none() => {
+                let (w, name, (tell, hear)) = (w.clone(), l.name.clone(), channel());
+                std::thread::spawn(move || { let _ = tell.send(account::derive(&w, &salt, &name)); });
+                self.making = Some(hear);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    fn outgoing(&mut self) -> Vec<ToServer> {
+        if self.token == 0 && self.cookie != 0 && self.entering() {
+            // Keeps the connection known to be alive while the key is being made.
+            if let Some(m) = self.knock() { return vec![m] }
+        }
         if self.token == 0 { return vec![ToServer::Hello { version: VERSION, cookie: self.cookie, secret: self.secret, session: self.session, name: self.name.clone() }] }
         let mut out = vec![];
+        if self.room.is_none() && self.top_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(if self.top.is_empty() { 2 } else { 20 })) {
+            self.top_asked = Some(Instant::now());
+            out.push(ToServer::Top { token: self.token });
+        }
         if self.in_game() {
             let mut size = 60;
             let cmds = self.cmds.iter().take_while(|c| { size += encode(*c).len(); size < PACKET }).cloned().collect();
             out.push(ToServer::Play { token: self.token, entries: self.entries.len() as u32, turn: self.turns, cmds, clock: self.ms() as u32, ping: self.ping(), hash: self.hash, winner: self.winner });
         }
         // Beside the commands during a match: a chat message must not hold them up.
-        if out.is_empty() || !self.reqs.is_empty() { out.push(ToServer::Lobby { token: self.token, reqs: self.reqs.iter().take(4).cloned().collect(), clock: self.ms() as u32, ping: self.ping() }) }
+        if !self.in_game() || !self.reqs.is_empty() { out.push(ToServer::Lobby { token: self.token, reqs: self.reqs.iter().take(4).cloned().collect(), clock: self.ms() as u32, ping: self.ping() }) }
         out
     }
 
@@ -145,7 +217,21 @@ impl Client {
         match m {
             // Also sent when our address changed under us; greeting again takes one round trip.
             ToClient::Challenge { cookie } => if cookie != self.cookie { (self.cookie, self.token, self.last_send) = (cookie, 0, None) },
-            ToClient::Welcome { token } => { (self.token, self.seen, self.last_send) = (token, 0, None) }
+            ToClient::Welcome { token } => {
+                (self.token, self.seen, self.last_send) = (token, 0, None);
+                self.refused.clear();
+                // A connection lost later must not try to make the account again.
+                if let Some(l) = &mut self.login { l.new = false }
+            }
+            ToClient::Login { why, door } => {
+                // An answer to a greeting sent before we were let in, or to an earlier try.
+                if if why.is_empty() { self.token != 0 } else { self.entering() && self.salt.is_none() } { return }
+                (self.gate, self.door, self.token) = (true, door, 0);
+                if !why.is_empty() { (self.login, self.salt, self.making, self.refused) = (None, None, None, why) }
+            }
+            ToClient::Salt { salt, nonce } => if self.entering() && self.salt.is_none() { (self.salt, self.last_send) = (Some((salt, nonce, Instant::now())), None) },
+            ToClient::Top(t) => self.top = t,
+            ToClient::Info { .. } => {}
             ToClient::Reject(why) => { self.error = why; if self.token != 0 { self.token = 0 } }
             ToClient::Lobby { seq, ack, clock, rating, waiting, room, error } => {
                 if seq <= self.seen { return }

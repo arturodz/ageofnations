@@ -91,3 +91,15 @@ cards): render into a folder of your own, `Blender -b -P art/blender/specials.py
 `art/kit/paint_units.py OUT PAINTED WORK [NAME...]`. A special unit's sheet goes to `art/raw/special`, the trade cart's to
 `art/raw/units`. What helped: a crop for every picture instead of one for the whole movement, so that a long lance does not
 make all figures small; and telling the painter that figures fill only a part of their cell, or it enlarges the fallen ones.
+
+## More pictures for every movement
+
+`art/raw/units` and `art/raw/special` hold what was painted: 8 directions and 3 to 8 moments of each movement. Nobody paints the rest.
+Every painting lies exactly over the 3D figure it was made from, so `art/kit/smooth_units.py` carries the paint over the surface of that
+figure to the moments and directions between, and sharpens it again as much as carrying softened it.
+
+    uv run --with pillow --with numpy --with numba python art/kit/smooth_units.py target/smooth [NAME...]    # five minutes for all
+    cargo run --release -p spritegen -- pack                                                                  # three minutes
+
+Run both after any change to `art/raw/units`, `art/raw/special`, or the figures in `art/blender`. The sheets are stored as compressed
+texture blocks (BC3), which graphics cards read directly.

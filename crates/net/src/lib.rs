@@ -2,21 +2,26 @@
 //!
 //! Everything travels over UDP. Nothing is ever "sent once": each packet restates whatever the other side has
 //! not confirmed yet, so a lost packet costs one interval (50 ms), never a stall behind a retransmission timer.
+pub mod account;
 mod client;
+mod look;
 mod playout;
 pub mod record;
-pub use client::{random, Chaos, Client};
+pub use client::{random, Chaos, Client, Login, Pass};
+pub use look::{look, Seen};
 pub use playout::Playout;
 
 use serde::{Deserialize, Serialize};
 use sim::{command::MAX_IDS, Command, MapKind, Setup, Size};
 
-pub const VERSION: u16 = 6;
+pub const VERSION: u16 = 8;
 /// As the seat in a `Pause`: nobody paused, the match is about to begin and everybody is still loading.
 pub const START: u8 = u8::MAX;
 pub const PORT: u16 = 4655;
 /// Stays under every common path MTU.
 pub const PACKET: usize = 1200;
+/// How long a question about a server has to be: the answer is never longer, so nobody can flood others through it.
+pub const INFO: usize = 160;
 pub const TURN_MS: u64 = 50;
 pub const MAX_SEATS: usize = 8;
 /// Longest chat message, in characters.
@@ -88,6 +93,14 @@ pub enum ToServer {
         winner: Option<u8>,
     },
     Bye { token: u64 },
+    /// Who are you? Anyone may ask, in a packet of `INFO` bytes.
+    Info { nonce: u64 },
+    /// What logging in as `name` needs.
+    Salt { version: u16, cookie: u64, name: String },
+    /// Logs in, or with `new`, a public key, makes the account, for which some servers want an invite code. See `account`.
+    Enter { cookie: u64, session: u64, name: String, address: String, nonce: [u8; 32], new: Option<[u8; 32]>, invite: String, sig: Vec<u8> },
+    /// Asks for the best players.
+    Top { token: u64 },
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -151,7 +164,19 @@ pub enum ToClient {
         desync: bool,
     },
     Reject(String),
+    Info { nonce: u64, version: u16, name: String, players: u16, door: Door },
+    /// This server wants an account; why the last try failed, or nothing.
+    Login { why: String, door: Door },
+    Salt { salt: [u8; 16], nonce: [u8; 32] },
+    Top(Vec<Best>),
 }
+
+/// Who gets in on a server.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Default)]
+pub enum Door { #[default] Open, Accounts, Invited }
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Best { pub name: String, pub rating: i32, pub games: u32 }
 
 pub fn encode<T: Serialize>(m: &T) -> Vec<u8> { postcard::to_stdvec(m).expect("message types always serialise") }
 pub fn decode<'a, T: Deserialize<'a>>(b: &'a [u8]) -> Option<T> { postcard::from_bytes(b).ok() }

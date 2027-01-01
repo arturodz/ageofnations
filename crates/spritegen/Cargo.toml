@@ -8,3 +8,4 @@ publish.workspace = true
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
+texpresso = "2.0.2"

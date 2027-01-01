@@ -381,10 +381,12 @@ impl World {
         let team = self.players[by as usize].team;
         let home = self.get(id).unwrap().captive;
         let freed = home > 0 && self.players[home as usize - 1].team == team;
+        let dazed = self.tick + 38;
         let e = self.get_mut(id).unwrap();
         let (x, y, load, what) = (e.x, e.y, e.carry / SC, stock_of(e.carry_res));
         e.captive = if freed { 0 } else if home > 0 { home } else { from + 1 };
         e.hp = full / 2;
+        e.dazed = dazed;
         self.players[by as usize].res[what] += load;
         self.transfer(id, by);
         self.events.push(Event::Captured { owner: by, from, x, y });

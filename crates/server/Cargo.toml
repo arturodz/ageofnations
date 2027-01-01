@@ -10,3 +10,5 @@ publish.workspace = true
 sim = { path = "../sim" }
 net = { path = "../net" }
 postcard.workspace = true
+serde.workspace = true
+sha2 = "0.11.3"

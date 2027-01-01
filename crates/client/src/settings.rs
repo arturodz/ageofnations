@@ -92,8 +92,7 @@ impl Screen {
             Page::Hotkeys => self.keys.draw(l.ui, l.art, cfg, Rect { h: inner.h - 4.0 * s, ..inner }),
             Page::Game => {
                 if !playing {
-                    l.words("Your name", "What other players see.", 1, &mut cfg.name, 18);
-                    l.words("Server", "Where Play online connects to.", 2, &mut cfg.server, 60);
+                    l.words("Your name", "What other players see, except on servers with accounts.", 1, &mut cfg.name, 18);
                     hit |= l.choice("Starting speed", "Of single player matches; - and = change it while playing.", &mut cfg.speed, &[(0.75, "Slow"), (1.0, "Normal"), (1.5, "Fast"), (2.0, "Very fast")]);
                 }
                 hit |= l.switch("Grid on the ground", "Shows the tiles everywhere, not only while placing a building.", &mut cfg.grid);
@@ -120,7 +119,7 @@ impl Screen {
 }
 
 impl Page {
-    /// Name, server and hotkeys are the player's own work and stay.
+    /// Name and hotkeys are the player's own work and stay.
     fn reset(self, cfg: &mut Config) {
         let d = Config::default();
         match self {
@@ -140,6 +139,17 @@ fn defaults_leave_the_players_own_work_alone() {
     for (p, _) in PAGES { p.reset(&mut c) }
     assert_eq!((c.name.as_str(), c.keys.len()), ("Ann", 1));
     assert_eq!((c.volume, c.alerts, c.scroll, c.stats, c.shake), (0.75, 0.75, 1.0, false, true));
+}
+
+#[test]
+fn files_from_before_the_list_of_servers_keep_their_server() {
+    let c: Config = serde_json::from_str(r#"{"server":"Play.example.org","secret":77}"#).unwrap();
+    let mut c = c.complete();
+    assert_eq!((c.server.as_str(), c.servers.len()), ("play.example.org:4655", 1));
+    // The old identity stays with the old server and goes to no other.
+    assert!(serde_json::to_string(c.saved()).unwrap().contains(r#""secret":77"#));
+    c.server = "other.example.org:4655".into();
+    assert!(!serde_json::to_string(c.saved()).unwrap().contains(r#""secret":77"#) && c.servers.len() == 2);
 }
 
 #[test]

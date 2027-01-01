@@ -10,6 +10,8 @@ use manifest::{Art, Cut};
 use std::{fmt::Write as _, fs, path::Path, process::Command, sync::Mutex};
 
 const RAW: &str = "art/raw";
+/// Where `art/kit/smooth_units.py` puts the sheets of units with all pictures between the painted ones.
+const SMOOTH: &str = "target/smooth";
 const ATLAS_W: u32 = 4096;
 /// Rows a texture may have. Graphics cards of ten years ago take twice as many.
 const TALLEST: u32 = 8192;
@@ -358,37 +360,28 @@ fn sheet(frames: &[Frame], width: u32, gap: u32) -> (RgbaImage, Vec<(u32, u32)>,
     (img, spots, index)
 }
 
-/// Renders carry a little noise that nobody sees and PNG cannot squeeze: rounding it off makes the download much smaller.
-fn save_small(img: &RgbaImage, path: &str) {
-    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
-    let mut img = img.clone();
-    for p in img.pixels_mut() { if p.0[3] == 0 { p.0 = [0; 4] } else { for v in &mut p.0 { *v = (*v / 4 * 4).saturating_add(if *v > 251 { 3 } else { 2 }) } } }
-    img.write_with_encoder(PngEncoder::new_with_quality(std::io::BufWriter::new(fs::File::create(path).unwrap()), CompressionType::Best, FilterType::Adaptive)).unwrap();
-}
-
-/// Every sheet rendered by `art/blender/units.py` in a folder, 8 rows of directions by all frames of all clips in fixed
-/// cells: its name, its description, and its frames trimmed.
+/// Every sheet `art/kit/smooth_units.py` made in a folder, 32 cells to a row, clip by clip and direction by direction:
+/// its name, its description, and its frames trimmed.
 fn renders(dir: &str) -> Vec<(String, String, Vec<Frame>)> {
-    let mut names: Vec<String> = fs::read_dir(dir).unwrap().filter_map(|f| f.ok()?.file_name().to_str()?.strip_suffix(".txt").map(String::from)).collect();
+    let mut names: Vec<String> = fs::read_dir(dir).unwrap_or_else(|e| panic!("{dir}: {e}, run art/kit/smooth_units.py first")).filter_map(|f| f.ok()?.file_name().to_str()?.strip_suffix(".txt").map(String::from)).collect();
     names.sort();
     names.into_iter().map(|name| {
         let img = image::open(format!("{dir}/{name}.png")).unwrap().to_rgba8();
         let info = fs::read_to_string(format!("{dir}/{name}.txt")).unwrap();
-        let cell: Vec<u32> = info.lines().find_map(|l| l.strip_prefix("cell ")).unwrap_or("").split_whitespace().map(|v| v.parse().unwrap()).collect();
-        let [w, h, foot] = cell[..] else { panic!("{name}.txt: cell needs three numbers") };
+        let of = |what: &'static str| info.lines().filter_map(move |l| l.strip_prefix(what)).map(|l| l.split_whitespace().filter_map(|v| v.parse::<u32>().ok()).collect::<Vec<_>>());
+        let [w, h, foot] = of("cell ").next().unwrap_or_default()[..] else { panic!("{name}.txt: cell needs three numbers") };
         let (mut frames, mut cramped) = (vec![], std::collections::BTreeSet::new());
-        for dir in 0..8 {
-            for col in 0..img.width() / w {
-                let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
-                for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))) {
-                    if img.get_pixel(col * w + x, dir * h + y).0[3] > 36 { (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y)) }
-                }
-                assert!(x0 <= x1, "{name}: empty frame {col}, direction {dir}");
-                if x0 == 0 || y0 == 0 || x1 == w - 1 || y1 == h - 1 { cramped.insert(col); }
-                frames.push(Frame { name: String::new(), img: imageops::crop_imm(&img, col * w + x0, dir * h + y0, x1 - x0 + 1, y1 - y0 + 1).to_image(), ax: w as f32 / 2.0 - x0 as f32, ay: (h - foot) as f32 - y0 as f32 });
+        for i in 0..of("clip ").map(|c| c[0] * c[1]).sum::<u32>() {
+            let (left, top) = (i % 32 * w, i / 32 * h);
+            let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+            for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))) {
+                if img.get_pixel(left + x, top + y).0[3] > 36 { (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y)) }
             }
+            assert!(x0 <= x1, "{name}: picture {i} is empty");
+            if x0 == 0 || y0 == 0 || x1 == w - 1 || y1 == h - 1 { cramped.insert(i); }
+            frames.push(Frame { name: String::new(), img: imageops::crop_imm(&img, left + x0, top + y0, x1 - x0 + 1, y1 - y0 + 1).to_image(), ax: w as f32 / 2.0 - x0 as f32, ay: (h - foot) as f32 - y0 as f32 });
         }
-        println!("  {name}: {:.2} million pixels{}", area(&frames), if cramped.is_empty() { String::new() } else { format!(", too large for their cells: {cramped:?}") });
+        println!("  {name}: {} pictures, {:.2} million pixels{}", frames.len(), area(&frames), if cramped.is_empty() { String::new() } else { format!(", {} too large for their cells", cramped.len()) });
         (name, info, frames)
     }).collect()
 }
@@ -400,14 +393,63 @@ fn unit_index(units: &[(String, String, usize)], spots: &str) -> String {
     units.iter().map(|(name, info, n)| format!("unit {name}\n{}\n{}", info.trim(), lines.by_ref().take(*n).map(|l| format!("{}\n", l.trim())).collect::<String>())).collect()
 }
 
-/// The units everybody has, on a texture of their own. One clear pixel is all that smoothing reaches.
+/// Lays pictures on a page whose every block of 4 x 4 pixels belongs to one of them, and writes it with a half-size copy below
+/// as graphics cards take it (BC3, colours times alpha). The blocks travel as the pixels of a PNG, sorted so that they squeeze well.
+fn press(frames: &[Frame], width: u32, path: &str) -> String {
+    use texpresso::{Algorithm, Format, Params};
+    let sizes: Vec<(u32, u32)> = frames.iter().map(|f| (f.img.width().div_ceil(4), f.img.height().div_ceil(4))).collect();
+    let (spots, rows) = pile::arrange(&sizes, width / 4, 1);
+    let rows = (rows * 4).next_multiple_of(8);
+    assert!(rows <= TALLEST * 2, "{path} would take {rows} rows");
+    let (mut img, mut index) = (RgbaImage::new(width, rows), format!("page {width} {rows}\n"));
+    for (f, &(x, y)) in frames.iter().zip(&spots) {
+        imageops::replace(&mut img, &f.img, x as i64 * 4, y as i64 * 4);
+        writeln!(index, "{} {} {} {} {} {} {}", f.name, x * 4, y * 4, f.img.width(), f.img.height(), f.ax, f.ay).unwrap();
+    }
+    for p in img.pixels_mut() { for c in 0..3 { p.0[c] = (p.0[c] as u32 * p.0[3] as u32 / 255) as u8 } }
+    let half = RgbaImage::from_fn(width / 2, rows / 2, |x, y| Rgba(std::array::from_fn(|c| ([(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|(u, v)| img.get_pixel(x * 2 + u, y * 2 + v).0[c] as u32).sum::<u32>() / 4) as u8)));
+    let mut blocks = vec![];
+    for i in [&img, &half] {
+        let (w, h) = (i.width() as usize, i.height() as usize);
+        let mut out = vec![0; Format::Bc3.compressed_size(w, h)];
+        // Strips of four rows are independent of each other.
+        std::thread::scope(|s| {
+            let n = (h / 4).div_ceil(12).max(1);
+            for (from, to) in i.as_raw().chunks(w * 16 * n).zip(out.chunks_mut(w * 4 * n)) { s.spawn(move || Format::Bc3.compress(from, w, from.len() / w / 4, Params { algorithm: Algorithm::ClusterFit, ..Default::default() }, to)); }
+        });
+        blocks.extend(out);
+    }
+    // Each eighth byte pair of a block by itself: ends with ends, patterns with patterns.
+    let n = blocks.len() / 16;
+    let sorted: Vec<u8> = [(0, 2), (2, 6), (8, 4), (12, 4)].iter().flat_map(|&(at, k)| (0..n).flat_map(move |b| (0..k).map(move |i| b * 16 + at + i))).map(|i| blocks[i]).collect();
+    let side = 4096;
+    let mut file = RgbaImage::new(side, (sorted.len() as u32).div_ceil(side * 4));
+    file.as_mut()[..sorted.len()].copy_from_slice(&sorted);
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    file.write_with_encoder(PngEncoder::new_with_quality(std::io::BufWriter::new(fs::File::create(path).unwrap()), CompressionType::Best, FilterType::NoFilter)).unwrap();
+    index
+}
+
+/// The units everybody has, on as few pages of their own as hold them.
 fn pack_units() {
-    let (mut heads, mut frames) = (vec![], vec![]);
-    for (name, info, mut f) in renders(&format!("{RAW}/units")) { heads.push((name, info, f.len())); frames.append(&mut f) }
-    let (img, _, spots) = sheet(&frames, ATLAS_W, 1);
-    println!("{} unit frames, {:.1} million pixels, {} rows", frames.len(), area(&frames), img.height());
-    save_small(&img, "assets/units.png");
-    fs::write("assets/units.txt", unit_index(&heads, &spots)).unwrap();
+    for i in 0..9 { for e in ["png", "txt"] { let _ = fs::remove_file(format!("assets/units{i}.{e}")); } }
+    let mut pages: Vec<Vec<(String, String, Vec<Frame>)>> = vec![vec![]];
+    let mut full = 0.0;
+    for u in renders(&format!("{SMOOTH}/units")) {
+        // Blocks and gaps take a tenth more than the pictures alone.
+        let a = u.2.iter().map(|f| (f.img.width().div_ceil(4) + 1) * (f.img.height().div_ceil(4) + 1) * 16).sum::<u32>() as f32 * 1.06;
+        if full + a > (ATLAS_W * TALLEST * 2) as f32 { pages.push(vec![]); full = 0.0 }
+        full += a;
+        pages.last_mut().unwrap().push(u);
+    }
+    for (i, page) in pages.into_iter().enumerate() {
+        let (mut heads, mut frames) = (vec![], vec![]);
+        for (name, info, mut f) in page { heads.push((name, info, f.len())); frames.append(&mut f) }
+        let index = press(&frames, ATLAS_W, &format!("assets/units{i}.png"));
+        let (page, spots) = index.split_once('\n').unwrap();
+        println!("page {i}: {} pictures, {page}", frames.len());
+        fs::write(format!("assets/units{i}.txt"), format!("{page}\n{}", unit_index(&heads, spots))).unwrap();
+    }
 }
 
 /// What a single people has, in a file each under assets/units, and a picture of each in the common atlas, which is `atlas`.
@@ -416,18 +458,19 @@ fn pack_special(ships: Vec<Frame>, mut atlas: Vec<Frame>) {
     fs::create_dir_all("assets/units").unwrap();
     // As `portrait` in the game shows them.
     let mut face = |name: &str, f: &Frame| atlas.push(Frame { name: format!("face/{name}"), img: f.img.clone(), ax: f.ax, ay: f.ay });
-    for (name, info, frames) in renders(&format!("{RAW}/special")) {
-        face(&name, &frames[frames.len() / 8]);
-        let (img, _, spots) = sheet(&frames, ATLAS_W / 2, 1);
-        save_small(&img, &format!("assets/units/{name}.png"));
-        fs::write(format!("assets/units/{name}.txt"), unit_index(&[(name, info, frames.len())], &spots)).unwrap();
+    for (name, info, frames) in renders(&format!("{SMOOTH}/special")) {
+        // Standing, a step to the left of facing the viewer: the third of sixteen directions.
+        let rest = info.lines().find_map(|l| l.strip_prefix("clip idle ")).unwrap().split(' ').next().unwrap().parse::<usize>().unwrap();
+        face(&name, &frames[2 * rest]);
+        let index = press(&frames, ATLAS_W / 2, &format!("assets/units/{name}.png"));
+        let (page, spots) = index.split_once('\n').unwrap();
+        fs::write(format!("assets/units/{name}.txt"), format!("{page}\n{}", unit_index(&[(name, info, frames.len())], spots))).unwrap();
     }
     let mut fleets: std::collections::BTreeMap<String, Vec<Frame>> = Default::default();
     for f in ships { fleets.entry(f.name.split('/').next().unwrap().into()).or_default().push(f) }
     for (name, frames) in fleets {
         face(&name, frames.iter().find(|f| f.name.ends_with("/1")).unwrap());
-        let (img, _, index) = sheet(&frames, ATLAS_W / 4, 1);
-        img.save(format!("assets/units/{name}.png")).unwrap();
+        let index = press(&frames, ATLAS_W / 4, &format!("assets/units/{name}.png"));
         fs::write(format!("assets/units/{name}.txt"), index).unwrap();
     }
     let (img, _, index) = sheet(&atlas, ATLAS_W, 2);

@@ -18,6 +18,7 @@ cp -a %{root}/. %{buildroot}/
 
 %files
 /usr/bin/ageofnations
+/usr/bin/ageofnations-server
 /usr/lib/ageofnations
 /usr/share/applications/ageofnations.desktop
 /usr/share/icons/hicolor/512x512/apps/ageofnations.png

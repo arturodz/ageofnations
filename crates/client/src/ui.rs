@@ -137,12 +137,17 @@ impl Ui {
     }
 
     /// Text entry. `id` tells fields apart.
-    pub fn field(&mut self, art: &mut Art, r: Rect, id: u32, text: &mut String, max: usize) -> bool {
+    pub fn field(&mut self, art: &mut Art, r: Rect, id: u32, text: &mut String, max: usize) -> bool { self.entry(art, r, id, text, max, false) }
+    /// With `hide`, for passwords, only dots are seen.
+    pub fn entry(&mut self, art: &mut Art, r: Rect, id: u32, text: &mut String, max: usize, hide: bool) -> bool {
         if self.click { if self.over(r) { self.focus = id; while get_char_pressed().is_some() {} } else if self.focus == id { self.focus = 0 } }
         let on = self.focus == id;
         let mut entered = false;
         if on {
-            while let Some(c) = get_char_pressed() { if !c.is_control() && (c as u32) < 0x250 && text.chars().count() < max { text.push(c) } }
+            let mut add = |c: char| if !c.is_control() && (c as u32) < 0x250 && text.chars().count() < max { text.push(c) };
+            let command = [KeyCode::LeftSuper, KeyCode::RightSuper, KeyCode::LeftControl, KeyCode::RightControl].into_iter().any(is_key_down) && !is_key_down(KeyCode::RightAlt);
+            while let Some(c) = get_char_pressed() { if !command { add(c) } }
+            if command && is_key_pressed(KeyCode::V) { macroquad::miniquad::window::clipboard_get().unwrap_or_default().trim().chars().for_each(add) }
             if is_key_pressed(KeyCode::Backspace) { text.pop(); }
             if is_key_pressed(KeyCode::Enter) { entered = true }
         }
@@ -151,7 +156,8 @@ impl Ui {
         let size = (r.h * 0.5).min(20.0 * self.s);
         let blink = on && get_time().fract() < 0.55;
         // The end of a long text is where the writing goes on.
-        let mut seen = text.as_str();
+        let dots = if hide { "*".repeat(text.chars().count()) } else { String::new() };
+        let mut seen = if hide { dots.as_str() } else { text.as_str() };
         while art.width(seen, size, false) > r.w - 20.0 * self.s { let mut c = seen.chars(); c.next(); seen = c.as_str() }
         art.text(&format!("{seen}{}", if blink { "|" } else { "" }), r.x + 8.0 * self.s, r.y + r.h / 2.0 + size * 0.32, size, INK, false);
         entered

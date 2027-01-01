@@ -1,0 +1,86 @@
+# Adding to the game
+
+What to touch, in which order, and what checks it. The look itself is in [../art/LOOK.md](../art/LOOK.md), building and testing in the
+[README](../README.md#develop). Every art script says at its top how to call it. Needed for new art: Blender 5.3, `uv`, and the Codex CLI
+logged in (it paints; each picture uses its allowance).
+
+Rules that hold for everything:
+
+- `crates/sim` is integers only and must run alike on every machine: no floats, no `HashMap` order, no clock. Any change there, numbers
+  included, needs `VERSION` in `crates/net/src/lib.rs` raised.
+- The computer player scores what the numbers say. Give a unit honest stats and it is used; **no rule for one unit, civilization or map**.
+- New art is our own: never copy another game's pictures, names of its characters, or sounds.
+- After any change: `cargo test --release`. Tests that need a server make their own ratings file; by hand use a fresh one each time.
+
+## A unit
+
+1. **Rules**, `crates/sim/src/data.rs`: the name in `Kind` and, at the same place, in `ALL`; `KINDS` one higher; its line in `BASE`, same place again.
+   Soldiers stand before `TownCenter`, ships between `FishingShip` and `Dhow`, or `is_building` and `is_ship` go wrong.
+   Its `class` decides which upgrades it gets and who has a bonus against it. Then `trains`: which building makes it.
+   Peoples without it: `Civ::missing`. One people's own: class `UNIQ` and `Civ::unique`.
+2. **Upgrades**: `t(...)` in `TECHS`. `req` is an index, so add at the end; 128 is the limit (one bit each in a `u128`).
+3. **Something no other unit can do** is a new field of `Stats` used in `combat.rs` or `units.rs`, and must also count in `forecast.rs`
+   (what the computer expects of a fight). `arena mix` shows whether forecast and fight agree; a small test goes into `crates/sim/tests/civs.rs`.
+4. **The figure**: a soldier or rider is clothes and weapon in `WEAR` (`art/blender/people.py`), a mount in `MOUNT` (`beasts.py`) and a pose and a
+   strike in `units.py` or, for later units, `specials.py`, listed in `SPECIAL` with its cell size. Functions that draw a pose carry `@remembers`, so that the
+   poses between can be made; `Cycle.again` gives a whole movement in one sweep (falls need it). Look at the plain figure before painting.
+5. **Painting**: a description in `WHO` in `art/kit/paint_units.py`, then
+
+       blender -b -P art/blender/specials.py -- OUT NAME
+       uv run --with pillow --with numpy python -I art/kit/paint_units.py OUT PAINTED WORK NAME
+       # PAINTED/NAME.png and OUT/NAME.txt go to art/raw/special, or art/raw/units for what everybody can have
+       uv run --with pillow --with numpy --with numba python art/kit/smooth_units.py target/smooth NAME
+       uv run --with pillow --with numpy python art/kit/review.py target/smooth /tmp/pages NAME
+       cargo run --release -p spritegen -- pack      # needs all units in target/smooth; leave out NAME once to make them
+
+6. **In the game**: `sheet` in `crates/client/src/art.rs` (special units find theirs by name), the sentence about it in `hud.rs`, its shot and sound
+   in `fray.rs` and `game.rs` if it has one. `cargo test` says if a movement is missing.
+7. **Look at it**: `ageofnations --shot FILE --stage` (every movement), `--clash` (in battle), then `arena even` (worth its price?) and the balance rounds.
+
+What to look for on the review pages: a limb, weapon or cloth that vanishes, doubles or jumps; smears, holes, wrong magenta; feet that do not
+alternate; a movement that does not read as what it is; a sudden change of sharpness. A weapon hidden behind the body for two pictures is right.
+Several reviewers with a dozen pages each find more than one with all.
+
+## A building
+
+1. `crates/sim/src/data.rs`: `Kind`, `ALL`, `KINDS`, `BASE` with `bld(...)` (the third number is its side in tiles), and `trains` if it makes units. Before `Palisade`, which begins the walls.
+2. `town.rs` decides when a computer player wants one, by what it is worth; the forecast of its loss follows from price and what it trains.
+3. Blocks in every style file of `art/kit` (`west east asia north africa india america`), as a function and an entry in `SHEETS`; then
+   `uv run --with pillow --with numpy python -I art/kit/make.py all SET SHEET` and look at `art/kit/work/SHEET/look.png`.
+4. Its name in `building` in `crates/client/src/art.rs`, its key in `keys.rs`, its menu place in `hud.rs`, then `spritegen -- pack`.
+   Snow on roofs, building stages, fire, damage and ruins are made by the game from the picture and its height map.
+5. `ageofnations --shot FILE --quarter` shows all buildings; add `--built 45` for the building site, `--map 13` for snow.
+
+A **style**: a new file in `art/kit` after the pattern of `west_sample.py`, all buildings, walls with `paint_walls.py`, and its name as `set` of a `Civ`.
+
+## A civilization
+
+1. A `Civ` in `CIVS` (`data.rs`), at the end. The array's length and the texts for the README follow; 32 is the limit while `Tech::civs` is a `u32`.
+   Give it a character, two or three strengths and a price for them, a `play` and a `team` sentence, and `allies` effects.
+2. Its special unit as above, and its own technology with `only(...)`.
+3. Its part of the world for the music: `music.rs`. `every_people_is_complete` and the tests in `civs.rs` and `tree.rs` say what is missing.
+4. Balance, below.
+
+## A map
+
+A `MapKind` and its place in `MAP_KINDS`, its name and its drawing in `crates/sim/src/lands.rs` (seas, rivers, mountains, woods, climate; the
+format is described at its top). `cargo run --release -p sim --example atlas` draws them all; `arena lands 1 4 NAME` tells whether two sides reach a
+decision there. The seed must leave every player room and the same riches: the test in `lands.rs` checks it. Ranked maps are `RANKED`; change them only together with the balance.
+
+## Balance
+
+Judge by what a side paid and what it got. Limits: no pairing outside 42 to 58%, every civilization 49 to 51% over all others; then the
+same for teams of two and three.
+
+    cargo run --release -p sim --bin arena -- balance 8 FIRST --log b.jsonl && python3 tools/balance.py b.jsonl
+
+`FIRST` is the first map seed: take new ones every round, or the numbers fit those maps alone. Change one or two numbers of the outliers, in keeping with
+the civilization's character, and write down what and why in the commit. Comparing two versions of the computer player needs the same seeds on both sides and both seat orders.
+
+## Sound and songs
+
+Sounds are computed in `sound.rs`. Songs: `tools/songs.py` (costs money); without files the game plays its own pieces from `music.rs`.
+
+## Release
+
+Version in `Cargo.toml`, `git tag vX.Y.Z`, push the tag: three systems are built and a release is drafted. `packaging/` holds the installers.

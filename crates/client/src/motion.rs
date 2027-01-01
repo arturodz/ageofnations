@@ -3,26 +3,35 @@
 use crate::art::sheet;
 use macroquad::prelude::*;
 use sim::*;
-use std::f32::consts::{FRAC_PI_4, TAU};
+use std::f32::consts::TAU;
 
 /// The movements a unit's sheet can hold. Wood, Food and Ore are the walk with a load.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Clip { Idle, Walk, Attack, Die, Wood, Food, Ore, Chop, Mine, Farm, Build, Forage, Sow }
-pub const CLIPS: [(&str, Clip); 13] = [
+pub enum Clip { Idle, Walk, Attack, Die, Wood, Food, Ore, Chop, Mine, Farm, Build, Forage, Sow, Yield, Cheer }
+pub const CLIPS: [(&str, Clip); 15] = [
     ("idle", Clip::Idle), ("walk", Clip::Walk), ("attack", Clip::Attack), ("die", Clip::Die), ("wood", Clip::Wood), ("food", Clip::Food), ("ore", Clip::Ore),
     ("chop", Clip::Chop), ("mine", Clip::Mine), ("farm", Clip::Farm), ("build", Clip::Build), ("forage", Clip::Forage), ("sow", Clip::Sow),
+    ("yield", Clip::Yield), ("cheer", Clip::Cheer),
 ];
 
-/// When each of the eight frames of work begins, as a share of the cycle; matches WORK in art/blender/units.py.
-const WORK: [f32; 8] = [0.0, 0.13, 0.27, 0.41, 0.56, 0.76, 0.86, 0.94];
-/// Frame of an attack on which the blow lands or the shot leaves.
-const HIT: usize = 3;
+/// When each of the sixteen frames of work begins, as a share of the cycle: WORK in art/blender/units.py and the moments between.
+const WORK: [f32; 16] = [0.0, 0.065, 0.13, 0.20, 0.27, 0.34, 0.41, 0.485, 0.56, 0.66, 0.76, 0.81, 0.86, 0.90, 0.94, 0.97];
+/// Frame of an attack on which the blow lands or the shot leaves, and the last one.
+const HIT: usize = 6;
+const LAST: usize = 12;
 /// Ticks each frame of an attack is shown.
-const BEAT: f32 = 1.7;
+const BEAT: f32 = 0.85;
 /// Ticks in which someone struck staggers and recovers.
 const REEL: f32 = 6.0;
-/// Frames of chopping that make up a blow with an axe: villagers defend themselves with their tools.
-const AXE: [usize; 7] = [3, 5, 7, 0, 1, 2, 3];
+/// How tightly what is drawn follows the simulation: it lags by 2 / SPRING seconds.
+const SPRING: f32 = 24.0;
+/// Seconds in which someone taken captive yields, or someone freed rejoices.
+const RITE: f64 = 1.9;
+/// Directions a unit is drawn in; ships have half as many.
+const SECTORS: i32 = 16;
+pub fn sectors(k: Kind) -> i32 { if k.is_ship() { SECTORS / 2 } else { SECTORS } }
+/// The picture nearest to a heading.
+pub fn sector(heading: f32, n: i32) -> i32 { (heading / TAU * n as f32).round() as i32 & (n - 1) }
 /// Point of the walk where the feet pass each other, the nearest to standing; again half a cycle later.
 const PASSING: f32 = 0.28;
 
@@ -33,8 +42,10 @@ pub struct Gait {
     prev: (i32, i32),
     /// Smoothed position in tiles.
     pub at: Vec2,
+    /// Tiles per second and where to.
+    vel: Vec2,
     heading: f32,
-    /// 0 faces the viewer, then clockwise as seen from above: 2 left, 4 away, 6 right.
+    /// 0 faces the viewer, then clockwise as seen from above: a quarter left, a half away. In `sectors`.
     pub dir: i32,
     /// Share of the walking cycle, driven by distance so that feet do not slide.
     phase: f32,
@@ -47,8 +58,10 @@ pub struct Gait {
     shift: Vec2,
     lean: f32,
     pub sheet: &'static str,
+    /// When this villager was last taken or freed.
+    rite: f64,
 }
-const NOBODY: Gait = Gait { id: 0, prev: (0, 0), at: Vec2::ZERO, heading: 0.0, dir: 0, phase: 0.0, speed: 0.0, walking: false, heat: 0.0, shift: Vec2::ZERO, lean: 0.0, sheet: "" };
+const NOBODY: Gait = Gait { id: 0, prev: (0, 0), at: Vec2::ZERO, vel: Vec2::ZERO, heading: 0.0, dir: 0, phase: 0.0, speed: 0.0, walking: false, heat: 0.0, shift: Vec2::ZERO, lean: 0.0, sheet: "", rite: f64::MIN };
 
 /// Ticks since a fighter's last blow and until his next, and a number that differs from blow to blow.
 #[derive(Clone, Copy)]
@@ -134,7 +147,8 @@ pub fn look(e: &Ent) -> &'static str {
 }
 
 /// Angle on the ground from the viewer's side, for a facing in tile coordinates.
-pub fn bearing(face: (i32, i32)) -> f32 { ((face.1 - face.0) as f32).atan2((face.0 + face.1) as f32) }
+pub fn bearing(face: (i32, i32)) -> f32 { way(vec2(face.0 as f32, face.1 as f32)) }
+fn way(v: Vec2) -> f32 { (v.y - v.x).atan2(v.x + v.y) }
 /// How far to draw a ship from its place so that the hull, longer than the tile it holds, does not lie on the beach.
 fn offing(m: &Map, p: Vec2) -> Vec2 {
     const HULL: f32 = 1.5;
@@ -162,7 +176,7 @@ impl Motion {
             let i = (e.id & 0xffff) as usize;
             if self.by_slot.len() <= i { self.by_slot.resize(i + 1, NOBODY) }
             let g = &mut self.by_slot[i];
-            if g.id != e.id { *g = Gait { id: e.id, prev: (e.x, e.y), at: tiles(e.x, e.y), heading: bearing(e.face), dir: (bearing(e.face) / FRAC_PI_4).round() as i32 & 7, phase: trait_of(e.id, 2), sheet: look(e), ..NOBODY } }
+            if g.id != e.id { *g = Gait { id: e.id, prev: (e.x, e.y), at: tiles(e.x, e.y), heading: bearing(e.face), dir: sector(bearing(e.face), sectors(e.kind)), phase: trait_of(e.id, 2), sheet: look(e), ..NOBODY } }
             g.prev = (e.x, e.y);
         }
     }
@@ -171,16 +185,22 @@ impl Motion {
     pub fn advance(&mut self, w: &World, alpha: f32, dt: f32, time: f64, stride: impl Fn(&str) -> f32) {
         for e in w.iter() {
             let Some(g) = self.by_slot.get_mut((e.id & 0xffff) as usize).filter(|g| g.id == e.id) else { continue };
-            g.sheet = look(e);
+            let sheet = look(e);
+            if sheet != g.sheet { (g.sheet, g.rite) = (sheet, time) }
             // Units are pushed about a little every tick; following with a slight delay turns that into a flowing line.
             let mut goal = tiles(g.prev.0, g.prev.1).lerp(tiles(e.x, e.y), alpha);
             if e.kind.is_ship() { goal += offing(&w.map, goal) }
             let old = g.at;
-            g.at = if goal.distance_squared(old) > 2.0 { goal } else { old.lerp(goal, 1.0 - (-dt * 20.0).exp()) };
+            // A spring that never swings past: speed itself changes gently, so nobody jerks when his way bends or someone is in it.
+            if goal.distance_squared(old) > 2.0 { (g.at, g.vel) = (goal, Vec2::ZERO) } else {
+                let (off, fade) = (old - goal, (-dt * SPRING).exp());
+                let push = (g.vel + off * SPRING) * dt;
+                (g.at, g.vel) = (goal + (off + push) * fade, (g.vel - push * SPRING) * fade);
+            }
             let step = g.at.distance(old).min(0.5);
             g.speed += (step / dt.max(0.001) - g.speed) * (1.0 - (-dt * 12.0).exp());
             // A unit held up for a moment keeps its legs going; one that is only being pushed does not start them.
-            let on = if e.anim == Anim::Walk { g.speed > if g.walking { 0.10 } else { 0.25 } } else { false };
+            let on = match e.anim { Anim::Walk => g.speed > if g.walking { 0.10 } else { 0.25 }, Anim::Idle => g.walking && g.speed > 0.30, _ => false };
             if on && !g.walking { g.phase = PASSING + if trait_of(e.id, 3) < 0.5 { 0.0 } else { 0.5 } }
             let before = g.phase;
             if on || g.walking { g.phase += step / (stride(g.sheet) * (0.95 + 0.1 * trait_of(e.id, 4))) }
@@ -191,9 +211,12 @@ impl Motion {
                 g.walking = past(g.phase) == past(before) && matches!(e.anim, Anim::Walk | Anim::Idle);
             } else { g.walking = on }
             let turn = if e.kind.is_ship() { 2.6 } else if BASE[e.kind as usize].class & class::SIEGE != 0 { 4.0 } else { 9.5 } * dt;
-            g.heading = wrap(g.heading + wrap(bearing(e.face) - g.heading).clamp(-turn, turn));
+            // Who walks looks where he really goes, which bends more gently than the way he is sent from tile to tile.
+            let goal = if on && !e.kind.is_ship() && g.vel.length() > 0.3 { way(g.vel) } else { bearing(e.face) };
+            g.heading = wrap(g.heading + (wrap(goal - g.heading) * (1.0 - (-dt * 8.0).exp())).clamp(-turn, turn));
             // Changing direction takes a little more than half way, so that nobody flickers between two.
-            if wrap(g.heading - g.dir as f32 * FRAC_PI_4).abs() > FRAC_PI_4 * 0.6 { g.dir = (g.heading / FRAC_PI_4).round() as i32 & 7 }
+            let n = sectors(e.kind);
+            if wrap(g.heading - g.dir as f32 * TAU / n as f32).abs() > TAU / n as f32 * 0.85 { g.dir = sector(g.heading, n) }
             let fights = e.anim == Anim::Fight && !matches!(e.kind, Kind::Monk) && !e.kind.is_ship();
             g.heat += (fights as u8 as f32 - g.heat) * (1.0 - (-dt * 9.0).exp());
             if g.heat < 0.01 { g.heat = 0.0 }
@@ -211,7 +234,7 @@ impl Motion {
     pub fn poise(&self, e: &Ent) -> (Vec2, f32) { self.get(e.id).map_or((Vec2::ZERO, 0.0), |g| (g.shift, g.lean)) }
     /// Tiles per second.
     pub fn speed(&self, e: &Ent) -> f32 { self.get(e.id).map_or(0.0, |g| g.speed) }
-    pub fn dir(&self, e: &Ent) -> i32 { self.get(e.id).map_or((bearing(e.face) / FRAC_PI_4).round() as i32 & 7, |g| g.dir) }
+    pub fn dir(&self, e: &Ent) -> i32 { self.get(e.id).map_or(sector(bearing(e.face), sectors(e.kind)), |g| g.dir) }
 
     /// Who fell at this spot, for the body: the sheet, the way they looked and where they were drawn.
     pub fn fallen(&self, kind: Kind, x: i32, y: i32) -> Option<(&'static str, i32, Vec2)> {
@@ -223,13 +246,17 @@ impl Motion {
     /// The movement and frame to show now; `len` gives the number of frames in a clip.
     pub fn pose(&self, w: &World, e: &Ent, alpha: f32, time: f64, len: impl Fn(Clip) -> usize) -> (Clip, usize) {
         // It falls as the first cut is made; the meat taken since tells how long ago.
-        if e.carcass() { return (Clip::Die, (((meat(e.kind) * SC - e.food) / 1500) as usize).min(len(Clip::Die) - 1)) }
+        if e.carcass() { return (Clip::Die, (((meat(e.kind) * SC - e.food) / 750) as usize).min(len(Clip::Die) - 1)) }
         let g = self.get(e.id);
         let salt = trait_of(e.id, 5);
         if let Some(g) = g.filter(|g| g.walking) {
             let clip = if !matches!(e.kind, Kind::Villager | Kind::TradeCart) || e.carry <= SC { Clip::Walk } else { match stock_of(e.carry_res) { WOOD if e.captive == 0 => Clip::Wood, FOOD if e.captive == 0 => Clip::Food, _ => Clip::Ore } };
             let n = len(clip);
             return (clip, (g.phase.rem_euclid(1.0) * n as f32 + 0.5) as usize % n);
+        }
+        if let Some(g) = g.filter(|g| e.kind == Kind::Villager && e.anim != Anim::Fight && (0.0..RITE).contains(&(time - g.rite))) {
+            let clip = if e.captive > 0 { Clip::Yield } else { Clip::Cheer };
+            return (clip, ((time - g.rite) / RITE * len(clip) as f64) as usize);
         }
         let siege = BASE[e.kind as usize].class & class::SIEGE != 0;
         let swing = (e.anim == Anim::Fight && e.kind != Kind::Monk).then(|| {
@@ -242,20 +269,19 @@ impl Motion {
         if !siege && BASE[e.kind as usize].class & class::SPEAR == 0 && !e.kind.is_livestock() && !e.kind.is_ship() && matches!(e.anim, Anim::Idle | Anim::Fight) && swing.is_none_or(|s| s.1 == 0) {
             let last = e.hit_from.iter().max().copied().unwrap_or(0);
             let t = w.tick as f32 - 1.0 - last as f32 + alpha;
-            if last > 0 && (0.0..3.6).contains(&t) && trait_of(e.id ^ last << 8, 23) < 0.75 { return (Clip::Die, (1.0..2.4).contains(&t) as usize) }
+            if last > 0 && (0.0..3.6).contains(&t) && trait_of(e.id ^ last << 8, 23) < 0.75 { return (Clip::Die, if t < 0.5 { 0 } else if (1.0..2.4).contains(&t) { 2 } else { 1 }) }
         }
         match e.anim {
             Anim::Fight if swing.is_some() && !e.kind.is_ship() => {
                 let (b, i) = swing.unwrap();
-                if e.kind == Kind::Villager { return (Clip::Chop, AXE[i]) }
                 if i == 0 && w.stat(e).range == 0 && !siege {
                     // On guard: the weapon is never still for long.
                     let t = time * (1.5 + salt as f64) + salt as f64 * 31.0;
-                    return (Clip::Attack, match trait_of(e.id ^ (t as u32) << 8, 24) { k if k < 0.42 => 6, k if k < 0.54 && cuts(e.kind) => 1, _ => 0 });
+                    return (Clip::Attack, match trait_of(e.id ^ (t as u32) << 8, 24) { k if k < 0.42 => LAST, k if k < 0.54 && cuts(e.kind) => 2, _ => 0 });
                 }
-                (Clip::Attack, if i != 0 && backhand(e, if i < HIT { b.next() } else { b.no }) { 6 - i } else { i })
+                (Clip::Attack, if i != 0 && backhand(e, if i < HIT { b.next() } else { b.no }) { LAST - i } else { i })
             }
-            Anim::Fight | Anim::Work if e.kind == Kind::Monk => (Clip::Attack, (time * 8.0 + salt as f64 * 8.0) as usize % len(Clip::Attack)),
+            Anim::Fight | Anim::Work if e.kind == Kind::Monk => (Clip::Attack, (time * 16.0 + salt as f64 * 16.0) as usize % len(Clip::Attack)),
             Anim::Work if e.kind == Kind::Villager => {
                 let clip = match e.order { Order::Gather { r: R_TREE, .. } => Clip::Chop, Order::Gather { r: R_GOLD | R_STONE, .. } => Clip::Mine, Order::Farm(_) => Clip::Farm, Order::Build(id) => match w.get(id) {
                     // The earth is broken first, then sown.
@@ -271,13 +297,21 @@ impl Motion {
                 // Mostly standing still; now and then a shift of weight and a look around, each at their own time.
                 let every = 6.0 + 6.0 * salt as f64;
                 let t = (time + 40.0 * salt as f64).rem_euclid(every);
-                if n > 4 {
-                    // Animals graze most of the time.
-                    (Clip::Idle, [0, 1, 2, 3, 2, 4, 2, 3, 2, 4, 1, 0, 5, 0][(t / every * 14.0) as usize % 14])
-                } else { (Clip::Idle, *[1, 2, 2, 2, 2, 2, 1, 0, 0, 3, 3, 3].get((t / 0.22) as usize).unwrap_or(&0) % n) }
+                let path: &[usize] = match n { 12 => &[0, 1, 2, 3, 2, 4, 2, 3, 2, 4, 1, 0, 5, 0], 7 => &[1, 2, 2, 2, 2, 2, 1, 0, 0, 3, 3, 3, 0], _ => return (Clip::Idle, 0) };
+                // Animals graze most of the time.
+                let beat = if n == 12 { every / 14.0 } else { 0.22 };
+                let at = (t / beat) as usize;
+                let (a, b) = (*path.get(at).unwrap_or(&0), *path.get(at + 1).unwrap_or(&0));
+                (Clip::Idle, if t / beat % 1.0 < 0.5 { a } else { eased(a, b, n) })
             }
         }
     }
+}
+
+/// The pose of rest between two others; EASE in art/kit/smooth_units.py says which there are.
+fn eased(a: usize, b: usize, n: usize) -> usize {
+    let pairs: &[(usize, usize)] = if n == 12 { &[(0, 1), (1, 2), (2, 3), (2, 4), (1, 4), (0, 5)] } else { &[(0, 1), (1, 2), (0, 3)] };
+    pairs.iter().position(|p| *p == (a.min(b), a.max(b))).map_or(b, |i| n - pairs.len() + i)
 }
 
 /// Frame of an attack: the blow falls the moment the simulation deals it, the swing before it is timed to end there.
@@ -285,8 +319,8 @@ impl Motion {
 fn blow(left: f32, full: f32, wind: f32, siege: bool) -> usize {
     let since = full - left;
     // Engines are slowly wound back.
-    let after = if siege { full * 0.17 } else { BEAT };
-    if since < BEAT { HIT } else if since < BEAT + 3.0 * after { HIT + 1 + ((since - BEAT) / after) as usize } else if left < wind * (HIT - 1) as f32 { HIT - 1 - (left / wind).max(0.0) as usize } else { 0 }
+    let after = if siege { full * 0.085 } else { BEAT };
+    if since < 2.0 * BEAT { HIT + (since / BEAT) as usize } else if since < 2.0 * BEAT + 5.0 * after { HIT + 2 + ((since - 2.0 * BEAT) / after) as usize } else if left < wind * 2.0 { HIT - 1 - (left.max(0.0) / wind * 2.0) as usize } else { 0 }
 }
 
 fn tiles(x: i32, y: i32) -> Vec2 { vec2(x as f32, y as f32) / FP as f32 }
@@ -301,7 +335,7 @@ mod tests {
             assert_eq!(seen[0], HIT);
             let mut order = seen.clone();
             order.dedup();
-            assert_eq!(order, [3, 4, 5, 6, 0, 1, 2], "{full}");
+            assert_eq!(order, [6, 7, 8, 9, 10, 11, 12, 0, 2, 3, 4, 5], "{full}");
         }
     }
     #[test]
@@ -382,7 +416,7 @@ mod tests {
                     s.jerk += (a.speed - b.speed).abs();
                     let v = b.at - a.at;
                     if v.length() > 0.005 {
-                        let off = wrap(bearing(((v.x * 1e5) as i32, (v.y * 1e5) as i32)) - b.dir as f32 * FRAC_PI_4).abs();
+                        let off = wrap(way(v) - b.dir as f32 * TAU / SECTORS as f32).abs();
                         s.shown += 1.0;
                         s.off += off;
                         s.astray += (off > 1.0) as u8 as f32;
