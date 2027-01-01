@@ -420,13 +420,14 @@ fn frame(g: &mut Game, ui: &mut ui::Ui, art: &mut Art, audio: &mut sound::Audio,
     clear_background(BLACK);
     g.draw(art, dt, ui.mouse);
     art.begin(1.0);
-    hud::hud(g, ui, art, audio, cfg, net.as_deref());
+    if !flag("--bare") { hud::hud(g, ui, art, audio, cfg, net.as_deref()) }
     ui.draw_tip(art);
     art.layer();
 }
 
 fn demo(seats: usize, pop: u16, map: MapKind, seed: u64) -> Game {
-    let s = Setup { map, size: Default::default(), seed, pop, seats: (0..seats).map(|i| Seat { civ: i as u8 % CIVS.len() as u8, team: (i % 2) as u8, ai: 3, boost: 0 }).collect() };
+    let civ = |i: usize| arg(["--civ", "--rival"].get(i).unwrap_or(&"")).and_then(|c| c.parse().ok()).unwrap_or(i) % CIVS.len();
+    let s = Setup { map, size: Default::default(), seed, pop, seats: (0..seats).map(|i| Seat { civ: civ(i) as u8, team: (i % 2) as u8, ai: 3, boost: 0 }).collect() };
     let names = s.seats.iter().map(|x| format!("{} AI", CIVS[x.civ as usize].name)).collect();
     let mut g = Game::new(&s, 0, names, Link::Local { acc: 0.0, speed: 1.0, paused: false, pending: vec![] }, false);
     g.watch = true;
@@ -829,8 +830,8 @@ fn siege(g: &mut Game) {
 }
 
 /// Saves a picture of a computer match for checking the art and interface:
-/// `--shot FILE [--minutes N] [--players N] [--map 0..31] [--zoom Z] [--select KIND | army] [--menu TAB] [--open SAVED] [--chat] [--paused | --paused-online] [--game-menu] [--loading] [--scene N] [--tree [PLAYER]] [--copies N] [--find TEXT] [--clicks "X,Y X,Y"] [--server HOST] [--right PIXELS] [--ui SCALE] [--mx X --my Y] [--stage | --harbour | --fleet | --quarter | --clash | --siege | --allied] [--bell] [--civ N] [--age N] [--warm N] [--frames N]`.
-/// With `--frames` the last N of them, a twentieth of a second apart, go to FILE with a number before the extension.
+/// `--shot FILE [--minutes N] [--players N] [--map 0..31] [--zoom Z] [--select KIND | army] [--menu TAB] [--open SAVED] [--chat] [--paused | --paused-online] [--game-menu] [--loading] [--scene N] [--tree [PLAYER]] [--copies N] [--find TEXT] [--clicks "X,Y X,Y"] [--server HOST] [--right PIXELS] [--ui SCALE] [--mx X --my Y] [--stage | --harbour | --fleet | --quarter | --clash | --siege | --allied] [--bell] [--civ N] [--rival N] [--fight SOLDIERS] [--bare] [--age N] [--warm N] [--frames N]`.
+/// `--bare` leaves the interface out. With `--frames` the last N of them, a twentieth of a second apart, go to FILE with a number before the extension.
 async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &str, scenes: &mut scenes::Scenes) {
     cfg.edge_scroll = false;
     let num = |n: &str, d: f32| arg(n).and_then(|s| s.parse().ok()).unwrap_or(d);
@@ -860,15 +861,24 @@ async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &s
             if n.connected() { let room = n.room.is_some(); n.ask(if room { net::LobbyReq::AddAi { level: 2 } } else { net::LobbyReq::Create { map: MapKind::Plains, pop: 300 } }); for _ in 0..30 { n.poll(); next_frame().await } }
             next_frame().await
         }
-        for i in 0..3 + clicks.len() * 30 { next_frame().await; if let Some(n) = &mut net { n.poll() } ui.begin(); point(&mut ui, i, -1.0, -1.0); m.draw(&mut ui, art, audio, &mut cfg, &mut net, scenes); ui.draw_tip(art); art.layer() }
+        for i in 0..num("--warm", 3.0) as usize + clicks.len() * 30 { next_frame().await; if let Some(n) = &mut net { n.poll() } ui.begin(); point(&mut ui, i, -1.0, -1.0); m.draw(&mut ui, art, audio, &mut cfg, &mut net, scenes); ui.draw_tip(art); art.layer() }
     } else {
         let open = arg("--open").map(|f| Game::open(saves::load_now(std::path::Path::new(&f)).unwrap(), false));
         let opened = open.is_some();
         let mut g = open.unwrap_or_else(|| demo(num("--players", 2.0) as usize, 300, MAP_KINDS[num("--map", 0.0) as usize % MAP_KINDS.len()], num("--seed", 1.0) as u64));
         if !opened { (g.watch, g.god) = (flag("--reveal"), flag("--god")) }
-        // The first player's architecture.
-        if !opened { g.w.players[0].civ = num("--civ", 0.0) as usize % CIVS.len() }
         for _ in 0..(num("--minutes", 0.0) * 1200.0) as u32 { g.view.remember(&g.w); g.w.step(&[]) }
+        // Plays on, half an hour at most, until this many soldiers of both sides are in one fight, and goes there.
+        if let Some(n) = arg("--fight").and_then(|n| n.parse::<usize>().ok()) {
+            for t in 0..36_000 {
+                g.view.remember(&g.w);
+                g.w.step(&[]);
+                if t % 40 > 0 { continue }
+                let all: Vec<_> = g.w.iter().filter(|e| e.kind.is_military() && (e.owner as usize) < g.w.players.len()).map(|e| (e.owner, e.x, e.y)).collect();
+                let near = |o: u8, x: i32, y: i32| all.iter().filter(|e| (e.0 == o) && (e.1 - x).abs() < 7 * FP && (e.2 - y).abs() < 7 * FP).count();
+                if let Some(&(_, x, y)) = all.iter().find(|e| e.0 == 0 && near(0, e.1, e.2).min(near(1, e.1, e.2)) * 2 >= n) { g.focus(x as f32 / FP as f32, y as f32 / FP as f32); break }
+            }
+        }
         // Villagers in shelter.
         if flag("--bell") { g.w.players[0].ai = None; for i in 0..300 { g.view.remember(&g.w); g.w.step(if i == 0 { &[(0, Command::Bell(true))] } else { &[] }) } }
         if flag("--stage") { stage(&mut g) }
