@@ -78,14 +78,14 @@ impl Temper {
 
 /// Soldiers of the line that a people can have in an age, engines among them.
 pub fn soldiers(civ: usize, age: u8) -> impl Iterator<Item = Kind> {
-    ALL[..TownCenter as usize].iter().copied().filter(move |&k| k.is_military() && !k.is_ship() && k != Monk && civ_has(civ, k) && BASE[k as usize].age <= age)
+    ALL[..TownCenter as usize].iter().copied().filter(move |&k| k.is_military() && !k.is_ship() && BASE[k as usize].atk > 0 && civ_has(civ, k) && BASE[k as usize].age <= age)
 }
 
 /// What anyone can read up about a people: its numbers in an age with everything learnt, and the soldiers it does best with.
 pub struct Lore { stats: Box<[Stats; KINDS]>, army: Vec<Kind>, work: i32 }
 impl Lore {
     fn new(civ: usize, age: u8) -> Lore {
-        let known = TECHS.iter().enumerate().filter(|(i, t)| t.age <= age && civ_tech(civ, *i)).fold(0u128, |d, (i, _)| d | 1 << i);
+        let known = TECHS.iter().enumerate().filter(|(i, t)| t.age <= age && civ_tech(civ, *i)).map(|t| t.0).collect::<TechSet>();
         let (stats, eco) = derive(civ, age, known, 0);
         let plain = [Militia, Archer, Spearman, if age >= 2 { Knight } else { Scout }].map(|k| Squad { s: &BASE[k as usize], n: 60_000 / value(&BASE[k as usize].cost) });
         let mut v: Vec<(i32, Kind)> = soldiers(civ, age).filter(|&k| BASE[k as usize].class & class::SIEGE == 0)
@@ -174,7 +174,7 @@ impl World {
         let pl = &self.players[p as usize];
         let (age, civ) = (pl.age, pl.civ);
         let stats = pl.stats;
-        let mut kinds: Vec<Kind> = soldiers(civ, age).collect();
+        let mut kinds: Vec<Kind> = soldiers(civ, age).filter(|&k| !self.early(p, k)).collect();
         // An embassy lends us the best an ally has.
         for q in self.allies(p) { let k = CIVS[self.players[q as usize].civ].unique; if age >= 2 && !kinds.contains(&k) && self.may_train(p, k) { kinds.push(k) } }
         let mut have: Vec<i32> = kinds.iter().map(|&k| self.count(p, k) * 100).collect();
@@ -195,7 +195,7 @@ impl World {
                 let lean = if s.class & class::SIEGE != 0 { ai.plan.siege } else if s.class & class::ARCH != 0 { ai.plan.archers } else if s.class & class::CAV != 0 { ai.plan.cavalry } else { ai.plan.infantry } as i32;
                 let taste = ai.taste[if s.class & class::ARCH != 0 { 1 } else if s.class & class::MCAV != 0 { 2 } else { 0 }];
                 let raids = if fleet(k) { 400_000 / ai.course.manner().rest as i32 } else { 0 };
-                (self.trial(ai, age, &army(&then), base + chunk) + raids + lean * 2 + taste - if self.count(p, maker(k)) == 0 { 40 } else { 0 }, i)
+                (self.trial(ai, age, &army(&then), base + chunk) + raids + lean * 2 + taste - if makers(k).all(|b| self.count(p, b) == 0) { 40 } else { 0 }, i)
             }).collect();
             let Some(i) = self.choose(ai.level, 250, options) else { break };
             have[i] += chunk * 100 / price(&stats[kinds[i] as usize].cost);
@@ -207,9 +207,13 @@ impl World {
     /// The best ship against those they have shown, and against galleys as long as they have shown none.
     pub(crate) fn warship(&self, p: u8, ai: &AiState) -> Kind {
         let pl = &self.players[p as usize];
-        let foe: Vec<Squad> = trains(Dock)[1..].iter().map(|&k| Squad { s: &BASE[k as usize], n: ai.seen[k as usize] * 100 / 16 + if k == Galley { 100 } else { 0 } }).filter(|q| q.n > 0).collect();
+        // One in three may be for their shore, if something stands there that it brings down from where nothing reaches it.
+        let fleet: i32 = warships().map(|k| self.count(p, k)).sum();
+        let gun = warships().filter(|&k| gunship(k) && pl.stats[k as usize].age <= pl.age && self.count(p, k) * 3 < fleet).filter_map(|k| Some((self.broadside(p, k)?.0, k))).max_by_key(|g| g.0);
+        if let Some((_, k)) = gun { return k }
+        let foe: Vec<Squad> = warships().map(|k| Squad { s: &BASE[k as usize], n: ai.seen[k as usize] * 100 / 16 + if k == Galley { 100 } else { 0 } }).filter(|q| q.n > 0).collect();
         let cost = worth(&foe);
-        trains(Dock)[1..].iter().copied().filter(|&k| k != DemoShip && civ_has(pl.civ, k) && pl.stats[k as usize].age <= pl.age)
+        warships().filter(|&k| k != DemoShip && !gunship(k) && civ_has(pl.civ, k) && pl.stats[k as usize].age <= pl.age)
             .max_by_key(|&k| margin([&[Squad { s: &pl.stats[k as usize], n: cost * 100 / value(&pl.stats[k as usize].cost).max(1) }], &foe], [100; 2])).unwrap_or(Galley)
     }
 
@@ -234,13 +238,48 @@ impl World {
                 (_, What::TradePct) => count(TradeCart) * n * 4,
                 (_, What::FishPct) => count(FishingShip) * 3 * n,
                 (_, What::BuildPct) => hands * n / 8,
+                // Room for five is half a ship for every one that is wanted.
+                (_, What::Hold) => ai.host.berths as i32 * n,
                 (_, What::Loot) => ai.worth / 10 * n / 5,
                 (_, What::HomeHp | What::HomeAtk) => ai.worth * n / 200,
                 (_, What::HomeVill) => hands,
+                (Who::Kind(Villager), What::Hp | What::ArmorM | What::ArmorP | What::Bonus(_)) => hands * 3,
+                (_, What::Herd) => count(Pasture) * n * 20,
+                (_, What::Fee) => -n * 15,
+                (_, What::Toll) => -n * 8 * self.allies(p).count() as i32,
+                // Their monks as far as we have seen them, and ours.
+                (_, What::Resist) => ai.seen[Monk as usize] / 16 * n,
+                (_, What::Heresy) => ai.seen[Monk as usize] / 16 * 100,
+                (_, What::Rested | What::Pious | What::Atone | What::Redeem) => count(Monk) * 50,
+                (_, What::Mend) => ai.worth / 40,
+                // A herd feeds about two villagers a pasture.
+                (_, What::Meat) => count(Pasture) * n * 4,
+                (_, What::Fat) => count(Pasture) * n * 6,
+                (_, What::Hides) => count(Pasture) * n * 6,
+                (_, What::Legion) => count(Embassy) * n * 20,
+                (_, What::Joint) => ai.worth * n / 400,
+                // About half of what the hosts know will be wanted some day.
+                (_, What::Learn) => (0..self.players.len()).filter(|q| pl.hosts >> q & 1 == 1).map(|q| (3..TECHS.len()).filter(|&i| self.players[q].done.has(i) && self.can_research(p, i)).map(|i| value(&TECHS[i].cost)).sum::<i32>()).max().unwrap_or(0) * n / 200,
+                // Half the fights of a team are on an ally's ground at most.
+                (_, What::Concord) => (0..self.players.len()).filter(|q| pl.hosts >> q & 1 == 1).map(|q| { let h = &self.players[q].eco; (h.home_hp + h.home_atk) * (100 - h.home_share).max(0) / 100 }).sum::<i32>() * ai.worth / 400,
+                (_, What::Abroad) => (pl.eco.home_hp + pl.eco.home_atk) * ai.worth / 400,
+                (_, What::Claim) => n * 10 + (pl.eco.home_hp + pl.eco.home_atk) * ai.worth * n / 1000,
+                // As much as there are hills in the land we know.
+                (_, What::Uphill) => {
+                    let known: Vec<usize> = (0..self.map.res.len()).step_by(7).filter(|&t| self.vis[pl.team as usize][t] > 0).collect();
+                    ai.worth / 4 * known.iter().filter(|&&t| self.map.high(t) >= crate::combat::HILL).count() as i32 / known.len().max(1) as i32
+                }
+                (_, What::Steady) => n * 2,
+                (_, What::Drain) => (on[GOLD] + on[STONE]) * 30 * n,
+                (_, What::Spy) => ai.worth / 8,
+                // Sight is worth something, but no more walls.
+                (Who::Class(class::BLD), What::Los) => 30 + count(Tower) * 15,
+                (Who::Class(class::BLD), What::ArmorM | What::ArmorP) => (count(Castle) + count(TownCenter)) * 20 + count(Tower) * 10,
                 (Who::Kind(k), _) if k.is_building() => count(k) * 40,
                 (Who::Class(c), _) if c == class::BLD => (count(Castle) + count(TownCenter)) * 60 + count(Tower) * 30,
+                (Who::Kind(k), What::Opens) if k.is_ship() => self.broadside(p, k).map_or(0, |s| s.0 / 2),
                 (Who::Kind(k), _) if k.is_ship() => count(k) * 25,
-                (Who::Class(c), _) if c == class::SHIP => trains(Dock)[1..].iter().map(|&k| count(k)).sum::<i32>() * 40,
+                (Who::Class(c), _) if c == class::SHIP => warships().map(count).sum::<i32>() * 40,
                 (Who::Kind(Monk), _) => count(Monk) * 40,
                 (Who::Kind(_) | Who::Class(_), _) => { fights = true; 0 }
                 _ => 0,
@@ -248,21 +287,36 @@ impl World {
         }
         if i == DEEP_MINING { sum += on[GOLD] * 60 }
         if !fights { return sum }
+        // Cheaper and quicker soldiers: what is saved on as many as we have now, and time at a fifth of its share of the price.
+        let fresh = derive_among(pl.civ, &pl.allies, pl.age, pl.done.with(i), pl.boost).0;
+        sum += soldiers(pl.civ, pl.age).map(|k| {
+            let (a, b) = (&pl.stats[k as usize], &fresh[k as usize]);
+            count(k) * (value(&a.cost) - value(&b.cost) + value(&a.cost) * (a.time - b.time) / a.time.max(1) / 5)
+        }).sum::<i32>();
         // Soldiers: the same trial with and without it, and what the difference would cost in more soldiers.
-        let better = derive_among(pl.civ, &pl.allies, pl.age, pl.done | 1 << i, pl.boost).0;
+        let better = fresh;
         let kinds: Vec<(Kind, i32)> = soldiers(pl.civ, pl.age).map(|k| (k, count(k) * 100 + ai.levy.iter().filter(|l| **l == k).count() as i32 * 300)).filter(|k| k.1 > 0).collect();
         let army = |s: &'_ [Stats; KINDS], more: i32| kinds.iter().map(|&(k, n)| Squad { s: &s[k as usize], n: n * more / 100 }).map(|q| (*q.s, q.n)).collect::<Vec<_>>();
         let test = |v: Vec<(Stats, i32)>| margin([&v.iter().map(|(s, n)| Squad { s, n: *n }).collect::<Vec<_>>(), &self.expected(ai, pl.age, kinds.iter().map(|&(k, n)| value(&pl.stats[k as usize].cost) * n / 100).sum())], [100; 2]);
         let now = test(army(&pl.stats, 100));
         let (tech, men) = (test(army(&better, 100)) - now, (test(army(&pl.stats, 120)) - now).max(20));
         let own: i32 = kinds.iter().map(|&(k, n)| value(&pl.stats[k as usize].cost) * n / 100).sum();
+        // What it opens: a fifth of the army's price in the new kind instead of in more of the same.
+        let opened = t.fx.iter().filter_map(|f| match f { (Who::Kind(k), What::Opens, _) if civ_has(pl.civ, *k) && k.is_military() && !k.is_ship() => Some(*k), _ => None }).map(|k| {
+            let mut v = army(&better, 100);
+            v.push((better[k as usize], own * 20 / value(&better[k as usize].cost).max(1)));
+            test(v) - test(army(&better, 120))
+        }).max().unwrap_or(0);
+        let tech = tech + opened.max(0);
         // It serves those who come after as well.
         sum + tech.max(0) * own / 5 / men * 2
     }
 }
 
-/// The building that trains a kind.
+/// The building that trains a kind; a stronghold may stand in for the castle, see `makers`.
 pub fn maker(k: Kind) -> Kind { [Barracks, ArcheryRange, Stable, Castle, SiegeWorkshop].into_iter().find(|&b| trains(b).contains(&k)).unwrap_or(Barracks) }
+/// Every building that trains a kind.
+pub fn makers(k: Kind) -> impl Iterator<Item = Kind> { [Barracks, ArcheryRange, Stable, Castle, Stronghold, SiegeWorkshop].into_iter().filter(move |&b| trains(b).contains(&k)) }
 
 #[cfg(test)]
 mod tests {
@@ -272,7 +326,7 @@ mod tests {
     fn answer(seen: &[(Kind, i32)]) -> [i32; KINDS] {
         let mut sum = [0; KINDS];
         for seed in 0..20 {
-            let mut w = World::new(&Setup { map: crate::MapKind::Plains, size: Default::default(), seed, pop: 200, seats: (0..2).map(|i| Seat { civ: 5, team: i, ai: 3, boost: 0 }).collect() });
+            let mut w = World::new(&Setup { map: crate::MapKind::Plains, size: Default::default(), rules: Default::default(), seed, pop: 200, seats: (0..2).map(|i| Seat { civ: 5, team: i, ai: 3, boost: 0 }).collect() });
             for _ in 0..30 { w.step(&[]) }
             w.players[0].age = 2;
             let mut ai = w.players[0].ai.take().unwrap();
@@ -284,7 +338,9 @@ mod tests {
     #[test]
     fn scouted_knights_are_answered_with_spears_and_camels() {
         let counter = |v: [i32; KINDS]| v[Spearman as usize] + v[Camel as usize] + v[Mameluke as usize];
-        let (knights, foot) = (counter(answer(&[(Knight, 20)])), counter(answer(&[(Militia, 40)])));
+        // Camel archers are good against both.
+        let knights = answer(&[(Knight, 20)]);
+        let (knights, foot) = (counter(knights) + knights[CamelArcher as usize], counter(answer(&[(Militia, 40)])));
         println!("{knights} {foot}");
         assert!(knights >= 60 && foot <= knights / 2, "{knights} of a hundred against knights, {foot} against swordsmen");
     }

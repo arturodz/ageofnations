@@ -11,14 +11,14 @@ fn serve() -> SocketAddr {
     addr
 }
 
-struct Raw { sock: UdpSocket, cookie: u64, token: u64, log: Vec<(u32, u8, Command)>, ack: u32, turn: u32, desync: bool, view: usize, chat: usize }
+struct Raw { sock: UdpSocket, cookie: u64, token: u64, log: Vec<(u32, u8, Command)>, ack: u32, turn: u32, desync: bool, view: usize, chat: usize, code: String }
 
 impl Raw {
     fn new(server: SocketAddr) -> Raw {
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
         sock.connect(server).unwrap();
         sock.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
-        Raw { sock, cookie: 0, token: 0, log: vec![], ack: 0, turn: 0, desync: false, view: 0, chat: 0 }
+        Raw { sock, cookie: 0, token: 0, log: vec![], ack: 0, turn: 0, desync: false, view: 0, chat: 0, code: String::new() }
     }
     fn send(&self, m: &ToServer) -> usize { self.sock.send(&encode(m)).unwrap() }
     fn hello(&self, secret: u64, session: u64) -> usize { self.send(&ToServer::Hello { version: VERSION, cookie: self.cookie, secret, session, name: "x".into() }) }
@@ -33,7 +33,7 @@ impl Raw {
             match decode(&b[..n]).unwrap() {
                 ToClient::Challenge { cookie } => self.cookie = cookie,
                 ToClient::Welcome { token } => self.token = token,
-                ToClient::Lobby { room, .. } => (self.view, self.chat) = (n, room.map_or(0, |r| r.chat.len())),
+                ToClient::Lobby { room, .. } => { self.code = room.as_ref().map_or(String::new(), |r| r.code.clone()); (self.view, self.chat) = (n, room.map_or(0, |r| r.chat.len())) }
                 ToClient::Turns { first, entries, ack, turn, desync, .. } => {
                     let have = self.log.len() as u32;
                     if first <= have { self.log.extend(entries.into_iter().skip((have - first) as usize)) }
@@ -239,4 +239,29 @@ fn rubbish_and_crowds_leave_room_for_players() {
     assert!((90..=110).contains(&full), "{full} refused");
     a.play(vec![]);
     assert!(a.hear(300).0 > 0);
+}
+
+#[test]
+fn watching_has_limits_and_gives_nothing_away_early() {
+    let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addr = sock.local_addr().unwrap();
+    std::thread::spawn(|| { let mut s = Server::new(sock, None).unwrap(); (s.lead_in, s.behind) = (Duration::ZERO, 60); s.run() });
+    let mut host = Raw::host(addr);
+    host.play(vec![(1, Command::Bell(true))]);
+    host.hear(100);
+    let code = host.code.clone();
+    let mut spies: Vec<Raw> = (100..112).map(|i| Raw::login(addr, i)).collect();
+    // Codes that are none, and a match too young: no turn of it gets out, however often somebody asks.
+    for (i, c) in [String::new(), "\u{1F600}".repeat(50), "ABCDE".into(), code.clone()].into_iter().enumerate() { spies[0].ask(i as u32 + 1, LobbyReq::Watch(c)) }
+    spies[0].hear(200);
+    assert_eq!((spies[0].turn, spies[0].log.len()), (0, 0));
+    while host.turn < 70 { host.play(vec![]); host.hear(50); }
+    for s in &mut spies { for _ in 0..3 { s.ask(9, LobbyReq::Watch(code.clone())); s.hear(20); } }
+    for s in &mut spies { s.play(vec![(1, Command::Resign)]); s.hear(60); }
+    // Eight from one home, and not one more.
+    assert_eq!(spies.iter().filter(|s| s.turn > 0).count(), 8);
+    host.play(vec![]);
+    host.hear(100);
+    assert!(spies.iter().all(|s| s.turn + 50 <= host.turn), "{} against {:?}", host.turn, spies.iter().map(|s| s.turn).collect::<Vec<_>>());
+    assert!(host.log.iter().all(|e| e.2 != Command::Resign));
 }

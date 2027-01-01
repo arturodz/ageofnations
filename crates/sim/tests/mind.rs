@@ -2,7 +2,7 @@
 use sim::{forecast::*, *};
 
 fn world(seed: u64, seats: &[(u8, u8, u8)]) -> World {
-    World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed, pop: 200, seats: seats.iter().map(|&(civ, team, ai)| Seat { civ, team, ai, boost: 0 }).collect() })
+    World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed, pop: 200, seats: seats.iter().map(|&(civ, team, ai)| Seat { civ, team, ai, boost: 0 }).collect() })
 }
 fn town(w: &World, p: u8) -> (i32, i32) { w.iter().find(|e| e.owner == p && e.kind == Kind::TownCenter).map(|e| (e.x, e.y)).unwrap() }
 fn squad(w: &mut World, p: u8, k: Kind, n: i32, at: (i32, i32)) -> Vec<u32> { (0..n).map(|i| w.add_unit(p, k, at.0 + i % 6 * 700, at.1 + i / 6 * 700)).collect() }

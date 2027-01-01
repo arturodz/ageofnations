@@ -3,7 +3,7 @@ use sim::*;
 
 /// Two allies (0 and 1) of different peoples against a third player.
 fn world() -> World {
-    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 5, pop: 200, seats: [0, 0, 1].iter().enumerate().map(|(i, &team)| Seat { civ: i as u8, team, ai: 0, boost: 0 }).collect() });
+    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 5, pop: 200, seats: [0, 0, 1].iter().enumerate().map(|(i, &team)| Seat { civ: i as u8, team, ai: 0, boost: 0 }).collect() });
     w.vis.iter_mut().for_each(|v| v.fill(1));
     run(&mut w, 30);
     for p in &mut w.players { p.res = [5000; 4]; p.age = 2 }
@@ -155,4 +155,32 @@ fn a_side_of_guests_has_lost() {
     destroy(&mut w, 1);
     run(&mut w, 20);
     assert!(!w.players[0].alive && !w.players[1].alive && w.over == Some(1), "{:?}", w.over);
+}
+
+#[test]
+fn embassies_share_ground_and_learning() {
+    let mut w = world();
+    let tech = |n: &str| TECHS.iter().position(|t| t.name == n).unwrap();
+    beside(&mut w, 0, Kind::Embassy, 1);
+    let id = w.iter().find(|e| e.kind == Kind::Embassy).unwrap().id;
+    w.get_mut(id).unwrap().host = 2;
+    (w.players[0].eco.home_atk, w.players[1].eco.home_hp) = (8, 10);
+    let (_, x, y) = town(&w, 1);
+    let man = w.add_unit(0, Kind::Militia, x + 4 * FP, y);
+    run(&mut w, 1);
+    let edge = |w: &World| { let e = w.edge(w.get(man).unwrap()); (e.hp, e.atk) };
+    assert_eq!(edge(&w), (5, 0), "a guest gets half");
+    w.players[0].eco.concord = 1;
+    assert_eq!(edge(&w), (10, 0));
+    w.players[0].eco.abroad = 1;
+    assert_eq!(edge(&w), (10, 8));
+    let (loom, full) = (tech("Double-Bit Axe"), w.players[0].price(tech("Double-Bit Axe")));
+    w.grant(0, tech("Exchange of Scholars"));
+    w.players[1].done.add(loom);
+    run(&mut w, 1);
+    assert_eq!(w.players[0].price(loom), full.map(|c| c * 80 / 100));
+    // All of it ends with the embassy.
+    w.step(&[(0, Command::Delete { ids: vec![id] })]);
+    run(&mut w, 2);
+    assert_eq!(w.players[0].price(loom), full);
 }

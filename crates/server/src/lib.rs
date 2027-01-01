@@ -4,7 +4,7 @@
 mod store;
 
 use net::{account::Key, *};
-use sim::{Command, MapKind, Seat, Setup, Size, CIVS, RANKED};
+use sim::{Command, MapKind, Rules, Seat, Setup, Size, CIVS};
 use std::{
     collections::{hash_map::RandomState, BTreeMap, HashMap},
     hash::{BuildHasher, Hash},
@@ -17,12 +17,27 @@ use std::{
 /// A people for whoever has not chosen one.
 fn draw_lot() -> u8 { (random() % CIVS.len() as u64) as u8 }
 
+/// One of the maps that the fewest players have struck out.
+fn draw_map(bans: &[u16], lot: u64) -> MapKind {
+    let against = |i: usize| bans.iter().filter(|b| **b >> i & 1 == 1).count();
+    let least = (0..POOL.len()).map(against).min().unwrap();
+    let left: Vec<usize> = (0..POOL.len()).filter(|i| against(*i) == least).collect();
+    POOL[left[lot as usize % left.len()]]
+}
+
 const TURN: Duration = Duration::from_millis(TURN_MS);
 const SLOWER: &str = "Too many tries. Wait a minute, then try again.";
 const OFFLINE: Duration = Duration::from_secs(5);
 const FORGET: Duration = Duration::from_secs(120);
 const ABANDONED: Duration = Duration::from_secs(300);
-const FINISHED: Duration = Duration::from_secs(60);
+/// How long a finished match stays, for talk and a rematch; those who watch it late see its end as well.
+const FINISHED: Duration = Duration::from_secs(120);
+/// How far behind a match those who watch it are, in turns. They see everything, and this is what makes it useless to a player.
+const BEHIND: u32 = 3600;
+/// Who may watch: in one match, from one home, and on the whole server. Each one costs as much traffic as a player.
+const MAX_WATCHERS: usize = 20;
+const MAX_WATCHERS_PER_HOME: usize = 8;
+const MAX_WATCHING: usize = 200;
 const MAX_ROOMS: usize = 2000;
 const MAX_SESSIONS: usize = 20_000;
 /// Players from one address, so that no single machine can fill the server.
@@ -101,7 +116,7 @@ struct Session {
     told: Instant,
     req_ack: u32,
     room: Option<String>,
-    queue: Option<(Mode, u8, Instant)>,
+    queue: Option<(Mode, u8, u16, Instant)>,
     error: String,
     /// When everything this player said is paid for.
     talk: Instant,
@@ -115,7 +130,7 @@ struct Session {
     winner: Option<u8>,
 }
 
-struct Slot { name: String, civ: u8, team: u8, ai: u8, boost: u8, token: Option<u64> }
+struct Slot { name: String, civ: u8, team: u8, ai: u8, boost: u8, token: Option<u64>, again: bool }
 
 struct Halt { seat: u8, since: Instant, resume: Option<Instant> }
 
@@ -123,6 +138,7 @@ struct Room {
     map: MapKind,
     size: Size,
     pop: u16,
+    rules: Rules,
     slots: Vec<Slot>,
     /// Who each human is, with team and name, for rating the result even if someone left.
     players: Vec<(u64, u8, String)>,
@@ -141,6 +157,7 @@ struct Room {
     desync: bool,
     active: Instant,
     finished: Option<Instant>,
+    watchers: Vec<u64>,
 }
 
 pub struct Server {
@@ -149,7 +166,8 @@ pub struct Server {
     by_who: HashMap<u64, u64>,
     rooms: HashMap<String, Room>,
     store: store::Store,
-    best: Vec<Best>,
+    /// Ranked matches far enough on to be watched.
+    running: Vec<Running>,
     gate: Option<Gate>,
     /// What the list of servers shows.
     name: String,
@@ -161,6 +179,7 @@ pub struct Server {
     seq: u32,
     pub longest_pause: Duration,
     pub lead_in: Duration,
+    pub behind: u32,
 }
 
 /// New invite codes for the server that keeps this file, which may be running: nothing is written.
@@ -175,8 +194,7 @@ impl Server {
     /// Fails if there is a file that cannot be read: starting without it would write over everyone's ratings.
     pub fn new(sock: UdpSocket, file: Option<PathBuf>) -> io::Result<Server> {
         let store = store::Store::open(file)?;
-        let best = store.best();
-        Ok(Server { sock, sessions: HashMap::new(), by_who: HashMap::new(), rooms: HashMap::new(), store, best, gate: None, name: String::new(), online: 0, infos: Meter::new(Duration::from_millis(100), 50), key: RandomState::new(), seq: 0, longest_pause: LONGEST_PAUSE, lead_in: LEAD_IN })
+        Ok(Server { sock, sessions: HashMap::new(), by_who: HashMap::new(), rooms: HashMap::new(), store, running: vec![], gate: None, name: String::new(), online: 0, infos: Meter::new(Duration::from_millis(100), 50), key: RandomState::new(), seq: 0, longest_pause: LONGEST_PAUSE, lead_in: LEAD_IN, behind: BEHIND })
     }
     pub fn named(mut self, name: &str) -> Server { self.name = clean(name, 24); self }
     /// Only people with an account get in, and with `invited` making one takes a code. `known_as`: see `Gate`.
@@ -247,7 +265,7 @@ impl Server {
                 if cookie != self.key.hash_one(from) { return }
                 return self.enter(from, session, &name, &address, nonce, new, &invite, &sig);
             }
-            ToServer::Lobby { token, .. } | ToServer::Play { token, .. } | ToServer::Bye { token } | ToServer::Top { token } => token,
+            ToServer::Lobby { token, .. } | ToServer::Play { token, .. } | ToServer::Bye { token } | ToServer::Top { token, .. } | ToServer::Matches { token } => token,
         };
         // Unknown tokens get no answer, so forged packets cannot be bounced off this server.
         let Some(s) = self.sessions.get_mut(&token) else {
@@ -304,7 +322,8 @@ impl Server {
                 s.queue = None;
                 if s.room.as_ref().is_some_and(|c| self.rooms.get(c).is_some_and(|r| r.game.is_none())) { self.leave(token) }
             }
-            ToServer::Top { .. } => self.send(from, &ToClient::Top(self.best.clone())),
+            ToServer::Top { from: place, .. } => { let who = s.who; self.send(from, &self.store.best(place, who)) }
+            ToServer::Matches { .. } => self.send(from, &ToClient::Matches(self.running.clone())),
             ToServer::Hello { .. } | ToServer::Info { .. } | ToServer::Salt { .. } | ToServer::Enter { .. } => {}
         }
     }
@@ -399,6 +418,7 @@ impl Server {
         if let Some(room) = s.room.as_ref().and_then(|c| self.rooms.get_mut(c)) {
             for x in room.slots.iter_mut().filter(|x| x.token == Some(old)) { x.token = Some(token) }
             if room.host == old { room.host = token }
+            for w in room.watchers.iter_mut().filter(|w| **w == old) { *w = token }
         }
         self.by_who.insert(s.who, token);
         self.sessions.insert(token, s);
@@ -408,7 +428,7 @@ impl Server {
     fn lobby(&mut self, token: u64, r: LobbyReq) -> Result<(), &'static str> {
         let s = &self.sessions[&token];
         let (name, code) = (s.name.clone(), s.room.clone());
-        let new_slot = |civ: u8, team: u8| Slot { name: name.clone(), civ: civ.min(CIVS.len() as u8 - 1), team, ai: 0, boost: 0, token: Some(token) };
+        let new_slot = |civ: u8, team: u8| Slot { name: name.clone(), civ: civ.min(CIVS.len() as u8 - 1), team, ai: 0, boost: 0, token: Some(token), again: false };
         match r {
             LobbyReq::Create { map, pop } => {
                 self.leave(token);
@@ -433,12 +453,28 @@ impl Server {
                 self.sessions.get_mut(&token).unwrap().room = Some(c);
                 return Ok(());
             }
-            LobbyReq::Quick { mode, civ } => {
+            LobbyReq::Quick { mode, civ, bans } => {
+                if bans >> POOL.len() != 0 || bans.count_ones() > BANS { return Err("You can strike out three maps at most.") }
                 self.leave(token);
-                self.sessions.get_mut(&token).unwrap().queue = Some((mode, civ, Instant::now()));
+                self.sessions.get_mut(&token).unwrap().queue = Some((mode, civ, bans, Instant::now()));
                 return Ok(());
             }
             LobbyReq::Leave => { self.leave(token); return Ok(()) }
+            LobbyReq::Watch(c) => {
+                let c = c.trim().to_uppercase();
+                let room = self.rooms.get(&c).filter(|r| r.game.is_some()).ok_or("No match under way has that code.")?;
+                if code.as_ref() == Some(&c) { return if room.watchers.contains(&token) { Ok(()) } else { Err("You are playing in that match.") } }
+                if room.turn < self.behind { return Err("A match can be watched from its third minute on.") }
+                let near = home(s.addr);
+                let all = self.rooms.values().flat_map(|r| &r.watchers);
+                if room.watchers.len() >= MAX_WATCHERS || all.clone().count() >= MAX_WATCHING || all.filter(|t| self.sessions.get(t).is_some_and(|s| home(s.addr) == near)).count() >= MAX_WATCHERS_PER_HOME { return Err("Too many are watching already.") }
+                self.leave(token);
+                self.rooms.get_mut(&c).ok_or("No match under way has that code.")?.watchers.push(token);
+                let s = self.sessions.get_mut(&token).unwrap();
+                s.room = Some(c);
+                s.begin();
+                return Ok(());
+            }
             _ => {}
         }
         let room = code.and_then(|c| self.rooms.get_mut(&c)).ok_or("You are not in a game.")?;
@@ -472,6 +508,12 @@ impl Server {
             if room.halt(me, *on)? { self.tell_others(token) }
             return Ok(());
         }
+        if let (LobbyReq::Rematch(on), true) = (&r, playing) {
+            if self.sessions[&token].winner.is_none() { return Err("The match is not over yet.") }
+            // The others hear of it with their next snapshot: told at once, going back and forth would have the server send without end.
+            room.slots[me].again = *on;
+            return Ok(());
+        }
         if playing { return Err("The game has already started.") }
         let civs = CIVS.len() as u8;
         let host = room.host == token;
@@ -483,7 +525,7 @@ impl Server {
                 if room.slots.len() >= MAX_SEATS { return Err("The game is full.") }
                 let team = (0..8).find(|t| room.slots.iter().all(|s| s.team != *t)).unwrap_or(1);
                 let level = level.clamp(1, 3);
-                room.slots.push(Slot { name: ["Easy", "Standard", "Hard"][level as usize - 1].to_string() + " computer", civ: draw_lot(), team, ai: level, boost: 0, token: None });
+                room.slots.push(Slot { name: ["Easy", "Standard", "Hard"][level as usize - 1].to_string() + " computer", civ: draw_lot(), team, ai: level, boost: 0, token: None, again: false });
             }
             LobbyReq::RemoveSeat(i) if (i as usize) < room.slots.len() && i as usize != me => {
                 let gone = room.slots.remove(i as usize);
@@ -492,7 +534,7 @@ impl Server {
             LobbyReq::SeatCiv { seat, civ } if civ < civs => if let Some(s) = room.slots.get_mut(seat as usize).filter(|s| s.ai > 0) { s.civ = civ },
             LobbyReq::SeatTeam { seat, team } if (team as usize) < MAX_SEATS => if let Some(s) = room.slots.get_mut(seat as usize) { s.team = team },
             LobbyReq::SeatBoost { seat, boost } if boost <= sim::data::BOOST && boost % 5 == 0 => if let Some(s) = room.slots.get_mut(seat as usize) { s.boost = boost },
-            LobbyReq::Rules { map, size, pop } => (room.map, room.size, room.pop) = (map, size, pop.clamp(50, sim::MAX_POP as u16)),
+            LobbyReq::Rules { map, size, pop, rules } if rules.valid() => (room.map, room.size, room.pop, room.rules) = (map, size, pop.clamp(50, sim::MAX_POP as u16), rules),
             LobbyReq::Start => {
                 if room.slots.iter().all(|s| s.team == room.slots[0].team) { return Err("Put players on at least two teams.") }
                 room.start(self.lead_in);
@@ -523,6 +565,7 @@ impl Server {
         s.queue = None;
         let Some(code) = s.room.take() else { return };
         let Some(room) = self.rooms.get_mut(&code) else { return };
+        room.watchers.retain(|w| *w != token);
         if room.game.is_some() {
             // Walking out of a running match is a resignation.
             if let Some(i) = room.slots.iter().position(|x| x.token == Some(token)) {
@@ -534,7 +577,8 @@ impl Server {
         }
         match room.slots.iter().find_map(|x| x.token) {
             Some(t) => if room.host == token { room.host = t },
-            None => { self.rooms.remove(&code); }
+            // Those who watch are still on their way to the end.
+            None => if room.watchers.is_empty() { self.rooms.remove(&code); },
         }
     }
 
@@ -565,10 +609,22 @@ impl Server {
                 if s.heard.elapsed() > OFFLINE { continue }
                 let mut from = s.entries.min(room.log.len() as u32);
                 for _ in 0..BURST {
-                    let (m, next) = room.turns(from, s, online);
+                    let (m, next) = room.turns(from, s, online, room.turn, room.log.len());
                     let _ = self.sock.send_to(&encode(&m), s.addr);
                     from = next;
                     if from as usize >= room.log.len() { break }
+                }
+            }
+            // The same for who watches, but only of what is long past.
+            let past = room.turn.saturating_sub(self.behind);
+            let end = room.log.partition_point(|e| e.0 < past);
+            for s in room.watchers.iter().filter_map(|t| self.sessions.get(t)).filter(|s| s.heard.elapsed() < OFFLINE) {
+                let mut from = s.entries.min(end as u32);
+                for _ in 0..2 {
+                    let (m, next) = room.turns(from, s, online, past, end);
+                    let _ = self.sock.send_to(&encode(&m), s.addr);
+                    from = next;
+                    if from as usize >= end { break }
                 }
             }
         }
@@ -581,12 +637,12 @@ impl Server {
         self.seq += 1;
         let s = &self.sessions[&token];
         let room = s.room.as_ref().and_then(|c| Some((c, self.rooms.get(c)?))).map(|(code, r)| RoomView {
-            code: code.clone(), map: r.map, size: r.size, pop: r.pop, ranked: r.ranked, host: r.host == token, chat: r.heard_by(token), game: r.game.clone(),
+            code: code.clone(), map: r.map, size: r.size, pop: r.pop, rules: r.rules, ranked: r.ranked, host: r.host == token, chat: if r.watchers.contains(&token) { vec![] } else { r.heard_by(token) }, watch: r.watchers.contains(&token), game: r.game.clone(),
             me: r.slots.iter().position(|x| x.token == Some(token)).unwrap_or(0) as u8,
             seats: r.slots.iter().map(|x| SeatView {
                 name: x.name.clone(), civ: x.civ, team: x.team, ai: x.ai, boost: x.boost,
                 online: x.ai > 0 || x.token.and_then(|t| self.sessions.get(&t)).is_some_and(|s| s.heard.elapsed() < OFFLINE),
-                ping: x.token.and_then(|t| self.sessions.get(&t)).map_or(0, |s| s.ping),
+                ping: x.token.and_then(|t| self.sessions.get(&t)).map_or(0, |s| s.ping), again: x.again,
             }).collect(),
             pauses: r.slots.iter().position(|x| x.token == Some(token)).map_or(0, |i| PAUSES - r.pauses[i]),
             pause: r.pause.as_ref().map(|p| Pause {
@@ -596,7 +652,7 @@ impl Server {
         });
         let mut m = ToClient::Lobby {
             seq: self.seq, ack: s.req_ack, clock: s.echo(), rating: self.store.rating(s.who),
-            waiting: s.queue.map_or(0, |q| q.2.elapsed().as_secs().min(9998) as u16 + 1), room, error: s.error.clone(),
+            waiting: s.queue.map_or(0, |q| q.3.elapsed().as_secs().min(9998) as u16 + 1), room, error: s.error.clone(),
         };
         // Old chat gives way: in some scripts five long lines would not fit in a packet.
         while encode(&m).len() > PACKET {
@@ -612,20 +668,20 @@ impl Server {
     fn matchmake(&mut self) {
         for (mode, need) in [(Mode::Duel, 2), (Mode::Teams, 4)] {
             loop {
-                let mut q: Vec<(i32, u64, u8, u64)> = self.sessions.iter()
+                let mut q: Vec<(i32, u64, u8, u64, u16)> = self.sessions.iter()
                     .filter(|(_, s)| s.heard.elapsed() < OFFLINE)
-                    .filter_map(|(t, s)| s.queue.filter(|q| q.0 == mode).map(|q| (self.store.rating(s.who), *t, q.1, q.2.elapsed().as_secs())))
+                    .filter_map(|(t, s)| s.queue.filter(|q| q.0 == mode).map(|q| (self.store.rating(s.who), *t, q.1, q.3.elapsed().as_secs(), q.2)))
                     .collect();
                 q.sort_unstable();
                 let Some(g) = q.windows(need).find(|w| (w[need - 1].0 - w[0].0) as u64 <= 100 + 15 * w.iter().map(|p| p.3).max().unwrap_or(0)) else { break };
                 let g = g.to_vec();
-                let mut room = Room::new(RANKED[random() as usize % 3], 200, g[0].1);
+                let mut room = Room::new(draw_map(&g.iter().map(|p| p.4).collect::<Vec<_>>(), random()), 200, g[0].1);
                 room.ranked = true;
                 for (i, p) in g.iter().enumerate() {
                     // Strongest and weakest play together.
                     let team = if need == 2 { i as u8 } else { (i == 1 || i == 2) as u8 };
                     let civ = if p.2 as usize >= CIVS.len() { draw_lot() } else { p.2 };
-                    room.slots.push(Slot { name: self.sessions[&p.1].name.clone(), civ, team, ai: 0, boost: 0, token: Some(p.1) });
+                    room.slots.push(Slot { name: self.sessions[&p.1].name.clone(), civ, team, ai: 0, boost: 0, token: Some(p.1), again: false });
                 }
                 room.start(self.lead_in);
                 room.players = room.slots.iter().filter_map(|s| Some((self.sessions[&s.token?].who, s.team, s.name.clone()))).collect();
@@ -644,6 +700,7 @@ impl Server {
 
     /// Settles finished matches and forgets what nobody needs.
     fn sweep(&mut self) {
+        let mut settled = false;
         for room in self.rooms.values_mut().filter(|r| r.game.is_some() && r.finished.is_none()) {
             // Everyone still here has to agree on the winner.
             let votes: Vec<Option<u8>> = room.slots.iter().filter_map(|s| s.token).filter_map(|t| self.sessions.get(&t)).filter(|s| s.heard.elapsed() < OFFLINE).map(|s| s.winner).collect();
@@ -652,27 +709,66 @@ impl Server {
             room.finished = Some(Instant::now());
             if !room.ranked || room.desync { continue }
             self.store.settle(&room.players, win);
-            self.best = self.store.best();
+            settled = true;
         }
+        if settled { self.store.rank() }
+        self.rematch();
+        self.list();
         // A day: the other computer may have been asleep.
         if let Some(g) = &mut self.gate { g.ousted.retain(|_, o| o.1.elapsed() < Duration::from_secs(86_400)) }
         self.store.save();
         self.online = self.sessions.values().filter(|s| s.heard.elapsed() < OFFLINE).count() as u16;
         let dead: Vec<String> = self.rooms.iter()
-            .filter(|(_, r)| r.finished.is_some_and(|f| f.elapsed() > FINISHED) || (r.game.is_some() && r.active.elapsed() > ABANDONED))
+            .filter(|(_, r)| r.finished.is_some_and(|f| f.elapsed() > FINISHED + if r.watchers.is_empty() { Duration::ZERO } else { TURN * self.behind }) || (r.game.is_some() && r.active.elapsed() > ABANDONED))
             .map(|(c, _)| c.clone()).collect();
         for c in dead {
             self.rooms.remove(&c);
             for s in self.sessions.values_mut() { if s.room.as_ref() == Some(&c) { s.room = None } }
         }
-        let gone: Vec<u64> = self.sessions.iter().filter(|(_, s)| {
-            let playing = s.room.as_ref().and_then(|c| self.rooms.get(c)).is_some_and(|r| r.game.is_some());
+        let gone: Vec<u64> = self.sessions.iter().filter(|(t, s)| {
+            let playing = s.room.as_ref().and_then(|c| self.rooms.get(c)).is_some_and(|r| r.game.is_some() && r.slots.iter().any(|x| x.token == Some(**t)));
             s.heard.elapsed() > FORGET && !playing
         }).map(|(t, _)| *t).collect();
         for t in gone {
             self.leave(t);
             if let Some(s) = self.sessions.remove(&t) { self.by_who.remove(&s.who); }
         }
+    }
+
+    /// Opens the lobby again for those who have all agreed to another match. It is no longer a ranked one, or two friends could pass rating to each other.
+    fn rematch(&mut self) {
+        let here = |x: &Slot| x.ai > 0 || x.token.and_then(|t| self.sessions.get(&t)).is_some_and(|s| s.heard.elapsed() < OFFLINE);
+        let ready: Vec<String> = self.rooms.iter().filter(|(_, r)| {
+            let mut stay = r.slots.iter().filter(|x| here(x));
+            r.finished.is_some() && stay.clone().any(|x| x.again) && stay.clone().count() > 1 && stay.all(|x| x.again || x.ai > 0)
+        }).map(|(c, _)| c.clone()).collect();
+        for code in ready {
+            let mut old = self.rooms.remove(&code).unwrap();
+            let (stay, gone): (Vec<Slot>, Vec<Slot>) = std::mem::take(&mut old.slots).into_iter().partition(|x| x.ai > 0 || x.token.and_then(|t| self.sessions.get(&t)).is_some_and(|s| s.heard.elapsed() < OFFLINE));
+            for t in gone.iter().filter_map(|x| x.token) { if let Some(s) = self.sessions.get_mut(&t) { s.room = None } }
+            let host = stay.iter().filter_map(|x| x.token).find(|t| *t == old.host).or(stay.iter().find_map(|x| x.token)).unwrap();
+            let mut room = Room::new(old.map, old.pop, host);
+            (room.size, room.rules, room.chat, room.said) = (old.size, old.rules, std::mem::take(&mut old.chat), old.said);
+            room.slots = stay.into_iter().map(|x| Slot { again: false, ..x }).collect();
+            // Seats may have moved up, and only what everybody heard goes on being read.
+            room.chat.retain(|c| !c.2.allies);
+            self.rooms.insert(code, room);
+            if old.watchers.is_empty() { continue }
+            let code = self.new_code();
+            for w in &old.watchers { if let Some(s) = self.sessions.get_mut(w) { s.room = Some(code.clone()) } }
+            self.rooms.insert(code, old);
+        }
+    }
+
+    /// The matches anybody may watch, the best players first, as many as fit in a packet.
+    fn list(&mut self) {
+        let mut all: Vec<Running> = self.rooms.iter().filter(|(_, r)| r.ranked && r.game.is_some() && r.finished.is_none() && r.turn >= self.behind).map(|(c, r)| Running {
+            code: c.clone(), map: r.map, minutes: (r.turn / 1200).min(9999) as u16, players: r.players.iter().map(|(who, team, name)| (name.clone(), self.store.rating(*who), *team)).collect(),
+        }).collect();
+        all.sort_by_key(|r| (-r.players.iter().map(|p| p.1).sum::<i32>() / r.players.len().max(1) as i32, r.code.clone()));
+        all.truncate(8);
+        while encode(&ToClient::Matches(all.clone())).len() > PACKET { all.pop(); }
+        self.running = all;
     }
 }
 
@@ -685,8 +781,8 @@ impl Session {
 impl Room {
     fn new(map: MapKind, pop: u16, host: u64) -> Room {
         Room {
-            map, size: Size::Standard, pop: pop.clamp(50, sim::MAX_POP as u16), slots: vec![], players: vec![], host, ranked: false, chat: vec![], said: 0, game: None, turn: 0, pause: None, pauses: [0; MAX_SEATS], log: vec![],
-            hashes: BTreeMap::new(), desync: false, active: Instant::now(), finished: None,
+            map, size: Size::Standard, pop: pop.clamp(50, sim::MAX_POP as u16), rules: Rules::default(), slots: vec![], players: vec![], host, ranked: false, chat: vec![], said: 0, game: None, turn: 0, pause: None, pauses: [0; MAX_SEATS], log: vec![],
+            hashes: BTreeMap::new(), desync: false, active: Instant::now(), finished: None, watchers: vec![],
         }
     }
 
@@ -696,7 +792,7 @@ impl Room {
         teams.sort_unstable();
         teams.dedup();
         self.game = Some(Setup {
-            map: self.map, size: self.size, seed: random() >> 1, pop: self.pop,
+            map: self.map, size: self.size, rules: if self.ranked { Rules::default() } else { self.rules }, seed: random() >> 1, pop: self.pop,
             seats: self.slots.iter().map(|s| Seat { civ: s.civ, team: teams.iter().position(|t| *t == s.team).unwrap() as u8, ai: s.ai, boost: s.boost }).collect(),
         });
         let now = Instant::now();
@@ -733,18 +829,18 @@ impl Room {
         v
     }
 
-    /// One packet of the log from entry `from`, and where the next one starts.
-    fn turns(&self, from: u32, s: &Session, online: u8) -> (ToClient, u32) {
+    /// One packet of the log from entry `from`, and where the next one starts. `now` and `end` are how far the match and its log are to be told.
+    fn turns(&self, from: u32, s: &Session, online: u8, now: u32, end: usize) -> (ToClient, u32) {
         let mut size = 40;
         let mut entries = vec![];
-        for e in &self.log[from as usize..] {
+        for e in &self.log[from as usize..end] {
             size += encode(e).len();
             if size > PACKET && !entries.is_empty() { break }
             entries.push(e.clone());
         }
         let next = from + entries.len() as u32;
         // Cut short: only turns before the first missing entry are known to be complete.
-        let turn = self.log.get(next as usize).map_or(self.turn, |e| e.0);
+        let turn = self.log[..end].get(next as usize).map_or(now, |e| e.0);
         (ToClient::Turns { first: from, entries, upto: next, turn, ack: s.cmd_ack, clock: s.echo(), online, desync: self.desync }, next)
     }
 }
@@ -752,13 +848,38 @@ impl Room {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sim::{Act, Kind, Rng, Shape, Stance, World, ALL};
+    use sim::{Act, Kind, Rng, Shape, Stance, World, ALL, RANKED};
+
+    #[test]
+    fn the_list_of_matches_fits_in_a_packet_and_shows_only_what_may_be_watched() {
+        let mut s = Server::new(UdpSocket::bind("127.0.0.1:0").unwrap(), None).unwrap();
+        for i in 0..30u64 {
+            let mut r = Room::new(MapKind::Plains, 200, 1);
+            for p in 0..4 { r.slots.push(Slot { name: "x".into(), civ: 0, team: p % 2, ai: 0, boost: 0, token: None, again: false }) }
+            r.start(Duration::ZERO);
+            r.players = (0..4).map(|p| (i * 4 + p, p as u8 % 2, "\u{10000}".repeat(20))).collect();
+            (r.ranked, r.turn) = (i % 3 > 0, if i % 3 == 1 { BEHIND } else { BEHIND - 1 });
+            s.rooms.insert(format!("R{i:04}"), r);
+        }
+        s.list();
+        assert!(!s.running.is_empty() && encode(&ToClient::Matches(s.running.clone())).len() <= PACKET);
+        assert!(s.running.iter().all(|r| s.rooms[&r.code].ranked && s.rooms[&r.code].turn >= BEHIND));
+    }
+
+    #[test]
+    fn maps_are_drawn_from_what_is_left() {
+        let drawn = |bans: &[u16]| -> Vec<usize> { let mut v: Vec<usize> = (0..900).map(|i| POOL.iter().position(|m| *m == draw_map(bans, i)).unwrap()).collect(); v.sort(); v.dedup(); v };
+        assert_eq!(drawn(&[0, 0]), (0..9).collect::<Vec<_>>());
+        assert_eq!(drawn(&[0b111, 0b111000]), [6, 7, 8]);
+        // Four players can strike out everything; then the least unwanted are left.
+        assert_eq!(drawn(&[0b111, 0b111000, 0b111000000, 0b11]), [2, 3, 4, 5, 6, 7, 8]);
+    }
 
     /// Every player's machine runs what the server lets through, so one bad command would end the match for all.
     #[test]
     fn no_relayed_command_can_crash_a_game() {
         for seed in 1..=6 {
-            let mut w = World::new(&Setup { map: RANKED[seed as usize % 3], size: Default::default(), seed, pop: 200, seats: (0..4).map(|i| Seat { civ: i, team: i % 2, ai: i / 2, boost: 0 }).collect() });
+            let mut w = World::new(&Setup { map: RANKED[seed as usize % 3], size: Default::default(), rules: Rules { victory: sim::VICTORIES[seed as usize % 4], start: sim::STARTS[seed as usize % 6] }, seed, pop: 200, seats: (0..4).map(|i| Seat { civ: i, team: i % 2, ai: i / 2, boost: 0 }).collect() });
             let mut r = Rng::new(seed);
             for p in &mut w.players { p.res = [100_000; 4]; p.age = 3 }
             for _ in 0..4000 {
@@ -773,8 +894,8 @@ mod tests {
                     let byte = if r.below(2) == 0 { r.below(8) } else { r.below(256) } as u8;
                     let queued = r.below(2) == 0;
                     let c = match r.below(19) {
-                        0..=3 => Command::Order { ids, queued, act: match r.below(10) {
-                            9 => Act::Scatter,
+                        0..=3 => Command::Order { ids, queued, act: match r.below(12) {
+                            9 => Act::Scatter, 10 => Act::Unload { x: at.0.saturating_mul(1024), y: at.1.saturating_mul(1024) }, 11 => Act::Relic(byte),
                             0 => Act::Move { x: at.0.saturating_mul(1024), y: at.1.saturating_mul(1024), fx: any(&mut r), fy: any(&mut r), attack: queued, width: any(&mut r) },
                             1 => Act::Target(id), 2 => Act::Gather(any(&mut r) as u32), 3 => Act::Stop, 4 => Act::Stance([Stance::Aggressive, Stance::Defensive, Stance::Hold, Stance::Passive][byte as usize % 4]), 5 => Act::Enter(id),
                             6 => Act::Patrol { x: at.0.saturating_mul(1024), y: at.1.saturating_mul(1024), side: at.0.saturating_mul(1024) }, 7 => Act::Form([Shape::Line, Shape::Box, Shape::Loose][byte as usize % 3]), _ => Act::Capture(queued),

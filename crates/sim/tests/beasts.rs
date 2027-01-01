@@ -2,7 +2,7 @@
 use sim::*;
 
 fn world(map: MapKind, size: Size, players: u8, seed: u64, ai: u8) -> World {
-    World::new(&Setup { map, size, seed, pop: 200, seats: (0..players).map(|i| Seat { civ: i, team: i, ai, boost: 0 }).collect() })
+    World::new(&Setup { map, size, rules: Default::default(), seed, pop: 200, seats: (0..players).map(|i| Seat { civ: i, team: i, ai, boost: 0 }).collect() })
 }
 fn run(w: &mut World, n: u32) { for _ in 0..n { w.step(&[]) } }
 fn order(w: &mut World, ids: &[u32], act: Act) { w.step(&[(0, Command::Order { ids: ids.to_vec(), act, queued: false })]) }
@@ -99,7 +99,7 @@ fn game_runs_when_one_of_it_is_struck() {
 #[test]
 fn a_boar_is_too_much_for_one_and_easy_for_a_party() {
     for (kind, few, many) in [(Kind::Boar, 1, 4), (Kind::Elephant, 3, 14)] {
-        let (mut w, men, prey) = hunt(kind, few);
+        let (mut w, men, _) = hunt(kind, few);
         run(&mut w, 1200);
         assert!(men.iter().any(|&m| w.get(m).is_none()), "{kind:?}: {few} came away unhurt");
         let (mut w, men, prey) = hunt(kind, many);
@@ -188,7 +188,7 @@ fn computers_hunt_and_everybody_computes_the_same_match() {
 /// A saved match is its setup and every order since; loading plays them again.
 #[test]
 fn a_match_saved_in_the_middle_of_a_hunt_goes_on_the_same() {
-    let setup = Setup { map: MapKind::Rift, size: Size::Standard, seed: 4, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: i * 3, boost: 0 }).collect() };
+    let setup = Setup { map: MapKind::Rift, size: Size::Standard, rules: Default::default(), seed: 4, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: i * 3, boost: 0 }).collect() };
     let mut w = World::new(&setup);
     let men: Vec<u32> = w.iter().filter(|e| e.owner == 0 && e.kind == Kind::Villager).map(|e| e.id).collect();
     let home = w.get(men[0]).map(|e| (e.x, e.y)).unwrap();
@@ -204,4 +204,16 @@ fn a_match_saved_in_the_middle_of_a_hunt_goes_on_the_same() {
     while again.tick < w.tick { let now: Vec<_> = log.iter().filter(|l| l.0 == again.tick).map(|l| l.1.clone()).collect(); again.step(&now) }
     for w in [&mut w, &mut again] { run(w, 1500) }
     assert_eq!(w.hash(), again.hash());
+}
+
+#[test]
+fn whoever_rides_past_strays_takes_them_along() {
+    let (mut w, x, y) = field();
+    let stray = w.add_unit(NOBODY, Kind::Sheep, x, y + 4 * FP);
+    let far = w.add_unit(NOBODY, Kind::Sheep, x, y + 12 * FP);
+    let scout = w.add_unit(0, Kind::Scout, x - 10 * FP, y);
+    order(&mut w, &[scout], Act::Move { x: x + 10 * FP, y, fx: 0, fy: 0, attack: false, width: 0 });
+    run(&mut w, 300);
+    assert!(w.get(scout).unwrap().x > x + 8 * FP, "he never stopped for it");
+    assert_eq!((w.get(stray).unwrap().owner, w.get(far).unwrap().owner), (0, NOBODY));
 }

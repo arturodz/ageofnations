@@ -1,0 +1,1840 @@
+# English|Español (México). {} stands for whatever changes; {0} and {1} in the translation change the order.
+# Words that stay as they are
+Age of Nations|Age of Nations
+{} AI|{} (IA)
+Resources|Recursos
+# People and animals
+Villager|Aldeano
+Militia|Milicia
+Spearman|Lancero
+Archer|Arquero
+Skirmisher|Hostigador
+Scout Cavalry|Caballería exploradora
+Knight|Caballero
+Camel Rider|Jinete de camello
+Horse Archer|Arquero a caballo
+Battering Ram|Ariete
+Mangonel|Mangana
+Trebuchet|Trabuquete
+Longbowman|Arquero de arco largo
+Francisca Thrower|Lanzador de franciscas
+Cataphract|Catafracto
+Mangudai|Mangudai
+Berserk|Berserker
+Mamluk|Mameluco
+Samurai|Samurái
+Repeating Crossbow|Ballesta de repetición
+Monk|Monje
+Sheep|Oveja
+Goat|Cabra
+Pig|Cerdo
+Turkey|Guajolote
+Llama|Llama
+Cattle|Ganado
+Cow|Vaca
+Water Buffalo|Búfalo de agua
+Deer|Venado
+Ibex|Íbice
+Zebra|Cebra
+Ostrich|Avestruz
+Wild Boar|Jabalí
+Wild Elephant|Elefante salvaje
+Wolf|Lobo
+Bear|Oso
+Lion|León
+Tiger|Tigre
+Jaguar|Jaguar
+Trade Cart|Carreta mercante
+Brother Knight|Caballero de la Orden
+Jinete|Jinete
+Reislaufer|Reislaufer
+Schiltron Spearman|Lancero del schiltron
+Druzhina Rider|Jinete de la druzhina
+Winged Hussar|Húsar alado
+Black Rider|Jinete negro
+War Wagon|Carro de guerra
+Janissary|Jenízaro
+War Elephant|Elefante de guerra
+Khevsur|Jevsur
+Tuareg Raider|Saqueador tuareg
+Mandekalu Rider|Jinete mandekalu
+Chewa Warrior|Guerrero chewa
+Sowar|Sowar
+Urumi Fighter|Combatiente de urumi
+Ballista Elephant|Elefante con balista
+Bamboo Archer|Arquero de bambú
+Hwacha|Hwacha
+Jaguar Warrior|Guerrero jaguar
+Sling Guard|Guardia hondero
+Scorpion|Escorpión
+Hand Cannoneer|Cañonero de mano
+Bombard Cannon|Cañón bombarda
+Eagle Warrior|Guerrero águila
+Steppe Lancer|Lancero de la estepa
+Camel Archer|Arquero en camello
+Battle Elephant|Elefante de batalla
+Elephant Archer|Arquero en elefante
+Fishing Ship|Barco pesquero
+Galley|Galera
+Fire Ship|Brulote
+Demolition Ship|Barco de demolición
+Caravel|Carabela
+Galleass|Galeaza
+Dhow|Dhow
+# Buildings
+Town Center|Centro urbano
+House|Casa
+Mill|Molino
+Lumber Camp|Campamento maderero
+Mining Camp|Campamento minero
+Farm|Granja
+Barracks|Cuartel
+Archery Range|Campo de tiro
+Stable|Establo
+Siege Workshop|Taller de asedio
+Blacksmith|Herrería
+Market|Mercado
+Monastery|Monasterio
+Pasture|Corral
+Dock|Muelle
+Watch Tower|Torre de vigilancia
+Bombard Tower|Torre bombarda
+Castle|Castillo
+Stronghold|Fortín
+Feitoria|Feitoria
+Tower House|Casa torre
+Ostrog|Ostrog
+Folwark|Folwark
+Fortified Church|Iglesia fortificada
+Kasbah|Kasba
+Harbour|Puerto fortificado
+Caravanserai|Caravasar
+Embassy|Embajada
+Camp|Campamento
+Palisade Wall|Empalizada
+Stone Wall|Muralla de piedra
+Gate|Puerta
+Palisade Gate|Puerta de empalizada
+# Several of them, as the texts about technologies and peoples say it
+Villagers|Aldeanos
+Spearmen|Lanceros
+Pikemen|Piqueros
+Archers|Arqueros
+Archers of every kind|Arqueros de todo tipo
+Foot archers|Arqueros a pie
+Skirmishers|Hostigadores
+Scouts|Exploradores
+Knights|Caballeros
+Camels|Camellos
+Horse archers|Arqueros a caballo
+Mounted archers|Arqueros montados
+Rams|Arietes
+Mangonels|Manganas
+Trebuchets|Trabuquetes
+Longbowmen|Arqueros de arco largo
+Mamluks|Mamelucos
+Repeating crossbows|Ballestas de repetición
+Monks|Monjes
+Swordsmen|Espadachines
+Infantry|Infantería
+Cavalry|Caballería
+Siege|Asedio
+Siege engines|Máquinas de asedio
+Ships|Barcos
+Warships|Barcos de guerra
+Galleys|Galeras
+Fire ships|Brulotes
+Demolition ships|Barcos de demolición
+Special ships|Barcos especiales
+Fishing ships|Barcos pesqueros
+Trade carts|Carretas mercantes
+Unique unit|Unidad única
+Buildings|Edificios
+Towers|Torres
+Watch towers|Torres de vigilancia
+Castles|Castillos
+Town centers|Centros urbanos
+Houses|Casas
+Farms|Granjas
+Farmers|Granjeros
+Mills|Molinos
+Docks|Muelles
+Markets|Mercados
+Stables|Establos
+Archery ranges|Campos de tiro
+Lumber|Madereros
+Mining camps|Campamentos mineros
+Lumber and mining camps|Campamentos madereros y mineros
+Walls|Murallas
+Gates|Puertas
+Palisades|Empalizadas
+Palisade gates|Puertas de empalizada
+Stone walls|Murallas de piedra
+Elephants|Elefantes
+Battle Elephants|Elefantes de batalla
+Elephant archers|Arqueros en elefante
+War Elephants|Elefantes de guerra
+War Wagons|Carros de guerra
+Ballista Elephants|Elefantes con balista
+Scorpions|Escorpiones
+Hwachas|Hwachas
+Janissaries|Jenízaros
+Hand Cannoneers|Cañoneros de mano
+Steppe Lancers|Lanceros de la estepa
+Camel archers|Arqueros en camello
+Eagle Warriors|Guerreros águila
+Eagle and Jaguar Warriors|Guerreros águila y jaguar
+Sling Guards|Guardias honderos
+Reislaufers|Reislaufers
+Jinetes|Jinetes
+Mandekalu Riders|Jinetes mandekalu
+Everybody mounted|Todos los montados
+Units|Unidades
+Your units|Tus unidades
+Units from stables|Unidades del establo
+Units that cost gold|Unidades que cuestan oro
+Stable technologies|Tecnologías del establo
+Siege Workshop technologies|Tecnologías del taller de asedio
+Archery Range technologies|Tecnologías del campo de tiro
+# What effects are made of
+{} attack|{} de ataque
+{} health|{} de salud
+{} range|{} de alcance
+{} accuracy|{} de precisión
+{} armour|{} de armadura
+{} melee armour|{} de armadura cuerpo a cuerpo
+{} pierce armour|{} de armadura contra flechas
+{} against cavalry|{} contra caballería
+{} against infantry|{} contra infantería
+{} against buildings|{} contra edificios
+{} against archers|{} contra arqueros
+{} against spearmen|{} contra lanceros
+{} against ships|{} contra barcos
+{} each age|{} en cada edad
+{} more each age|{} más en cada edad
+{} in Feudal|{} en la Edad Feudal
+{} in Castle Age|{} en la Edad de los Castillos
+{} in Imperial|{} en la Imperial
+{} on home ground|{} en terreno propio
+{} on your own ground|{} en tu propio terreno
+{} from the Castle Age|{} desde la Edad de los Castillos
+{} move {} faster|{} se mueven {} más rápido
+{} moves {} faster|{} se mueve {} más rápido
+move {} faster|se mueven {} más rápido
+attack {} faster|atacan {} más rápido
+work {} faster|trabajan {} más rápido
+carry {} more|cargan {} más
+carry {} less|cargan {} menos
+{} carry {} more|{} cargan {} más
+{} work {} faster|{} trabajan {} más rápido
+{} attack {} faster|{} atacan {} más rápido
+{} shoot {} faster|{} disparan {} más rápido
+{} fire {} faster|{} disparan {} más rápido
+{} train {} faster|{} se entrenan {} más rápido
+{} trains {} faster|{} se entrena {} más rápido
+{} trains {} faster and moves {} faster|{} se entrena {} más rápido y se mueve {} más rápido
+{} moves {} faster and trains {} faster|{} se mueve {} más rápido y se entrena {} más rápido
+{} move {} faster and see {} tiles farther|{} se mueven {} más rápido y ven {} casillas más lejos
+{} see {} tiles farther|{} ven {} casillas más lejos
+{} see {} tiles farther and {} attack|{} ven {} casillas más lejos y tienen {} de ataque
+Militia cost {} less|La milicia cuesta {} menos
+{} cost {} less|{} cuestan {} menos
+{} costs {} less|{} cuesta {} menos
+cost {} less|cuestan {} menos
+{} cost {} less gold|{} cuestan {} menos oro
+{} costs {} less food|{} cuesta {} menos comida
+{} technologies cost {} less|Las tecnologías de {} cuestan {} menos
+{} hold {} more food|{} guardan {} más de comida
+{} worked {} faster|{} se trabajan {} más rápido
+worked {} faster|se trabajan {} más rápido
+Food gathered {} faster|La comida se recolecta {} más rápido
+Wood gathered {} faster|La madera se recolecta {} más rápido
+Wood cut {} faster|La madera se corta {} más rápido
+Gold mined {} faster|El oro se extrae {} más rápido
+Stone mined {} faster|La piedra se extrae {} más rápido
+Gold and stone mined {} faster|El oro y la piedra se extraen {} más rápido
+Gold mines last {} longer|Las minas de oro duran {} más
+Start with {} more gold|Empiezan con {} más de oro
+Start with {} more food and wood|Empiezan con {} más de comida y madera
+# Technologies
+Feudal Age|Edad Feudal
+Dark Age|Edad Oscura
+Castle Age|Edad de los Castillos
+Imperial Age|Edad Imperial
+Advance to the {}|Avanza a la {}
+Wheelbarrow|Carretilla
+Hand Cart|Carro de mano
+Double-Bit Axe|Hacha de doble filo
+Bow Saw|Sierra de arco
+Two-Man Saw|Sierra de dos hombres
+Horse Collar|Collera
+Heavy Plow|Arado pesado
+Crop Rotation|Rotación de cultivos
+Gold Mining|Minería de oro
+Shaft Mining|Minería de pozo
+Gillnet|Red de enmalle
+Forging|Forja
+Iron Casting|Fundición de hierro
+Blast Furnace|Alto horno
+Fletching|Emplumado
+Bodkin Arrow|Flecha de punzón
+Bracer|Brazal
+Scale Mail|Armadura de escamas
+Chain Mail|Cota de malla
+Plate Mail|Armadura de placas
+Scale Barding|Barda de escamas
+Chain Barding|Barda de malla
+Plate Barding|Barda de placas
+Padded Armour|Armadura acolchada
+Leather Armour|Armadura de cuero
+Ring Armour|Armadura de anillos
+Man-at-Arms|Hombre de armas
+Long Swordsman|Espadachín de espada larga
+Champion|Campeón
+Pikeman|Piquero
+Halberdier|Alabardero
+Crossbowman|Ballestero
+Arbalester|Arbalestero
+Elite Skirmisher|Hostigador de élite
+Heavy Horse Archer|Arquero a caballo pesado
+Light Cavalry|Caballería ligera
+Cavalier|Jinete acorazado
+Paladin|Paladín
+Heavy Camel|Camello pesado
+Siege Engineers|Ingenieros de asedio
+Elite Guard|Guardia de élite
+Hoardings|Cadalsos
+Careening|Carenado
+Galleon|Galeón
+Deep Mining|Minería profunda
+Mining camps can sink a deep mine under seams that are still active, tripling them|Los campamentos mineros pueden abrir una mina profunda bajo las vetas aún activas y triplicarlas
+Sanctity|Santidad
+Fervor|Fervor
+Hussar|Húsar
+Covered Ram|Ariete cubierto
+Heavy Mangonel|Mangana pesada
+Guard Tower|Torre de guardia
+Builders' Guild|Gremio de constructores
+Villagers put up buildings a third faster|Los aldeanos construyen un tercio más rápido
+Open-Air Sermons|Sermones al aire libre
+Monks convert from 2 tiles farther away|Los monjes convierten desde 2 casillas más lejos
+Sunday Practice|Práctica dominical
+Couched Lances|Lanzas en ristre
+Theme Levies|Levas de los temas
+Remounts|Caballos de remuda
+Shield Wall|Muro de escudos
+Furusiyya|Furusiyya
+Bizen Blades|Hojas de Bizen
+Gunpowder Works|Fábrica de pólvora
+Archery Butts|Blancos de tiro
+Marksmanship|Puntería
+Ballistics|Balística
+Archers, warships, towers and castles aim ahead of moving targets. Only a change of direction still dodges|Arqueros, barcos de guerra, torres y castillos apuntan por delante de lo que se mueve. Solo un cambio de dirección lo esquiva
+Plumb and Level|Plomada y nivel
+Arrow Loops|Saeteras
+Fighting Tops|Cofas de combate
+Foraging Parties|Partidas de forraje
+Plunder {} more percent of the cost of what you kill and destroy|Saquea {} por ciento más del costo de lo que matas y destruyes
+Baggage Train|Tren de bagajes
+Village Watch|Guardia de la aldea
+Home Guard|Guardia local
+Your units +10% health and +10% attack on your own ground; allies there get half|Tus unidades tienen +10% de salud y +10% de ataque en tu propio terreno; los aliados ahí reciben la mitad
+Merchant Quarter|Barrio mercantil
+Allied trade carts leave you 5 more percent of what they earn at your markets|Las carretas aliadas te dejan 5 por ciento más de lo que ganan en tus mercados
+Border Forts|Fuertes fronterizos
+Letters of Marque|Patentes de corso
+Trading Posts|Puestos comerciales
+Your markets take a fee of 10% instead of 15%, and 15 more percent of what allied trade carts earn there|Tus mercados cobran una comisión de 10% en lugar de 15%, y 15 por ciento más de lo que ganan ahí las carretas aliadas
+Bills of Exchange|Letras de cambio
+Your markets take a fee of 7% instead of 15%|Tus mercados cobran una comisión de 7% en lugar de 15%
+Pay of the Cantons|Paga de los cantones
+Reislaufers train 20% faster and move 5% faster; troops you give to an ally keep 10% more health|Los Reislaufers se entrenan 20% más rápido y se mueven 5% más rápido; las tropas que das a un aliado conservan 10% más de salud
+Hill Clans|Clanes de las colinas
+Zasechnaya Line|Línea Zasechnaya
+Pospolite Call|Llamado a la leva
+Border Riders|Jinetes de frontera
+Wagon Fort|Fuerte de carros
+War Wagons +4 pierce armour while they stand still|Los carros de guerra tienen +4 de armadura contra flechas mientras están quietos
+Great Bombard|Gran bombarda
+Trebuchets +25% damage to walls and gates|Trabuquetes +25% de daño a murallas y puertas
+Royal Road|Camino Real
+Trade carts move 25% faster, War Elephants 10%|Las carretas mercantes se mueven 25% más rápido, los elefantes de guerra 10%
+Mountain Towers|Torres de montaña
+Desert Raids|Incursiones del desierto
+Camels plunder twice as much|Los camellos saquean el doble
+Salt and Gold|Sal y oro
+Rock Churches|Iglesias de roca
+Monasteries shoot, and your units +1 pierce armour on your own ground|Los monasterios disparan, y tus unidades tienen +1 de armadura contra flechas en tu propio terreno
+Monsoon Winds|Vientos del monzón
+Last Charge|Última carga
+On your own ground whoever cuts down one of your units takes a last blow from it|En tu propio terreno, quien derribe a una de tus unidades recibe de ella un último golpe
+Naval Guilds|Gremios navales
+Water Works|Obras hidráulicas
+Night Ambush|Emboscada nocturna
+On your own ground your units +2 attack in the first blow of a fight|En tu propio terreno tus unidades tienen +2 de ataque en el primer golpe de un combate
+Beacon Chain|Cadena de almenaras
+Flower Wars|Guerras floridas
+Infantry plunders twice as much, and captured villagers bring plunder too|La infantería saquea el doble, y los aldeanos capturados también dan botín
+Terraces|Terrazas
+Farms on hills hold 30% more food|Las granjas en colinas guardan 30% más de comida
+Loom|Telar
+Town Watch|Vigilancia del pueblo
+Town Patrol|Patrulla del pueblo
+Arson|Incendio
+Gambesons|Gambesones
+Squires|Escuderos
+Thumb Ring|Anillo de arquero
+Parthian Tactics|Tácticas partas
+Bloodlines|Linajes
+Husbandry|Cría de caballos
+Chemistry|Química
+Archers, ships, towers and castles +1 attack with burning arrows. Opens the way to guns|Arqueros, barcos, torres y castillos +1 de ataque con flechas ardientes. Abre el camino a las armas de fuego
+Masonry|Mampostería
+Architecture|Arquitectura
+Keep|Torreón
+Bombard Towers|Torres bombarda
+Villagers can build Bombard Towers|Los aldeanos pueden construir torres bombarda
+Heated Shot|Bala al rojo
+Murder Holes|Matacanes
+Towers and castles can hit those at the foot of their walls|Las torres y los castillos pueden alcanzar a quienes están al pie de sus muros
+Arrowslits|Aspilleras
+Fortified Wall|Muralla fortificada
+Conscription|Reclutamiento
+Barracks, archery ranges, stables and castles train a third faster|Cuarteles, campos de tiro, establos y castillos entrenan un tercio más rápido
+Sappers|Zapadores
+Spies|Espías
+You see everything your enemies see. Costs 200 gold for each of their villagers|Ves todo lo que ven tus enemigos. Cuesta 200 de oro por cada uno de sus aldeanos
+Redemption|Redención
+Monks can convert siege engines and most buildings|Los monjes pueden convertir máquinas de asedio y casi todos los edificios
+Atonement|Expiación
+Monks can convert enemy monks|Los monjes pueden convertir a monjes enemigos
+Herbal Medicine|Herbolaria
+Units inside a building heal six times as fast|Las unidades dentro de un edificio se curan seis veces más rápido
+Devotion|Devoción
+Enemy monks take 40% longer to convert your units|Los monjes enemigos tardan 40% más en convertir a tus unidades
+Faith|Fe
+Enemy monks take twice as long again to convert your units|Los monjes enemigos tardan otra vez el doble en convertir a tus unidades
+Illumination|Iluminación
+Monks rest half as long after a conversion|Los monjes descansan la mitad después de una conversión
+Theocracy|Teocracia
+Of several monks at one target only the one who converts it has to rest|De varios monjes sobre un mismo objetivo, solo descansa el que lo convierte
+Heresy|Herejía
+Your units die rather than change sides|Tus unidades mueren antes que cambiar de bando
+Caravan|Caravana
+Coinage|Acuñación
+Half as much of the tribute you send is lost on the way|Del tributo que envías se pierde en el camino la mitad que antes
+Banking|Banca
+Nothing of the tribute you send is lost on the way|Del tributo que envías no se pierde nada en el camino
+Guilds|Gremios
+Your markets take a fee 6 points lower|Tus mercados cobran una comisión 6 puntos menor
+Fishing Lines|Palangres
+Clinker Construction|Casco de tingladillo
+Carvel Hull|Casco a tope
+Dry Dock|Dique seco
+Ships +10% health, and they mend themselves; transports carry 5 more|Barcos +10% de salud, y se reparan solos; los de transporte llevan 5 más
+Shipwright|Carpintero naval
+Ships cost 20% less wood and are built a third faster|Los barcos cuestan 20% menos madera y se construyen un tercio más rápido
+Siphons|Sifones
+The first burst of a fire ship in every fight +20 attack|La primera llamarada de un brulote en cada combate tiene +20 de ataque
+Incendiaries|Materias incendiarias
+Fire ships blow up when they go down|Los brulotes explotan al hundirse
+Domestication|Domesticación
+Livestock is bred {} faster|El ganado se cría {} más rápido
+Pastoralism|Pastoreo
+Livestock is bred {} faster, and each pasture keeps {} more animals|El ganado se cría {} más rápido, y cada corral tiene lugar para {} animales más
+Transhumance|Trashumancia
+Siege Onager|Onagro de asedio
+Siege Ram|Ariete de asedio
+Heavy Scorpion|Escorpión pesado
+Elite Eagle Warrior|Guerrero águila de élite
+Elite Steppe Lancer|Lancero de la estepa de élite
+Heavy Camel Archer|Arquero en camello pesado
+Elite Battle Elephant|Elefante de batalla de élite
+Elite Elephant Archer|Arquero en elefante de élite
+Elite {}|{} de élite
+War Galley|Galera de guerra
+Fast Fire Ship|Brulote rápido
+Heavy Demolition Ship|Barco de demolición pesado
+Yeomen|Labradores libres
+Tournaments|Torneos
+Sea Fire|Fuego marino
+Relay Riders|Jinetes de relevo
+Jarls|Jarls
+House of Wisdom|Casa de la Sabiduría
+Blacksmith, university and archery range technologies cost 25% less|Las tecnologías de la herrería, la universidad y el campo de tiro cuestan 25% menos
+Castle Towns|Ciudades castillo
+Long Walls|Largas murallas
+Ironclad Engines|Máquinas acorazadas
+Toledo Steel|Acero de Toledo
+Infantry and cavalry +1 attack, Jinetes +2|Infantería y caballería +1 de ataque, jinetes +2
+School of Pilots|Escuela de pilotos
+The Arsenal|El Arsenal
+Ships and siege engines are built 30% faster and cost 10% less gold|Los barcos y las máquinas de asedio se construyen 30% más rápido y cuestan 10% menos oro
+Deep Squares|Cuadros profundos
+Clan Muster|Reunión de clanes
+Boyar Mail|Cota de boyardo
+Manor Farms|Granjas señoriales
+Light Horse Levy|Leva de caballería ligera
+Scouts cost 20% less, horse archers and Steppe Lancers 12%|Los exploradores cuestan 20% menos, los arqueros a caballo y los lanceros de la estepa 12%
+Silver Mines|Minas de plata
+Drilled Volleys|Descargas ensayadas
+Royal Mahouts|Cornacas reales
+Lords of the Passes|Señores de los pasos
+Hardy Herds|Rebaños resistentes
+Camels heal by themselves|Los camellos se curan solos
+Farba Guard|Guardia de los farba
+Highland Archers|Arqueros de las tierras altas
+Coral Towns|Ciudades de coral
+Stepwells|Pozos escalonados
+Crucible Steel|Acero de crisol
+Winched Bows|Arcos con torno
+Elephant Trails|Sendas de elefantes
+Powder Arrows|Flechas de pólvora
+Hwachas +1 attack, galleys +2|Hwachas +1 de ataque, galeras +2
+Repeating crossbows +1 attack, mangonels +10, demolition ships +25|Ballestas de repetición +1 de ataque, manganas +10, barcos de demolición +25
+House of Eagles|Casa de las Águilas
+Woven Mail|Armadura tejida
+Butchers|Carniceros
+Villagers work 20% faster at livestock|Los aldeanos trabajan 20% más rápido con el ganado
+Selective Breeding|Cría selectiva
+Every animal of yours gives 20% more food|Cada animal tuyo da 20% más de comida
+Tanning|Curtido
+Every animal eaten up leaves a hide worth a tenth of its food in gold|Cada animal consumido deja una piel que vale en oro una décima parte de su comida
+Stud Farms|Yeguadas
+Interpreters|Intérpretes
+Each embassy allows 5 more of the ally's special unit|Cada embajada permite 5 más de la unidad especial del aliado
+Exchange of Scholars|Intercambio de sabios
+Technologies known to an ally who hosts your embassy cost you 20% less|Las tecnologías que conoce un aliado con tu embajada te cuestan 20% menos
+Shared Ground|Terreno compartido
+On the ground of an ally who hosts your embassy, your units get that ally's home ground bonuses in full instead of in part|En el terreno de un aliado con tu embajada, tus unidades reciben completas, y no en parte, sus ventajas de terreno propio
+One Realm|Un solo reino
+Your own home ground bonuses count on that ground too|Tus propias ventajas de terreno propio también cuentan en ese terreno
+War Council|Consejo de guerra
+Joint sieges do 10 more percent damage|Los asedios conjuntos hacen 10 por ciento más de daño
+# Peoples
+Britons|Britanos
+Franks|Francos
+Byzantines|Bizantinos
+Mongols|Mongoles
+Vikings|Vikingos
+Saracens|Sarracenos
+Japanese|Japoneses
+Chinese|Chinos
+Germans|Germanos
+Spaniards|Españoles
+Portuguese|Portugueses
+Venetians|Venecianos
+Swiss|Suizos
+Scots|Escoceses
+Rus|Rus
+Poles|Polacos
+Hungarians|Húngaros
+Bohemians|Bohemios
+Ottomans|Otomanos
+Persians|Persas
+Georgians|Georgianos
+Berbers|Bereberes
+Malians|Malíes
+Ethiopians|Etíopes
+Swahili|Suajilis
+Rajputs|Rajputs
+Cholas|Cholas
+Khmer|Jemeres
+Vietnamese|Vietnamitas
+Koreans|Coreanos
+Aztecs|Aztecas
+Incas|Incas
+West|Oeste
+East|Este
+North|Norte
+Asia|Asia
+Africa|África
+India|India
+America|América
+Mass archers behind a line of spearmen and shoot from high ground.|Junta arqueros detrás de una línea de lanceros y dispara desde lo alto.
+Its markets keep 15% instead of 10% of what allied trade carts earn there.|Sus mercados se quedan con 15% en lugar de 10% de lo que ganan ahí las carretas aliadas.
+Eat well early, be first with knights and keep them busy.|Come bien al principio, sé el primero con caballeros y mantenlos ocupados.
+Troops it gives to an ally keep 10% more health.|Las tropas que da a un aliado conservan 10% más de salud.
+Hold out with cheap spearmen, skirmishers and strong buildings, then ride out with Cataphracts.|Resiste con lanceros y hostigadores baratos y edificios fuertes, y luego sal con los catafractos.
+Allies fighting on its ground get half of its extra health.|Los aliados que pelean en su terreno reciben la mitad de su salud adicional.
+Plunder 15% instead of 10%|Saquean 15% en lugar de 10%
+Take the berries fast, raid with scouts at once, then shoot and ride away.|Acaba pronto con las bayas, hostiga de inmediato con exploradores y luego dispara y aléjate.
+Allies gather food 8% faster; buildings razed together yield 5 points more plunder.|Los aliados recolectan comida 8% más rápido; los edificios arrasados en conjunto dan 5 puntos más de botín.
+Infantry +5% health in Feudal, +2% more each age|Infantería +5% de salud en la Edad Feudal, +2% más en cada edad
+Press with tough infantry, rule the water and live off plunder.|Presiona con infantería resistente, domina el agua y vive del botín.
+Its trade carts earn 10% more.|Sus carretas mercantes ganan 10% más.
+Gold mined 4% faster, wood cut 3% faster|El oro se extrae 4% más rápido, la madera se corta 3% más rápido
+Turn quick gold into camels and Mamluks, and hunt cavalry.|Convierte el oro rápido en camellos y mamelucos, y caza a la caballería.
+An embassy trains 15 of the ally's special unit instead of 10.|Una embajada entrena 15 unidades especiales del aliado en lugar de 10.
+Fishing ships +50% health, work 8% faster|Barcos pesqueros +50% de salud, trabajan 8% más rápido
+Mills, lumber and mining camps cost 10% less|Los molinos y los campamentos madereros y mineros cuestan 10% menos
+Attack early with swordsmen and spend what cheap camps save on more of them.|Ataca temprano con espadachines y gasta en más de ellos lo que ahorras con los campamentos baratos.
+Driven from its last town, it finds room for 30 people with an ally instead of 20.|Si pierde su último pueblo, halla lugar con un aliado para 30 personas en lugar de 20.
+Start with 2 extra villagers, but fewer resources|Empiezan con 2 aldeanos más, pero con menos recursos
+Put the extra villagers to work at once and answer whatever the enemy builds.|Pon a trabajar de inmediato a los aldeanos adicionales y responde a lo que construya el enemigo.
+Allies' farms are worked 8% faster; joint sieges with it hit 20% harder, not 15%.|Las granjas de los aliados se trabajan 8% más rápido; los asedios conjuntos con ellos pegan 20% más fuerte, no 15%.
+Farm in peace behind towers and castles, then walk forward with Brother Knights and rams.|Cultiva en paz detrás de torres y castillos, y luego avanza con caballeros de la Orden y arietes.
+Allies' castles have 10% more health.|Los castillos de los aliados tienen 10% más de salud.
+Raid in the Castle Age with Jinetes and let the plunder pay for the next attack.|Saquea con jinetes en la Edad de los Castillos y deja que el botín pague el siguiente ataque.
+Allies plunder 3 more percent.|Los aliados saquean 3 por ciento más.
+Hold the water with Caravels in a line, trade, and pay for a late army in gold.|Domina el agua con carabelas en línea, comercia y paga con oro un ejército tardío.
+Allies' markets see 4 tiles farther.|Los mercados de los aliados ven 4 casillas más lejos.
+Turn gold into whatever is needed at the market and guard the coast with Galleasses.|Cambia oro en el mercado por lo que haga falta y cuida la costa con galeazas.
+Allies' trade carts earn 20% more; their markets take a fee 5 points lower.|Las carretas de los aliados ganan 20% más; sus mercados cobran una comisión 5 puntos menor.
+Keep pikemen shoulder to shoulder: together they are fast enough to catch archers.|Mantén a los piqueros hombro con hombro: juntos son lo bastante rápidos para alcanzar a los arqueros.
+Troops it gives to an ally need no housing for 2 minutes.|Las tropas que da a un aliado no necesitan vivienda durante 2 minutos.
+Allies on its ground get its home bonuses in full|Los aliados en su terreno reciben completas sus ventajas
+Claim the hills early with spears, stand still and let the enemy run into them.|Toma pronto las colinas con lanzas, quédate quieto y deja que el enemigo choque con ellas.
+Allies on its ground get its home bonuses in full, not half.|Los aliados en su terreno reciben completas sus ventajas, no la mitad.
+Spend quick wood on early buildings and palisades, and ride at archers with the Druzhina.|Gasta la madera rápida en edificios tempranos y empalizadas, y carga con la druzhina contra los arqueros.
+Allies' palisades and palisade gates cost half or less.|Las empalizadas de los aliados y sus puertas cuestan la mitad o menos.
+Save for a large cavalry army and always give Winged Hussars room to charge.|Ahorra para un gran ejército de caballería y dales siempre a los húsares alados espacio para cargar.
+Cavalry of two allies that strikes the same unit hits 15% harder, as in a joint siege.|La caballería de dos aliados que golpea a la misma unidad pega 15% más fuerte, como en un asedio conjunto.
+Be everywhere at once with cheap scouts, then hunt archers and siege with Black Riders.|Está en todas partes con exploradores baratos, y luego caza arqueros y asedio con los jinetes negros.
+Allies' scouts see 2 tiles farther.|Los exploradores de los aliados ven 2 casillas más lejos.
+Roll War Wagons forward, halt them in a line behind pikes and let the enemy come.|Adelanta los carros de guerra, detenlos en línea detrás de las picas y deja que venga el enemigo.
+Allies' siege has 5% more health.|El asedio de los aliados tiene 5% más de salud.
+Shoot from close by with Janissaries behind camels, and bring trebuchets for the walls.|Dispara de cerca con jenízaros detrás de los camellos, y lleva trabuquetes para las murallas.
+Allies hit 5 points harder in joint sieges, and so does everybody beside them.|Los aliados pegan 5 puntos más fuerte en asedios conjuntos, y también todos los que estén a su lado.
+Grow quickly, then push with War Elephants and keep spearmen and monks away from them.|Crece rápido, luego avanza con elefantes de guerra y mantén lejos de ellos a lanceros y monjes.
+Allies' trade carts earn {} more.|Las carretas mercantes de los aliados ganan {} más.
+Put towers on the way to the enemy and fight beside them with Khevsurs.|Pon torres en el camino hacia el enemigo y pelea junto a ellas con los jevsures.
+Allies' units heal slowly on its ground.|Las unidades de los aliados se curan poco a poco en su terreno.
+Strike lonely villagers and camps with camels, and be gone before spearmen arrive.|Golpea con camellos a aldeanos solos y campamentos, y vete antes de que lleguen los lanceros.
+Allies' stables train 10% faster and their villagers carry 8% more.|Los establos de los aliados entrenan 10% más rápido y sus aldeanos cargan 8% más.
+Mine early, field Mandekalu Riders for little gold and run down archers.|Extrae oro temprano, saca jinetes mandekalu por poco oro y arrolla a los arqueros.
+The first Feudal technology is free|La primera tecnología feudal es gratis
+Take a free upgrade into an early fight; Chewa Warriors hit hard but must reach the enemy.|Lleva una mejora gratis a una pelea temprana; los guerreros chewa pegan fuerte, pero deben alcanzar al enemigo.
+Allies' monks have 10% more health.|Los monjes de los aliados tienen 10% más de salud.
+Fish from early docks and raid the coast with Dhows; on dry maps mass cheap archers.|Pesca desde muelles tempranos y saquea la costa con dhows; en mapas secos junta arqueros baratos.
+Fast Dhows guard the coast and fishing grounds of allies.|Sus rápidos dhows cuidan la costa y la pesca de los aliados.
+Hold your own ground with riders; wounded Sowars hit hardest, so do not pull them back.|Defiende tu terreno con jinetes; los sowars heridos son los que pegan más fuerte, así que no los retires.
+An ally driven from its last town finds room for 10 more people.|Un aliado que pierde su último pueblo halla lugar para 10 personas más.
+Take the sea first; on land send Urumi Fighters into the thick of a crowd.|Toma primero el mar; en tierra manda a los combatientes de urumi a lo más denso de la multitud.
+Allies' docks work 10% faster.|Los muelles de los aliados trabajan 10% más rápido.
+Live off wide fields, then line up Ballista Elephants so that each bolt passes through several.|Vive de campos amplios y luego alinea los elefantes con balista para que cada virote atraviese a varios.
+Allies' farms hold 20 more food.|Las granjas de los aliados guardan 20 más de comida.
+Draw the enemy onto your own ground and shoot there; Bamboo Archers shrug off arrows.|Atrae al enemigo a tu propio terreno y dispara ahí; a los arqueros de bambú casi no les hacen nada las flechas.
+Allies on its ground move 5% faster.|Los aliados en su terreno se mueven 5% más rápido.
+Cover your land with towers and hold until Hwachas can rake whoever comes close.|Cubre tu tierra de torres y aguanta hasta que las hwachas puedan barrer a quien se acerque.
+Allies' watch towers see 1 tile farther.|Las torres de vigilancia de los aliados ven 1 casilla más lejos.
+Attack early on foot, carry villagers off, and meet horses with spearmen.|Ataca temprano a pie, llévate aldeanos y recibe a los caballos con lanceros.
+Allies plunder 5 more points from what falls in a joint siege.|Los aliados saquean 5 puntos más de lo que cae en un asedio conjunto.
+Farm the hills and shoot from them; cheap spearmen keep horses off the Sling Guard.|Cultiva las colinas y dispara desde ellas; los lanceros baratos alejan a los caballos de la guardia hondera.
+Allies' embassies cost nothing.|Las embajadas de los aliados no cuestan nada.
+English law required longbow practice every Sunday; massed archers broke French knights at Crecy and Agincourt.|La ley inglesa exigía practicar con el arco largo cada domingo; los arqueros en masa quebraron a los caballeros franceses en Crécy y Azincourt.
+Charlemagne's armoured horsemen and the stone keeps of feudal France set the pattern for European knighthood.|Los jinetes acorazados de Carlomagno y los torreones de piedra de la Francia feudal marcaron el modelo de la caballería europea.
+The eastern Roman Empire outlasted its enemies for a thousand years behind the Theodosian Walls, with Greek fire at sea.|El Imperio romano de Oriente sobrevivió mil años a sus enemigos tras las murallas de Teodosio, con fuego griego en el mar.
+Steppe horse archers under Genghis Khan and his heirs conquered the largest land empire ever, with captured siege engineers.|Arqueros a caballo de la estepa, bajo Gengis Kan y sus herederos, conquistaron el mayor imperio terrestre de la historia con ingenieros de asedio capturados.
+Norse longships raided and traded from Newfoundland to Constantinople, and settled Normandy, Iceland and Kiev.|Los barcos nórdicos saquearon y comerciaron desde Terranova hasta Constantinopla, y poblaron Normandía, Islandia y Kiev.
+Saladin retook Jerusalem, and Mamluk slave-soldiers later stopped the Mongols at Ain Jalut.|Saladino recuperó Jerusalén, y los mamelucos, soldados esclavos, detuvieron después a los mongoles en Ain Yalut.
+Provincial warrior houses fought for the shogunate, and twice threw the Mongol fleets back into the sea.|Las casas guerreras de las provincias lucharon por el shogunato y dos veces echaron al mar a las flotas mongolas.
+Song and Ming China led the world in population, printing and gunpowder, and fielded repeating crossbows by the thousand.|La China de los Song y los Ming encabezó al mundo en población, imprenta y pólvora, y puso en campaña miles de ballestas de repetición.
+Knightly orders and free cities covered the Empire with castles, from the Rhine to the Baltic coast.|Órdenes de caballería y ciudades libres cubrieron el Imperio de castillos, del Rin a la costa del Báltico.
+Light riders with javelins fought along the frontier for centuries before the galleons sailed for the Indies.|Jinetes ligeros con jabalinas pelearon durante siglos en la frontera antes de que los galeones zarparan hacia las Indias.
+Caravels felt their way down the coast of Africa and joined Lisbon to India by sea.|Las carabelas bajaron a tientas por la costa de África y unieron por mar a Lisboa con la India.
+A republic of merchants on the lagoon built a warship a day in its Arsenal and lent money to kings.|Una república de mercaderes en la laguna construía en su Arsenal un barco de guerra al día y prestaba dinero a los reyes.
+Squares of pikemen from the mountain cantons beat dukes and emperors, then fought for whoever paid.|Cuadros de piqueros de los cantones de montaña vencieron a duques y emperadores, y luego pelearon para quien pagara.
+Rings of long spears stood against heavy cavalry at Stirling Bridge and Bannockburn.|Círculos de lanzas largas resistieron a la caballería pesada en Stirling Bridge y Bannockburn.
+Princes and their sworn riders ruled the river towns, and felled whole forests to stop riders from the steppe.|Príncipes y sus jinetes juramentados gobernaron las ciudades de los ríos y talaron bosques enteros para detener a los jinetes de la estepa.
+Hussars with wings on their backs broke armies many times their number at Kircholm, and relieved Vienna.|Húsares con alas en la espalda quebraron en Kircholm a ejércitos mucho más numerosos y liberaron Viena.
+Riders from the steppe settled on the Danube; King Matthias later paid a standing Black Army.|Jinetes de la estepa se asentaron en el Danubio; el rey Matías pagó después un Ejército Negro permanente.
+Hussite farmers chained their wagons into forts and shot the crusades to pieces from behind the boards.|Los campesinos husitas encadenaron sus carros como fuertes y destrozaron a tiros las cruzadas desde detrás de las tablas.
+Janissaries with firearms and the largest cannon of the age brought down the walls of Constantinople.|Jenízaros con armas de fuego y los mayores cañones de la época derribaron las murallas de Constantinopla.
+Shahs rode to war with armoured elephants and tied their lands together with royal roads.|Los sahs iban a la guerra con elefantes acorazados y unieron sus tierras con caminos reales.
+Mountain clans lived in stone towers above the passes; Queen Tamar made their kingdom the strongest of the Caucasus.|Clanes de montaña vivían en torres de piedra sobre los pasos; la reina Tamar hizo de su reino el más fuerte del Cáucaso.
+Camel riders of the desert crossed the strait into Spain and lived by the caravans they led or robbed.|Jinetes de camello del desierto cruzaron el estrecho hacia España y vivieron de las caravanas que guiaban o robaban.
+The gold of Mali was so plentiful that Mansa Musa's journey to Mecca upset prices in Cairo for years.|El oro de Malí era tan abundante que el viaje de Mansa Musa a La Meca alteró los precios en El Cairo durante años.
+Kings of the highlands had churches cut out of the living rock and kept warriors of the Chewa on the borders.|Los reyes de las tierras altas mandaron tallar iglesias en la roca viva y mantuvieron guerreros chewa en las fronteras.
+Towns of coral stone from Mogadishu to Kilwa traded gold and ivory across the ocean with the monsoon.|Ciudades de piedra de coral, de Mogadiscio a Kilwa, comerciaban oro y marfil por el océano con el monzón.
+Clans of the hill forts of Rajasthan chose a last ride out of the gates over surrender.|Los clanes de los fuertes de Rajastán prefirieron una última cabalgata fuera de las puertas antes que rendirse.
+Chola fleets sailed from the Kaveri to Sumatra, the longest reach of any navy of their time.|Las flotas cholas navegaron del Kaveri a Sumatra, el mayor alcance de cualquier armada de su tiempo.
+Canals and reservoirs around Angkor fed the largest city of its day.|Los canales y embalses alrededor de Angkor alimentaron a la ciudad más grande de su época.
+Fighters of the Red River lured invaders into swamps and onto hidden stakes, and outlasted three Mongol wars.|Los combatientes del río Rojo atrajeron a los invasores a pantanos y estacas ocultas, y sobrevivieron a tres guerras mongolas.
+Beacon fires on the hills carried an alarm to the capital in hours, and carts of rockets waited behind the walls.|Las fogatas en las colinas llevaban la alarma a la capital en unas horas, y carros de cohetes esperaban tras las murallas.
+Warriors rose in rank by the captives they brought home to the city on the lake.|Los guerreros subían de rango por los cautivos que llevaban a la ciudad del lago.
+Runners, storehouses and terraced fields held an empire together along the spine of the Andes.|Mensajeros, almacenes y terrazas de cultivo mantuvieron unido un imperio a lo largo del espinazo de los Andes.
+# Maps
+Small|Chico
+Standard|Estándar
+Large|Grande
+Huge|Enorme
+Open Plains|Llanuras abiertas
+Open grassland. Armies meet anywhere.|Pastizal abierto. Los ejércitos se encuentran en cualquier parte.
+Great Lake|Gran Lago
+A lake full of fish fills the middle.|Un lago lleno de peces ocupa el centro.
+River Crossing|Cruce del río
+One river, three fords. Hold them.|Un río, tres vados. Defiéndelos.
+Arabia|Arabia
+Open, hilly and dry. Raids come early and from every side.|Abierto, con colinas y seco. Los ataques llegan temprano y de todos lados.
+Arena|Arena
+Every town begins behind stone walls. Grow in peace, then break the others open.|Cada pueblo empieza detrás de murallas de piedra. Crece en paz y luego rompe las de los demás.
+Islands|Islas
+A home island each. Ships rule the sea; armies wade the sandbars by way of the middle.|Una isla para cada quien. Los barcos mandan en el mar; los ejércitos vadean los bancos de arena por el centro.
+Gold Rush|Fiebre del oro
+Little gold at home, a mountain of it in the middle.|Poco oro en casa, una montaña de él en el centro.
+Hideout|Escondite
+A thick ring of trees hides every town, with three ways in.|Un espeso anillo de árboles esconde cada pueblo, con tres entradas.
+Acropolis|Acrópolis
+Every town stands on its own hill. Hold the slopes.|Cada pueblo está en su propia colina. Defiende las laderas.
+Four Lakes|Cuatro lagos
+Four lakes full of fish, and dry roads between them.|Cuatro lagos llenos de peces y caminos secos entre ellos.
+Continental|Continental
+One broad land with the sea all around it.|Una tierra amplia rodeada por el mar.
+Panama|Panamá
+A jungle isthmus between two oceans, with a lake in the way.|Un istmo de selva entre dos océanos, con un lago en medio.
+Valley of Mexico|Valle de México
+Volcanoes ring a salt lake; causeways lead to the island in it.|Volcanes rodean un lago salado; calzadas llevan a la isla que hay en él.
+The Alps|Los Alpes
+A white wall from west to east. Whoever holds the passes chooses the battle.|Un muro blanco de oeste a este. Quien tiene los pasos elige la batalla.
+Iberia|Iberia
+A high dry land with the sea on three sides and the Pyrenees behind.|Una tierra alta y seca con el mar por tres lados y los Pirineos detrás.
+Italy|Italia
+The long boot: every army marches up or down it, along the Apennines.|La larga bota: todo ejército la sube o la baja, a lo largo de los Apeninos.
+Bosphorus|Bósforo
+Two continents, one narrow strait, and shallows where it can be waded.|Dos continentes, un estrecho angosto y bajíos por donde se puede vadear.
+Fjords|Fiordos
+Snowbound shores cut by deep arms of the sea.|Costas nevadas cortadas por profundos brazos de mar.
+The Nile|El Nilo
+A green ribbon through the desert, wide at its mouth.|Una cinta verde en el desierto, ancha en su desembocadura.
+Mesopotamia|Mesopotamia
+Two rivers, and the rich land between them.|Dos ríos y la tierra fértil entre ellos.
+Khyber Pass|Paso Khyber
+Two lands, one mountain wall, and few ways through it.|Dos tierras, un muro de montañas y pocos caminos para cruzarlo.
+Inland Sea|Mar interior
+Islands around calm water, joined by shallows at low tide.|Islas alrededor de aguas tranquilas, unidas por bajíos en marea baja.
+Three Gorges|Tres Gargantas
+A great river forces its way between steep mountains.|Un gran río se abre paso entre montañas empinadas.
+Mekong|Mekong
+A delta of many arms. Boats go everywhere, armies from ford to ford.|Un delta de muchos brazos. Los barcos van a todas partes, los ejércitos de vado en vado.
+Rift Valley|Valle del Rift
+Long lakes in a deep valley between two scarps, savanna on either side.|Lagos largos en un valle profundo entre dos escarpes, con sabana a cada lado.
+Oases|Oasis
+Sand as far as the eye reaches. Life gathers around the springs.|Arena hasta donde alcanza la vista. La vida se junta alrededor de los manantiales.
+Crimea|Crimea
+A peninsula in a cold sea, behind a neck of land that a few can hold.|Una península en un mar frío, tras un cuello de tierra que unos pocos pueden defender.
+Baltic Winter|Invierno báltico
+A grey sea between snowy shores, with a frozen way around.|Un mar gris entre costas nevadas, con un camino helado alrededor.
+Taiga|Taiga
+Endless snowy forest. Clearings are few, and paths are cut with the axe.|Bosque nevado sin fin. Hay pocos claros, y los caminos se abren con el hacha.
+The Andes|Los Andes
+Dry coast in the west, jungle in the east, and between them the roof of a continent.|Costa seca al oeste, selva al este, y entre ellas el techo de un continente.
+Great Lakes|Grandes Lagos
+Five lakes full of fish, with woods between them.|Cinco lagos llenos de peces, con bosques entre ellos.
+The Steppe|La Estepa
+Grass and sky. Nothing to hide behind; riders rule.|Pasto y cielo. No hay dónde esconderse; mandan los jinetes.
+Iceland|Islandia
+Fire under ice: the glacier in the middle leaves only the shore to live on.|Fuego bajo el hielo: el glaciar del centro deja solo la costa para vivir.
+The Danube|El Danubio
+A wide river winds through woods and fields; every bend has its ford.|Un río ancho serpentea entre bosques y campos; cada curva tiene su vado.
+Carpathians|Cárpatos
+A ring of mountains guards a broad plain. Fight for it, or for the gates.|Un anillo de montañas guarda una amplia llanura. Pelea por ella o por las entradas.
+Silk Road|Ruta de la Seda
+Caravans skirt the great desert, mountains to the north and to the south.|Las caravanas bordean el gran desierto, con montañas al norte y al sur.
+The Aegean|El Egeo
+Rocky coasts, a gulf between them, and one thin isthmus.|Costas rocosas, un golfo entre ellas y un istmo delgado.
+The Ganges|El Ganges
+From the snows to the jungle: a holy river and its rich plain.|De las nieves a la selva: un río sagrado y su llanura fértil.
+Yucatan|Yucatán
+Flat jungle dotted with sunken wells.|Selva plana salpicada de cenotes.
+Black Forest|Selva Negra
+Old dark woods with a few glades. Cut a way, or guard the one there is.|Viejos bosques oscuros con unos cuantos claros. Abre un camino o cuida el que hay.
+# Menus
+Open|Abrir
+Easy|Fácil
+Hard|Difícil
+Learn to play|Aprende a jugar
+Single player|Un jugador
+Play online|Jugar en línea
+Saved matches and replays|Partidas guardadas y repeticiones
+Civilizations|Civilizaciones
+Settings|Ajustes
+Quit|Salir
+Back|Atrás
+Civilization for this computer player|Civilización de este jugador de la computadora
+Civilization for ranked games|Civilización para partidas clasificatorias
+Choose your civilization|Elige tu civilización
+You|Tú
+Computer {}|Computadora {}
+How well this computer plays|Qué tan bien juega esta computadora
+Click for the next level|Clic para el siguiente nivel
+Add a computer player|Agregar computadora
+Claude strategist: on|Estratega Claude: sí
+Claude strategist: off|Estratega Claude: no
+Computer strategy by Claude|Estrategia de la computadora a cargo de Claude
+Once a minute Claude studies what each computer team knows and adjusts its plans. The built-in AI still runs the troops. Needs Claude API credentials; each report is billed to that account.|Una vez por minuto, Claude estudia lo que sabe cada equipo de la computadora y ajusta sus planes. La IA del juego sigue dirigiendo las tropas. Requiere credenciales de la API de Claude; cada informe se cobra a esa cuenta.
+Start the match|Empezar la partida
+Needs two teams|Se necesitan dos equipos
+Choose a server|Elige un servidor
+No servers yet. Add one below.|Aún no hay servidores. Agrega uno abajo.
+as {}|como {}
+Other version of the game|Otra versión del juego
+Open to everyone|Abierto a todos
+With accounts|Con cuentas
+By invitation|Por invitación
+1 player online|1 jugador en línea
+{} players online|{} jugadores en línea
+Looking...|Buscando...
+No answer|Sin respuesta
+Join|Entrar
+Take it off the list|Quitar de la lista
+{} more below|{} más abajo
+Address of a server, or an invitation|Dirección de un servidor o una invitación
+Add server|Agregar servidor
+That is not an address. It looks like play.example.org or 203.0.113.7:4655.|Eso no es una dirección. Debe ser como play.example.org o 203.0.113.7:4655.
+Your name|Tu nombre
+Others see it on servers that are open to everyone. Where there are accounts, you go by the name of your account.|Los demás lo ven en servidores abiertos a todos. Donde hay cuentas, te llamas como tu cuenta.
+You can also host a server yourself: the page where you got the game tells how.|También puedes poner tu propio servidor: la página donde bajaste el juego explica cómo.
+Logging in{}|Iniciando sesión{}
+I have an account|Tengo una cuenta
+Make an account|Crear una cuenta
+Name|Nombre
+Password|Contraseña
+Password again|Contraseña otra vez
+Invite code|Código de invitación
+Remember me|Recordarme
+On|Sí
+Off|No
+Make the account|Crear la cuenta
+Log in|Iniciar sesión
+Names have 3 to 16 letters, digits, - or _.|Los nombres tienen de 3 a 16 letras, dígitos, - o _.
+Type your password.|Escribe tu contraseña.
+That password is too short. It needs at least 8 characters.|Esa contraseña es muy corta. Necesita al menos 8 caracteres.
+The two passwords are not the same.|Las dos contraseñas no son iguales.
+Making an account here takes an invite code.|Para crear una cuenta aquí hace falta un código de invitación.
+Accounts on this server|Cuentas en este servidor
+An account holds your name and your rating. All it takes is a name and a password.|Una cuenta guarda tu nombre y tu clasificación. Solo necesitas un nombre y una contraseña.
+Your password never leaves this computer: the server only gets a key that can check it.|Tu contraseña nunca sale de esta computadora: el servidor solo recibe una clave que puede comprobarla.
+This server is by invitation: ask whoever runs it for a code. Each code makes one account.|Este servidor es por invitación: pide un código a quien lo administra. Cada código crea una cuenta.
+Nobody can look up or reset a forgotten password, so keep it somewhere safe.|Nadie puede consultar ni restablecer una contraseña olvidada, así que guárdala en un lugar seguro.
+Connecting to {}{}|Conectando con {}{}
+No answer from {}|Sin respuesta de {}
+The server may be off, or the address may be wrong.|Quizá el servidor esté apagado o la dirección sea incorrecta.
+Try again|Intentar de nuevo
+{}. {}our rating: {}|{0}. Tu clasificación: {2}
+Your rating: {}|Tu clasificación: {}
+Looking for an opponent... {} s|Buscando rival... {} s
+Stop looking|Dejar de buscar
+Matchmaking|Búsqueda de rivales
+Ranked 1 against 1|Clasificatoria 1 contra 1
+Ranked 2 against 2|Clasificatoria 2 contra 2
+Maps you do not want|Mapas que no quieres
+Struck out. Click to allow it again|Tachado. Haz clic para permitirlo otra vez
+Click to strike it out; each player can strike out three|Haz clic para tacharlo; cada jugador puede tachar tres
+Private game|Partida privada
+Create a game|Crear una partida
+Code|Código
+Watch|Ver
+Watch the match with this code|Ver la partida con este código
+You see everything, three minutes after it happened, so that nobody can be helped with it.|Ves todo, tres minutos después de que pasó, para que no le sirva de ayuda a nadie.
+Best players|Mejores jugadores
+Matches to watch|Partidas para ver
+Log out|Cerrar sesión
+Code {}|Código {}
+Friends join with this code. You set the rules.|Tus amigos entran con este código. Tú pones las reglas.
+The host starts the match.|El anfitrión empieza la partida.
+{} (away)|{} (ausente)
+Handicap|Ventaja
+Helps a weaker player: this much faster gathering, building and training, and half as much more health and attack.|Ayuda a un jugador más débil: recolecta, construye y entrena así de rápido, con la mitad de eso más en salud y ataque.
+Add {} computer|Agregar computadora: {}
+{} computer|Computadora: {}
+Write to the other players|Escribe a los demás jugadores
+Leave the game|Salir de la partida
+Nobody has finished a ranked match yet.|Nadie ha terminado aún una partida clasificatoria.
+1 match|1 partida
+{} matches|{} partidas
+My place|Mi lugar
+{} to {} of {}|{} a {} de {}
+No ranked match to watch right now. They appear here three minutes after they have begun.|Por ahora no hay partidas clasificatorias para ver. Aparecen aquí tres minutos después de empezar.
+{} minutes|{} minutos
+Map: {}|Mapa: {}
+Click to choose another|Clic para elegir otro
+Size: {}|Tamaño: {}
+Size of the map|Tamaño del mapa
+{} by {} tiles for {} players. It grows with every pair of players. Large and huge maps make long matches.|{} por {} casillas para {} jugadores. Crece con cada par de jugadores. Los mapas grandes y enormes dan partidas largas.
+Population: {}|Población: {}
+Most people each player can have|Máximo de personas que puede tener cada jugador
+Click for the next|Clic para el siguiente
+Random|Al azar
+Click to choose a civilization|Clic para elegir una civilización
+Team {}|Equipo {}
+# Settings
+Graphics|Gráficos
+Sound|Sonido
+Mouse and camera|Mouse y cámara
+Hotkeys|Atajos
+Game|Juego
+Language|Idioma
+The texts of the game. Names and messages of players stay as they are.|Los textos del juego. Los nombres y mensajes de los jugadores quedan como están.
+Detail|Detalle
+Light suits older computers: smaller pictures and fewer particles. Automatic decides from this machine. Counts from the next start.|Ligero conviene a computadoras viejas: imágenes más chicas y menos partículas. Automático decide según esta máquina. Cuenta desde el próximo inicio.
+Automatic|Automático
+Light|Ligero
+Full|Completo
+Fullscreen|Pantalla completa
+Vertical sync|Sincronización vertical
+Keeps the picture from tearing. Off can feel quicker but works the graphics chip harder. Counts from the next start.|Evita que la imagen se corte. Sin ella puede sentirse más rápido, pero exige más al chip gráfico. Cuenta desde el próximo inicio.
+Interface size|Tamaño de la interfaz
+Takes effect when you let go.|Se aplica al soltar.
+Health bars|Barras de salud
+When damaged: for a moment after each blow. Selected only: also under the cursor.|Con daño: un momento después de cada golpe. Solo selección: también bajo el cursor.
+When damaged|Con daño
+Always|Siempre
+Selected only|Solo selección
+Colours of the players|Colores de los jugadores
+The second set stays apart for the colour-blind, whatever colours they cannot tell. Health bars and building places then go from blue over yellow to dark red.|El segundo juego se distingue con cualquier tipo de daltonismo. Las barras de salud y los lugares de construcción van entonces de azul a amarillo y a rojo oscuro.
+Usual|Normales
+For the colour-blind|Para daltónicos
+Friend and foe colours|Colores de amigo y enemigo
+You are blue, allies are yellow and enemies are red, whoever they are.|Tú eres azul, los aliados amarillos y los enemigos rojos, sean quienes sean.
+Screen shake|Sacudida de pantalla
+Heavy blows and falling buildings are felt.|Se sienten los golpes fuertes y los edificios que caen.
+Falling snow|Nieve que cae
+In lands where snow lies.|En tierras donde hay nieve.
+Moving menu pictures|Imágenes del menú en movimiento
+The pictures behind the menus drift slowly. Off keeps them still.|Las imágenes detrás de los menús se mueven lentamente. Con No quedan quietas.
+Everything|Todo
+Battle and work|Batalla y trabajo
+Weapons, hooves, axes and hammers.|Armas, cascos, hachas y martillos.
+Alerts and interface|Alertas e interfaz
+Horns, bells and clicks: attacks on you, finished research, new ages.|Cuernos, campanas y clics: ataques contra ti, investigaciones terminadas, nuevas edades.
+Music|Música
+Test battle|Probar batalla
+Test alert|Probar alerta
+Scroll at screen edges|Mover en los bordes
+Moving the mouse to the edge moves the view.|Llevar el mouse al borde mueve la vista.
+Scroll speed|Velocidad de la vista
+For the edges and the scroll keys.|Para los bordes y las teclas de movimiento.
+Zoom speed|Velocidad del zoom
+For the wheel and the zoom keys.|Para la rueda y las teclas de zoom.
+Turn the wheel around|Invertir la rueda
+Rolling towards you zooms in.|Girarla hacia ti acerca.
+What other players see, except on servers with accounts.|Lo que ven los demás jugadores, salvo en servidores con cuentas.
+Starting speed|Velocidad inicial
+Of single player matches; - and = change it while playing.|De las partidas de un jugador; - y = la cambian durante el juego.
+Slow|Lenta
+Normal|Normal
+Fast|Rápida
+Very fast|Muy rápida
+Grid on the ground|Cuadrícula en el suelo
+Shows the tiles everywhere, not only while placing a building.|Muestra las casillas en todas partes, no solo al colocar un edificio.
+Small trees|Árboles bajos
+Woods at half their height, so that nothing hides behind them.|Bosques a la mitad de su altura, para que nada se esconda detrás.
+Range of buildings|Alcance de los edificios
+A ring as far as towers, castles and town centers in sight can shoot.|Un anillo hasta donde pueden disparar las torres, castillos y centros urbanos a la vista.
+Show borders|Mostrar fronteras
+Which land belongs to whom, also on the small map.|Qué tierra es de quién, también en el minimapa.
+Film at the start|Película al inicio
+Any key skips it.|Cualquier tecla la salta.
+Any key skips|Cualquier tecla para saltar
+Look for updates|Buscar actualizaciones
+Asks GitHub at each start whether there is a newer version. Nothing about you is sent, and nothing is installed without your click.|Pregunta a GitHub en cada inicio si hay una versión más nueva. No se envía nada sobre ti, y nada se instala sin tu clic.
+Performance numbers|Números de rendimiento
+Pictures per second and time per step, in a corner.|Imágenes por segundo y tiempo por paso, en una esquina.
+Defaults for this page|Valores iniciales
+# Learning
+Your first match|Tu primera partida
+A real match against an easy opponent, with a guide that shows each step and waits until it is done.|Una partida de verdad contra un rival fácil, con una guía que muestra cada paso y espera a que lo hagas.
+Play it again|Jugarla de nuevo
+Start the guided match|Empezar la partida guiada
+You have been through it|Ya la completaste
+Welcome|Te damos la bienvenida
+Is this your first time here? A guide can take you through your first match, step by step. You can stop it at any moment, and you find it later under Learn to play.|¿Es tu primera vez aquí? Una guía puede llevarte por tu primera partida, paso a paso. Puedes detenerla en cualquier momento, y la encuentras después en Aprende a jugar.
+Show me how to play|Enséñame a jugar
+I know my way|Ya sé jugar
+Your villagers|Tus aldeanos
+Villagers gather, build and repair: everything begins with them. Hold the left mouse button and draw a box around them.|Los aldeanos recolectan, construyen y reparan: todo empieza con ellos. Mantén presionado el botón izquierdo del mouse y dibuja un recuadro a su alrededor.
+Now right-click the berry bushes. Your villagers pick them and carry the food to the nearest drop-off by themselves. Sheep are food as well.|Ahora haz clic derecho en los arbustos de bayas. Tus aldeanos las cortan y llevan solos la comida al depósito más cercano. Las ovejas también son comida.
+More villagers|Más aldeanos
+Click the town center and train villagers, three at least. Hold Shift for five at once. Never let it stand idle in the first minutes.|Haz clic en el centro urbano y entrena aldeanos, al menos tres. Con Shift son cinco a la vez. No lo dejes parado en los primeros minutos.
+Select two or three villagers and right-click a tree. Houses, farms and ships all take wood.|Selecciona dos o tres aldeanos y haz clic derecho en un árbol. Las casas, las granjas y los barcos requieren madera.
+Everybody needs a roof. The number beside the heads above shows your people and how many have room. Select a villager and build a house.|Todos necesitan un techo. El número junto a las cabezas de arriba muestra a tu gente y para cuántos hay lugar. Selecciona un aldeano y construye una casa.
+Look around|Explora
+Find out where things are. Select your scout and right-click far away, also on the small map. Hold Shift to give it several places in a row.|Averigua dónde está todo. Selecciona a tu explorador y haz clic derecho lejos, también en el minimapa. Con Shift le das varios lugares seguidos.
+Soldiers|Soldados
+Soldiers need a place to train. Select a villager, open the military buildings and place a barracks.|Los soldados necesitan dónde entrenar. Selecciona un aldeano, abre los edificios militares y coloca un cuartel.
+Once the barracks stands, click it and train three militia. Right-click the ground to choose where they gather.|Cuando el cuartel esté listo, haz clic en él y entrena tres milicias. Haz clic derecho en el suelo para elegir dónde se reúnen.
+The Feudal Age|La Edad Feudal
+A new age brings archers, riders and better tools. It takes two different buildings of this age, so add a lumber camp beside the trees. With 500 food, click the town center and its golden button.|Una nueva edad trae arqueros, jinetes y mejores herramientas. Pide dos edificios distintos de esta edad, así que agrega un campamento maderero junto a los árboles. Con 500 de comida, haz clic en el centro urbano y en su botón dorado.
+Attack|Ataque
+The ring on the small map shows where your opponent lives. Bring ten soldiers or more, select them and right-click an enemy. Spears beat horses, horses beat archers, archers beat soldiers on foot.|El anillo en el minimapa muestra dónde vive tu rival. Lleva diez soldados o más, selecciónalos y haz clic derecho en un enemigo. Las lanzas vencen a los caballos, los caballos a los arqueros y los arqueros a los soldados a pie.
+Well done|Bien hecho
+That is how every match goes: gather, grow, scout, fight. Go on and take the enemy town. The technology tree above shows what comes next, and the menu has challenges to practise.|Así es cada partida: recolecta, crece, explora, pelea. Sigue y toma el pueblo enemigo. El árbol de tecnologías de arriba muestra lo que viene, y el menú tiene retos para practicar.
+{} of {}|{} de {}
+Play on without the guide|Seguir jugando sin la guía
+Done!|¡Listo!
+Show me|Muéstrame
+Next step|Siguiente paso
+The match goes on without the guide|La partida sigue sin la guía
+You find it again in the menu under Learn to play|La encuentras de nuevo en el menú, en Aprende a jugar
+End guide|Cerrar guía
+# Challenges
+Swift to the Castle Age|Rápido a la Edad de los Castillos
+Reach the Castle Age as fast as you can. Nobody attacks you.|Llega a la Edad de los Castillos lo más rápido que puedas. Nadie te ataca.
+Never let the town center stand idle: villagers first, and always a house ahead.|Nunca dejes parado el centro urbano: primero aldeanos, y siempre una casa por adelantado.
+Six on sheep and berries, then wood, and farms before the berries run out.|Seis en ovejas y bayas, luego madera, y granjas antes de que se acaben las bayas.
+Every new age asks for two different buildings of the age before.|Cada nueva edad pide dos edificios distintos de la edad anterior.
+Reach the Feudal Age|Llega a la Edad Feudal
+Reach the Castle Age|Llega a la Edad de los Castillos
+Land and sea|Tierra y mar
+Build an economy on land and water: 25 villagers, 8 fishing ships and the Feudal Age.|Levanta una economía en tierra y agua: 25 aldeanos, 8 barcos pesqueros y la Edad Feudal.
+A dock pays early: fish come in faster than berries, and ships need no farms.|Un muelle conviene pronto: el pescado entra más rápido que las bayas, y los barcos no necesitan granjas.
+Ships cost wood, so put more people on trees than usual.|Los barcos cuestan madera, así que pon en los árboles a más gente de lo normal.
+Let the town center and the dock work at the same time.|Haz que el centro urbano y el muelle trabajen al mismo tiempo.
+The right answer|La respuesta correcta
+Five waves come for your town, each of one kind. Train what beats it and lose as little as you can.|Cinco oleadas vienen por tu pueblo, cada una de un tipo. Entrena lo que la vence y pierde lo menos posible.
+Spearmen beat horses, skirmishers beat archers, archers beat soldiers on foot.|Los lanceros vencen a los caballos, los hostigadores a los arqueros y los arqueros a los soldados a pie.
+Every wave is named in time, and brings you fresh supplies. What is left over is taken away.|Cada oleada se anuncia a tiempo y te trae provisiones nuevas. Lo que sobre se retira.
+Set where the soldiers gather, and meet the wave together.|Fija dónde se reúnen los soldados y reciban juntos a la oleada.
+Hold the town|Defiende el pueblo
+You are attacked early. Keep the town center until all three waves are beaten, and lose as little as you can.|Te atacan temprano. Conserva el centro urbano hasta vencer las tres oleadas y pierde lo menos posible.
+Ring the town bell, or send the villagers into the town center: from there they shoot.|Toca la campana o manda a los aldeanos al centro urbano: desde ahí disparan.
+A few spearmen and archers beside the town center do more than many far away.|Unos cuantos lanceros y arqueros junto al centro urbano hacen más que muchos lejos.
+A palisade or a tower gains time. Do not stop working between the waves.|Una empalizada o una torre da tiempo. No dejes de trabajar entre oleadas.
+Break the walls|Rompe las murallas
+A castle stands behind walls and towers. Bring it down as fast as you can.|Un castillo se alza tras murallas y torres. Derríbalo lo más rápido que puedas.
+Trebuchets reach further than the castle, but not if somebody rides them down.|Los trabuquetes llegan más lejos que el castillo, pero no si alguien los arrolla.
+Rams take no harm from arrows. Soldiers inside reach of the castle do.|A los arietes no les hacen daño las flechas. A los soldados al alcance del castillo, sí.
+Draw the defenders out first, or keep spearmen in front of the engines.|Haz salir primero a los defensores o mantén lanceros delante de las máquinas.
+Bring down the castle|Derriba el castillo
+{} engines and {} soldiers left|Quedan {} máquinas y {} soldados
+High ground|Terreno alto
+Three waves come at your band. Use the hill, and keep as many alive as you can.|Tres oleadas vienen contra tu tropa. Usa la colina y conserva a tantos como puedas con vida.
+From above, your blows are harder and your arrows fly further; from below it is the other way round.|Desde arriba, tus golpes son más fuertes y tus flechas llegan más lejos; desde abajo es al revés.
+Archers on top, spearmen in front of them on the slope.|Arqueros en la cima, lanceros delante de ellos en la ladera.
+Hold ground keeps them from running down to the enemy.|Mantener posición evita que bajen corriendo hacia el enemigo.
+{} of your soldiers are alive|{} de tus soldados siguen vivos
+{} lost|{} perdidos
+{} alive|{} vivos
+Wave {} of {}: {} {}|Oleada {} de {}: {} {}
+They come in {} seconds|Llegan en {} segundos
+{} enemies are in the field|Hay {} enemigos en el campo
+The enemy|El enemigo
+No medal yet|Aún sin medalla
+Bronze|Bronce
+Silver|Plata
+Challenges|Retos
+Best: {}|Mejor: {}
+Play|Jugar
+{}, {} until {}|{}, {} hasta {}
+{}, no medal any more|{}, ya sin medalla
+Advice|Consejos
+Start again|Empezar de nuevo
+Not this time|Esta vez no
+Done, but no medal this time|Completado, pero sin medalla
+{}. Your best so far!|{}. ¡Tu mejor marca!
+{}. Your best is {}|{}. Tu mejor marca es {}
+Back to the challenges|Volver a los retos
+Begin|Empezar
+# Talk
+{} wants a rematch|{} quiere la revancha
+[Allies] {}|[Aliados] {}
+{} signals a place|{} señala un lugar
+Nobody has said anything yet|Nadie ha dicho nada aún
+Muted:|Silenciados:
+Mute|Silenciar
+Hides this player's messages and signals from you|Te oculta los mensajes y señales de este jugador
+To allies|A los aliados
+To everyone|A todos
+Who can read this  (Tab)|Quién puede leer esto  (Tab)
+This should help you.|Esto te ayudará.
+Take these soldiers.|Toma estos soldados.
+Raiding their villagers.|Voy por sus aldeanos.
+They are in my town, I need help!|¡Están en mi pueblo, necesito ayuda!
+Coming to help!|¡Voy a ayudar!
+Marching on them now. Join me!|Marcho contra ellos. ¡Únete!
+Falling back.|Me retiro.
+I will raid them early.|Los atacaré temprano.
+I will grow first and strike late.|Primero creceré y golpearé tarde.
+I will build up our trade.|Desarrollaré nuestro comercio.
+I will hold the middle of the map.|Dominaré el centro del mapa.
+I will prepare one big attack.|Prepararé un gran ataque.
+I will take the water.|Tomaré el agua.
+# What units are doing
+Bringing {} in|Llevando {}
+Fighting: {}|Peleando: {}
+Idle: right-click something to work on|Sin tarea: haz clic derecho en algo para trabajar
+Waiting for orders|Esperando órdenes
+On patrol|De patrulla
+Marching to attack|En marcha al ataque
+On the way|En camino
+Attacking: {}|Atacando: {}
+Cutting wood|Cortando madera
+Mining gold|Extrayendo oro
+Mining stone|Extrayendo piedra
+Picking berries|Cortando bayas
+Fishing|Pescando
+Hunting|Cazando
+Farming|Cultivando
+Laying out a farm|Trazando una granja
+Repairing|Reparando
+Building|Edificio
+Building: {}|Construyendo: {}
+Bringing goods in|Llevando bienes
+Butchering|Destazando
+Taking shelter: {}|Refugiándose: {}
+Trading: {} gold a trip|Comerciando: {} de oro por viaje
+Looking for a market|Buscando un mercado
+{}, then 1 more order|{}, luego 1 orden más
+{}, then {} more orders|{}, luego {} órdenes más
+# Saves
+The match is saved|La partida está guardada
+the program failed|el programa falló
+The match could not be saved: {}|No se pudo guardar la partida: {}
+it has become too long|se ha vuelto demasiado larga
+This file cannot be read.|No se puede leer este archivo.
+This file is too big for a match.|Este archivo es demasiado grande para una partida.
+This file is damaged.|Este archivo está dañado.
+Loading the match|Cargando la partida
+{} of {} played again|{} de {} reproducido
+Cancel|Cancelar
+Saved matches|Partidas guardadas
+Replays|Repeticiones
+No replays yet|Aún no hay repeticiones
+Every finished match can be watched again from here,|Aquí se puede volver a ver cada partida terminada,
+those against the computer and those played online.|las jugadas contra la computadora y las jugadas en línea.
+No saved matches yet|Aún no hay partidas guardadas
+Save a match from its menu. Matches against the computer|Guarda una partida desde su menú. Las partidas contra la computadora
+are also saved every three minutes and when you leave.|también se guardan cada tres minutos y cuando sales.
+Newer|Más nuevas
+Older|Más viejas
+Date|Fecha
+Map|Mapa
+Played|Jugado
+Players|Jugadores
+Online: {}|En línea: {}
+Automatic: {}|Automática: {}
+Continue|Continuar
+Really?|¿Seguro?
+Delete|Borrar
+Not deleted: {}|No se borró: {}
+# Loading
+Your team|Tu equipo
+Computer|Computadora
+Ready|Listo
+Connection lost. Reconnecting...|Se perdió la conexión. Reconectando...
+The match begins for everybody in {}|La partida empieza para todos en {}
+Catching up with the match: {} to go|Alcanzando la partida: faltan {}
+Waiting for the server...|Esperando al servidor...
+Click or press a key to begin|Haz clic o presiona una tecla para empezar
+Leave|Salir
+# Updates
+The download broke off. Is the internet reachable?|La descarga se interrumpió. ¿Hay conexión a internet?
+The update could not be saved: {}|No se pudo guardar la actualización: {}
+The download was damaged and has been thrown away.|La descarga llegó dañada y se descartó.
+This copy is updated the way it was installed.|Esta copia se actualiza del mismo modo en que se instaló.
+Version {}|Versión {}
+Version {} is out|Ya salió la versión {}
+Downloading: {} of {} MB|Descargando: {} de {} MB
+Downloaded. The game closes and starts again.|Descargada. El juego se cierra y vuelve a empezar.
+Its page has the file for your system.|Su página tiene el archivo para tu sistema.
+{} MB. You can go on playing meanwhile.|{} MB. Puedes seguir jugando mientras tanto.
+What is new|Qué hay de nuevo
+Install now|Instalar ahora
+Not installed: {}|No se instaló: {}
+Open the page|Abrir la página
+Update|Actualizar
+# Choosing a map or a people
+Choose a map|Elige un mapa
+Size|Tamaño
+{} by {} tiles for {} players|{} por {} casillas para {} jugadores
+Surprise me|Sorpréndeme
+Play here|Jugar aquí
+Naval|Naval
+Defence|Defensa
+Economy|Economía
+Trade|Comercio
+Plunder|Saqueo
+Early|Al principio
+Middle|A la mitad
+Late|Al final
+Strongest early|Al principio
+Strongest midway|A la mitad
+Strongest late|Al final
+Nothing|Nada
+{} and {} more|{} y {} más
+Strongest early: wall in and hit back from the Castle Age.|Más fuertes al principio: amurállate y contraataca desde la Edad de los Castillos.
+Strongest in the Castle Age: strike before it, or hold until the Imperial Age.|Más fuertes en la Edad de los Castillos: golpea antes o resiste hasta la Edad Imperial.
+Strongest late: attack before the Imperial Age.|Más fuertes al final: ataca antes de la Edad Imperial.
+Do not storm their towns: use trebuchets, or fight on other ground.|No asaltes sus pueblos: usa trabuquetes o pelea en otro terreno.
+Meet it with fire ships, or settle the war on land.|Enfréntala con brulotes o decide la guerra en tierra.
+They live off raids: guard villagers and far camps.|Viven de saquear: protege a los aldeanos y los campamentos lejanos.
+Cut their trade routes.|Corta sus rutas comerciales.
+Raid their villagers before they outgrow you.|Ataca a sus aldeanos antes de que crezcan más que tú.
+Ride at their engines before they are set up.|Cabalga contra sus máquinas antes de que las instalen.
+Keep your own special units away from the {}.|Mantén a tus unidades especiales lejos de: {}.
+They have no camels, so your knights are safer.|No tienen camellos, así que tus caballeros están más seguros.
+{} ({} crown): {}.|{} (corona de {}): {}.
+Any of the {} peoples, each as likely as the others.|Cualquiera de los {} pueblos, todos con la misma probabilidad.
+Bonuses|Ventajas
+How to play|Cómo jugar
+Special|Especial
+Lacks|No tienen
+For the team|Para el equipo
+Type to search|Escribe para buscar
+Good at|Tipo
+Strongest|Más fuertes
+Nobody fits. Clear the search or a filter.|Nadie coincide. Borra la búsqueda o un filtro.
+{} of {}   ·   Arrows move, Enter chooses, Tab and Shift+Tab step through the filters, Esc goes back|{} de {}   ·   Las flechas mueven, Enter elige, Tab y Shift+Tab recorren los filtros, Esc regresa
+# In the match: goods and ages
+Food|Comida
+Wood|Madera
+Gold|Oro
+Stone|Piedra
+{} food|{} de comida
+{} wood|{} de madera
+{} gold|{} de oro
+{} stone|{} de piedra
+# What a unit is good for
+Gathers, builds and repairs. Hold Shift to queue jobs.|Recolecta, construye y repara. Mantén Shift para encolar tareas.
+Strong against spearmen, skirmishers and buildings. Weak to archers and cavalry.|Fuerte contra lanceros, hostigadores y edificios. Débil ante arqueros y caballería.
+Beats cavalry, more so when standing braced. Weak to archers and swordsmen.|Vence a la caballería, más aún si la espera firme. Débil ante arqueros y espadachines.
+Beats infantry from range. Weak to skirmishers and cavalry.|Vence a la infantería a distancia. Débil ante hostigadores y caballería.
+Cheap counter to archers. Weak to cavalry and swordsmen.|Respuesta barata a los arqueros. Débil ante caballería y espadachines.
+Fast explorer and raider; hunts monks and villagers.|Explora y saquea rápido; caza monjes y aldeanos.
+Charges for extra damage. Beats archers and siege. Weak to spearmen, camels and monks.|Carga para hacer más daño. Vence a arqueros y asedio. Débil ante lanceros, camellos y monjes.
+Beats cavalry. Weak to spearmen and archers.|Vence a la caballería. Débil ante lanceros y arqueros.
+Shoots and rides away. Weak to skirmishers and spearmen in the open.|Dispara y se aleja. Débil ante hostigadores y lanceros en campo abierto.
+Breaks buildings; arrows barely scratch it. Weak to any melee attack.|Rompe edificios; las flechas apenas lo rasguñan. Débil ante cualquier ataque cuerpo a cuerpo.
+Splash damage breaks massed archers. Weak to cavalry.|Su daño en área deshace grupos de arqueros. Débil ante la caballería.
+Outranges castles. Keep it guarded.|Llega más lejos que los castillos. Mantenlo protegido.
+The longest-ranged foot archer.|El arquero a pie de mayor alcance.
+Infantry that strikes from three tiles away.|Infantería que golpea a tres casillas de distancia.
+Heavy cavalry that tramples infantry, even spearmen.|Caballería pesada que arrolla a la infantería, incluso a los lanceros.
+Infantry that heals itself.|Infantería que se cura sola.
+Camel rider with thrown scimitars; destroys cavalry.|Jinete de camello que lanza cimitarras; destruye a la caballería.
+Fast strikes; cuts down unique units.|Golpes rápidos; abate a las unidades únicas.
+Slow knight on foot in heavy armour. Weak to archers, who can keep away from it.|Caballero lento a pie con armadura pesada. Débil ante arqueros, que pueden mantenerse lejos.
+Rides close, throws javelins and turns away. Good against archers, weak to spearmen and skirmishers.|Se acerca, lanza jabalinas y da la vuelta. Bueno contra arqueros, débil ante lanceros y hostigadores.
+Its bolts fly on through a line of ships, half as strong. Keep the enemy in a row.|Sus virotes atraviesan una línea de barcos con la mitad de fuerza. Mantén al enemigo en fila.
+Large, slow and tough, with two shots at a time. Weak to fire ships.|Grande, lenta y resistente, con dos tiros a la vez. Débil ante brulotes.
+Pikeman who walks 15% faster beside two other soldiers. Beats cavalry, weak to archers.|Piquero que camina 15% más rápido junto a otros dos soldados. Vence a la caballería, débil ante arqueros.
+Standing still for a moment gives it 30% attack and +2 armour. Beats cavalry.|Quedarse quieto un momento le da 30% de ataque y +2 de armadura. Vence a la caballería.
+Rider whom arrows hardly hurt. Good against infantry, weak to spearmen and camels.|Jinete al que las flechas casi no dañan. Bueno contra infantería, débil ante lanceros y camellos.
+Its charge hits far harder than a knight's. Give it a run-up, and stay away from braced spears.|Su carga pega mucho más fuerte que la de un caballero. Dale espacio para tomar vuelo y aléjate de las lanzas firmes.
+Quick rider that hunts siege engines and archers. Weak to spearmen and camels.|Jinete veloz que caza máquinas de asedio y arqueros. Débil ante lanceros y camellos.
+A crew shoots from behind boards. Slow and tough; weak to swordsmen and skirmishers.|Una tripulación dispara tras las tablas. Lento y resistente; débil ante espadachines y hostigadores.
+A gun with a heavy ball that often goes wide from afar. Weak to cavalry and skirmishers.|Un arma de bala pesada que de lejos suele fallar. Débil ante caballería y hostigadores.
+Enormous health, and good against buildings. Slow; weak to spearmen, camels and monks.|Salud enorme, y bueno contra edificios. Lento; débil ante lanceros, camellos y monjes.
+Swordsman with a buckler, hard to hurt with blade or arrow.|Espadachín con broquel, difícil de herir con espada o flecha.
+Throws javelins from a camel; good against cavalry and villagers. Weak to skirmishers and spearmen.|Lanza jabalinas desde un camello; bueno contra caballería y aldeanos. Débil ante hostigadores y lanceros.
+Rider for little gold who runs down archers. Weak to spearmen and camels.|Jinete de poco oro que arrolla a los arqueros. Débil ante lanceros y camellos.
+Quick, hard-hitting swordsman with little health. Weak to archers.|Espadachín veloz que pega fuerte, con poca salud. Débil ante arqueros.
+The fastest ship. Plunders twice as much; avoid a long fight.|El barco más rápido. Saquea el doble; evita los combates largos.
+Hits harder the more it is wounded, up to 60%. Weak to spearmen and camels.|Pega más fuerte mientras más herido está, hasta 60%. Débil ante lanceros y camellos.
+Whips several enemies with each blow. Send it into a crowd; weak to archers.|Azota a varios enemigos con cada golpe. Mándalo contra una multitud; débil ante arqueros.
+Its bolt flies on through a line of enemies, half as strong. Slow; weak to spearmen and skirmishers.|Su virote atraviesa una línea de enemigos con la mitad de fuerza. Lento; débil ante lanceros y hostigadores.
+Cheap archer whom arrows hardly hurt. Weak to cavalry and swordsmen.|Arquero barato al que las flechas casi no dañan. Débil ante caballería y espadachines.
+Eight rockets at a time, few of which find their mark: aim at crowds. Weak to anyone who gets close.|Ocho cohetes a la vez, de los que pocos dan en el blanco: apunta a multitudes. Débil ante quien se acerque.
+Cuts down other infantry. Weak to archers and cavalry.|Abate a otra infantería. Débil ante arqueros y caballería.
+Slinger with a shield, good against infantry. Weak to cavalry and skirmishers.|Hondero con escudo, bueno contra infantería. Débil ante caballería y hostigadores.
+Its bolts fly on through a line of enemies, half as strong. Weak to cavalry.|Sus virotes atraviesan una línea de enemigos con la mitad de fuerza. Débil ante la caballería.
+A gun on a pole that tears through infantry, but often misses from afar. Weak to skirmishers and cavalry.|Un arma de fuego en un palo que destroza a la infantería, pero de lejos suele fallar. Débil ante hostigadores y caballería.
+Outranges castles and breaks walls and engines. Slow and helpless up close.|Llega más lejos que los castillos y rompe murallas y máquinas. Lento e indefenso de cerca.
+Quick on foot, and arrows hardly hurt it. Hunts monks and engines. Weak to swordsmen.|Veloz a pie, y las flechas casi no lo dañan. Caza monjes y máquinas. Débil ante espadachines.
+Strikes from behind the front rank with a long lance. Weak to spearmen and camels.|Golpea desde detrás de la primera fila con una lanza larga. Débil ante lanceros y camellos.
+Shoots from a camel; good against other mounted archers. Weak to skirmishers and spearmen.|Dispara desde un camello; bueno contra otros arqueros montados. Débil ante hostigadores y lanceros.
+Tramples whoever stands close. Slow; weak to spearmen, camels and monks.|Pisotea a quien esté cerca. Lento; débil ante lanceros, camellos y monjes.
+Shoots from the back of an elephant, and lasts. Slow; weak to spearmen and skirmishers.|Dispara desde el lomo de un elefante, y aguanta. Lento; débil ante lanceros y hostigadores.
+Looses heavy volleys at short intervals.|Lanza densas descargas a intervalos cortos.
+Converts enemy units, even ships and siege, and carries relics to your monastery. Slow and fragile.|Convierte unidades enemigas, incluso barcos y asedio, y lleva reliquias a tu monasterio. Lento y frágil.
+Send villagers to eat it, or walk it to the town center.|Manda aldeanos a aprovecharlo o llévalo al centro urbano.
+Costs more food than small livestock and gives far more back.|Cuesta más comida que el ganado menor y devuelve mucha más.
+Villagers hunt it with thrown spears. The herd runs from the first one: drop off the food close by.|Los aldeanos lo cazan con lanzas arrojadas. La manada huye de la primera: entrega la comida cerca.
+Charges whoever strikes it. Hunt it with four villagers or more; it gives much food.|Embiste a quien lo golpea. Cázalo con cuatro aldeanos o más; da mucha comida.
+An enormous store of food that kills a careless party. Bring ten villagers or more, or let soldiers fell it.|Una enorme reserva de comida que mata a los descuidados. Lleva diez aldeanos o más, o deja que lo derriben soldados.
+Attacks people who come near its den and gives no food. A few soldiers deal with it.|Ataca a quien se acerca a su guarida y no da comida. Unos cuantos soldados bastan.
+Attacks people who come near its den. A few soldiers deal with it, and villagers can eat it then.|Ataca a quien se acerca a su guarida. Unos cuantos soldados bastan, y luego los aldeanos pueden aprovecharlo.
+Carries goods between your market and an ally's: the longer the way, the more gold for you, and a share for the ally. Guard it, robbers take the load.|Lleva bienes entre tu mercado y el de un aliado: mientras más largo el camino, más oro para ti y una parte para el aliado. Protégela, los ladrones se llevan la carga.
+Gathers fish. Leave some alive: shoals breed.|Pesca. Deja algunos peces vivos: los cardúmenes se reproducen.
+Ranged warship. Beats fire ships at a distance.|Barco de guerra a distancia. Vence de lejos a los brulotes.
+Short-ranged; burns galleys up close.|De corto alcance; quema galeras de cerca.
+Explodes on contact.|Explota al contacto.
+Room for 5 people.|Lugar para 5 personas.
+Drop-off for food. Researches farming.|Depósito de comida. Investiga la agricultura.
+Drop-off for wood. Place it beside a forest; trees slowly regrow while some still stand.|Depósito de madera. Colócalo junto a un bosque; los árboles vuelven a crecer poco a poco mientras queden algunos.
+Drop-off for gold and stone. After Deep Mining it can triple seams that are still active.|Depósito de oro y piedra. Tras la minería profunda puede triplicar las vetas aún activas.
+Steady food. Replants itself while you have wood.|Comida constante. Se resiembra sola mientras tengas madera.
+Breeds livestock for food. Send the animals to your town center; thieves can steal them.|Cría ganado para comida. Manda los animales a tu centro urbano; los ladrones pueden robarlos.
+Builds ships and takes in fish. Must straddle the shore.|Construye barcos y recibe pescado. Debe quedar sobre la orilla.
+Trade goods at prices set by what all players hoard and use, and send carts to the markets of allies.|Comercia a precios que dependen de lo que todos los jugadores guardan y usan, y manda carretas a los mercados de los aliados.
+Researches weapons and armour.|Investiga armas y armaduras.
+Trains villagers, advances ages, takes in everything.|Entrena aldeanos, avanza de edad y recibe todo.
+Trains infantry.|Entrena infantería.
+Trains archers.|Entrena arqueros.
+Trains cavalry.|Entrena caballería.
+Builds siege engines.|Construye máquinas de asedio.
+Trains monks. Every relic they bring here earns gold for as long as it stands.|Entrena monjes. Cada reliquia que traen aquí da oro mientras siga en pie.
+Shoots enemies and claims land.|Dispara a los enemigos y reclama tierra.
+A gun behind stone: one heavy ball at a time. Good against ships and engines.|Un cañón tras la piedra: una bala pesada a la vez. Buena contra barcos y máquinas.
+Mighty fortress. Trains your unique unit, trebuchets and petards.|Poderosa fortaleza. Entrena tu unidad única, trabuquetes y petardos.
+A small castle that trains your special unit.|Un castillo pequeño que entrena tu unidad especial.
+Brings in food, wood, gold and a little stone by itself, for ever, but takes up room for 10 people.|Produce comida, madera, oro y un poco de piedra por sí sola y para siempre, pero ocupa el lugar de 10 personas.
+A small castle: shoots, shelters ten people and trains your special unit.|Un castillo pequeño: dispara, resguarda a diez personas y entrena tu unidad especial.
+A dock with a tower: from the Castle Age it shoots at whoever comes near.|Un muelle con torre: desde la Edad de los Castillos dispara a quien se acerque.
+Heals your side's units within 6 tiles, and your trade carts within 10 tiles go 25% faster.|Cura a las unidades de tu bando a 6 casillas, y tus carretas comerciales a 10 casillas van 25% más rápido.
+A mill with a manor: farms within 8 tiles of it are worked 12% faster.|Un molino con casa señorial: las granjas a 8 casillas se trabajan 12% más rápido.
+A monastery behind a wall: much sturdier, and from the Castle Age it shoots.|Un monasterio tras una muralla: mucho más resistente, y desde la Edad de los Castillos dispara.
+Brings in goods by itself.|Produce bienes por sí sola.
+Heals units and hurries trade carts.|Cura unidades y apresura a las carretas mercantes.
+Goes in an ally's town. While it stands, you can train that ally's special unit, up to a limit.|Va en el pueblo de un aliado. Mientras siga en pie, puedes entrenar la unidad especial de ese aliado, hasta un límite.
+Shelter in an ally's town for up to 20 people. Takes in everything. Build a town center to be on your own again.|Refugio en el pueblo de un aliado para hasta 20 personas. Recibe todo. Construye un centro urbano para volver a ser independiente.
+Cheap early wall. Drag to draw a line.|Muro barato y temprano. Arrastra para trazar una línea.
+Stone wall. Drag to draw a line.|Muro de piedra. Arrastra para trazar una línea.
+Opens by itself for you and your allies. Place it over your own wall, or on open ground.|Se abre sola para ti y tus aliados. Colócala sobre tu propia muralla o en campo abierto.
+Timber gate that opens by itself for you and your allies. Place it over your own palisade, or on open ground.|Puerta de madera que se abre sola para ti y tus aliados. Colócala sobre tu propia empalizada o en campo abierto.
+, range {}|, alcance {}
+Health {}, attack {}{}, armour {}|Salud {}, ataque {}{}, armadura {}
+Health {}, attack {}{}, armour {}/{}|Salud {}, ataque {}{}, armadura {}/{}
+Accuracy {}% at full range, better up close|Precisión {}% a pleno alcance, mejor de cerca
+Needs {}|Requiere: {}
+The {}|{}
+# Commands
+Garrison|Guarnecer
+Click one of your town centers, castles or watch towers, or right-click it with Alt held. Units inside are safe and heal; archers and villagers add arrows. Riders fit only in castles, siege nowhere. People on foot can ride in a siege tower|Haz clic en uno de tus centros urbanos, castillos o torres de vigilancia, o clic derecho con Alt. Adentro las unidades están a salvo y se curan; los arqueros y aldeanos suman flechas. Los montados solo caben en castillos, el asedio en ninguna parte. La gente a pie puede ir en una torre de asedio
+Give to an ally|Dar a un aliado
+Click a unit or building of an ally, or its name in the list. The units are theirs for good, and need housing there|Haz clic en una unidad o edificio de un aliado, o en su nombre en la lista. Las unidades serán suyas para siempre y necesitan vivienda ahí
+Economic buildings|Edificios económicos
+Military buildings|Edificios militares
+Stop|Alto
+Dismiss|Despedir
+Frees population|Libera población
+Build|Construir
+Attack-move|Avanzar atacando
+Click a place: the troops fight whatever they meet on the way|Haz clic en un lugar: las tropas pelean contra lo que encuentren en el camino
+Hold ground|Mantener posición
+Stop here and never chase. Spearmen brace against charges, and lines keep their flanks covered|Detenerse aquí y nunca perseguir. Los lanceros se afirman contra las cargas y las líneas mantienen cubiertos sus flancos
+Aggressive|Agresiva
+Attack enemies on sight and pursue them|Atacar a los enemigos a la vista y perseguirlos
+Defensive|Defensiva
+Chase only a short way, then return to the post|Perseguir solo un tramo corto y volver al puesto
+Passive|Pasiva
+Fight only when told to attack somebody|Pelear solo cuando se ordena atacar a alguien
+Patrol|Patrullar
+Click a place: the troops go back and forth between here and there, fighting whatever they meet|Haz clic en un lugar: las tropas van y vienen entre aquí y allá, y pelean contra lo que encuentren
+Line formation|Formación en línea
+A broad front: melee first, then archers, siege last. Every group marches at the speed of its slowest member|Un frente ancho: primero cuerpo a cuerpo, luego arqueros, al final el asedio. Cada grupo marcha a la velocidad del más lento
+Box formation|Formación en cuadro
+As deep as it is wide, for narrow ground|Tan profunda como ancha, para terreno estrecho
+Loose formation|Formación abierta
+Twice the distance between units, so that boulders hit fewer of them|El doble de distancia entre unidades, para que las piedras le den a menos
+Scatter|Dispersarse
+Everybody runs outward at once, out from under boulders and volleys already in the air|Todos corren hacia afuera a la vez, lejos de las piedras y descargas que ya vienen en el aire
+Capture villagers|Capturar aldeanos
+Instead of killing villagers, melee troops carry them off to work for you, 30% less effective. Needs free housing; also takes some of the owner's resources|En lugar de matar aldeanos, las tropas cuerpo a cuerpo se los llevan a trabajar para ti, con 30% menos de rendimiento. Requiere vivienda libre; también toma parte de los recursos del dueño
+Cancel construction|Cancelar construcción
+Refunds the part not yet built|Devuelve la parte que aún no se construye
+Train|Entrenar
+Shift-click for five. They queue up, and right-click sets where they gather|Shift y clic para cinco. Hacen fila, y el clic derecho fija dónde se reúnen
+Through your embassy: {} of {}|Por tu embajada: {} de {}
+From here to {}: {} gold a trip|De aquí a {}: {} de oro por viaje
+The markets of your allies are too close to trade with|Los mercados de tus aliados están demasiado cerca para comerciar
+No ally has a market yet|Ningún aliado tiene mercado todavía
+Let everybody out|Dejar salir a todos
+{} of {} places taken|{} de {} lugares ocupados
+Click a picture in the panel to let out just one|Haz clic en una imagen del panel para dejar salir solo a uno
+Gather inside|Reunirse adentro
+New units stay in the building while there is room. Right-clicking the building itself does the same|Las unidades nuevas se quedan en el edificio mientras haya lugar. El clic derecho en el propio edificio hace lo mismo
+Back to work|De vuelta al trabajo
+Sends every villager back to what he was doing when the bell rang|Regresa a cada aldeano a lo que hacía cuando sonó la campana
+Ring the town bell|Tocar la campana
+Villagers drop their work and run to the nearest town center, castle or tower with room. Ring again to send them back to it|Los aldeanos dejan su trabajo y corren al centro urbano, castillo o torre con lugar más cercano. Tócala otra vez para que regresen
+Sink a deep mine|Abrir una mina profunda
+Automatic replanting|Resiembra automática
+Exhausted farms replant themselves while you have wood|Las granjas agotadas se resiembran solas mientras tengas madera
+Open the trade panel|Abrir el panel de comercio
+Lock|Cerrar con llave
+Keeps the gate shut for everyone, yourself included|Mantiene la puerta cerrada para todos, también para ti
+Unlock|Quitar la llave
+Lets the gate open again for you and your allies|Deja que la puerta se abra otra vez para ti y tus aliados
+Needs two different {} buildings (you have {})|Requiere dos edificios distintos de la {} (tienes {})
+Needs the {}|Requiere: {}
+Demolish|Demoler
+Silver crown: your people's own technology of the Castle Age|Corona de plata: la tecnología propia de tu pueblo en la Edad de los Castillos
+Gold crown: your people's own technology of the Imperial Age|Corona de oro: la tecnología propia de tu pueblo en la Edad Imperial
+# The bar above and the list of players
+Not enough resources: {}|Recursos insuficientes: {}
+Not enough resources for {}|Recursos insuficientes para: {}
+Not enough resources for a deep mine|Recursos insuficientes para una mina profunda
+Not enough resources|Recursos insuficientes
+Currency|Moneda
+Market price {} gold per 100|Precio de mercado: {} de oro por cada 100
+{} gathering|{} recolectando
+Population|Población
+Guests of an ally: {} at most, until you have a town center again.|Huéspedes de un aliado: {} como máximo, hasta que tengas otra vez un centro urbano.
+Limit {} per player. Houses hold 5, town centers 10, castles 20.|Límite de {} por jugador. En una casa caben 5, en un centro urbano 10, en un castillo 20.
+Idle villagers|Aldeanos sin tarea
+Press {} to cycle through them|Presiona {} para recorrerlos
+Lacks {}|No tienen: {}
+Map control|Control del mapa
+{}: {}% of the land|{}: {}% de la tierra
+Buildings claim the ground around them; held land earns points. {} toggles borders.|Los edificios reclaman el suelo a su alrededor; la tierra conservada da puntos. {} muestra u oculta las fronteras.
+Menu|Menú
+Technology tree ({})|Árbol de tecnologías ({})
+Technology tree|Árbol de tecnologías
+Every unit and upgrade, what leads to it and what you have|Cada unidad y mejora, lo que lleva a ella y lo que tienes
+Build a market to trade|Construye un mercado para comerciar
+Signal  ({})|Señal  ({})
+Then click a place on the map or here: your allies see it flash and hear a horn|Luego haz clic en un lugar del mapa o aquí: tus aliados lo ven destellar y oyen un cuerno
+Chat|Chat
+Chat  ({}, to allies {})|Chat  ({}, a los aliados {})
+Also shows what was said, and mutes players|También muestra lo dicho y silencia jugadores
+{} (out)|{} (fuera)
+{} (guest)|{} (huésped)
+{}, {} (team {})|{}, {} (equipo {})
+Controls {}% of the land|Controla {}% de la tierra
+Connection: {} ms to the server and back|Conexión: {} ms de ida y vuelta al servidor
+Lost the last town: lives with an ally until it has a town center again|Perdió su último pueblo: vive con un aliado hasta tener otra vez un centro urbano
+Click to give the selected units|Clic para dar las unidades seleccionadas
+Click to see what this player sees, again to go to the town|Clic para ver lo que ve este jugador, otro para ir al pueblo
+Click for your technology tree|Clic para tu árbol de tecnologías
+Click for your ally's technology tree|Clic para el árbol de tecnologías de tu aliado
+Click for what this people can develop and how to counter it|Clic para ver lo que este pueblo puede desarrollar y cómo responder
+Send resources to {}|Enviar recursos a {}
+Give the selected units to {}|Dar las unidades seleccionadas a {}
+For good. They need housing there|Para siempre. Necesitan vivienda ahí
+# Notes across the picture
+Paused. {} to go on|En pausa. {} para seguir
+Speed {}x|Velocidad {}x
+Paused by {}. Play goes on in {}|Pausa de {}. El juego sigue en {}
+Paused by {} ({} left)|Pausa de {} (quedan {})
+Catching up: {} seconds to go|Poniéndose al día: faltan {} segundos
+This match has drifted out of step. Please report it.|Esta partida perdió la sincronía. Por favor, repórtalo.
+Signal which place?|¿Qué lugar señalar?
+{} or dragging turns the gate|{} o arrastrar gira la puerta
+Drag to draw the wall|Arrastra para trazar la muralla
+Attack where?|¿Atacar dónde?
+Patrol to where?|¿Patrullar hasta dónde?
+Give to which ally?|¿Dar a qué aliado?
+{} fps, tick {} ms, {} sprites, {} entities|{} fps, paso {} ms, {} imágenes, {} entidades
+round trip {} ms, jitter buffer {} ms|ida y vuelta {} ms, margen {} ms
+High ground: +20% damage and longer shots against enemies below|Terreno alto: +20% de daño y tiros más largos contra enemigos más abajo
+# The panel of what is selected
+Cmd|Cmd
+Ctrl|Ctrl
+Group {}|Grupo {}
+Press {} to select it, twice to go there|Presiona {} para seleccionarlo, dos veces para ir ahí
+{}+{} makes the selection group {}; with Shift it joins it|{}+{} hace de la selección el grupo {}; con Shift se le une
++ Group|+ Grupo
+Make this selection group {} ({}+{})|Hacer de esta selección el grupo {} ({}+{})
+Then press {} to select it again, twice to go there|Luego presiona {} para seleccionarlo otra vez, dos veces para ir ahí
+Trees|Árboles
+Select villagers and right-click it to cut wood.|Selecciona aldeanos y haz clic derecho para cortar madera.
+Select villagers and right-click it to mine gold.|Selecciona aldeanos y haz clic derecho para extraer oro.
+Select villagers and right-click it to mine stone.|Selecciona aldeanos y haz clic derecho para extraer piedra.
+Berries|Bayas
+Select villagers and right-click it to gather food.|Selecciona aldeanos y haz clic derecho para recolectar comida.
+Fish|Peces
+Select fishing ships and right-click it to fish.|Selecciona barcos pesqueros y haz clic derecho para pescar.
+{} left|Quedan {}
+Nobody at work here|Nadie trabaja aquí
+{} at work here|{} trabajando aquí
+Click to keep only these, Shift-click to drop them|Clic para quedarte solo con estos, Shift y clic para quitarlos
+{} selected|{} seleccionados
+Captive|Cautivo
+Wild|Salvaje
+Range {}|Alcance {}
+Arrows {}|Flechas {}
+{}   Range {}|{}   Alcance {}
+{}   Arrows {}|{}   Flechas {}
+Attack {}{}{}   Armour {}/{}|Ataque {}{}{}   Armadura {}/{}
+Attack {}|Ataque {}
+Armour {}|Armadura {}
+Accuracy {}% at full range{}|Precisión {}% a pleno alcance{}
+Accuracy {}% at full range|Precisión {}% a pleno alcance
+, aims ahead of walkers|, apunta por delante de quien camina
+{}% health|{}% de salud
+{}% attack|{}% de ataque
++{}/{} armour|+{}/{} de armadura
+Home ground: {}|Terreno propio: {}
+Carrying {} {}|Lleva {} de {}
+{} food left|Quedan {} de comida
+Under construction: {}%|En construcción: {}%
+Locked: nobody passes|Con llave: nadie pasa
+Closed, opens for you and your allies|Cerrada, se abre para ti y tus aliados
+With {}: {}|Con {}: {}
+Deep mine|Mina profunda
+Click to cancel for a full refund|Clic para cancelar con devolución completa
+Your host has room for no more|Tu anfitrión no tiene lugar para más
+Build more houses|Construye más casas
+Inside {}|Adentro {}
+Click to let one out|Clic para dejar salir a uno
+Send at once (Shift for 500)|Enviar de inmediato (Shift para 500)
+Ask for|Pedir
+Ask allies for {}|Pedir {} a los aliados
+Computer allies send half of what they can spare|Los aliados de la computadora envían la mitad de lo que les sobra
+Give {} unit|Dar {} unidad
+Give {} units|Dar {} unidades
+Give units for good|Dar unidades para siempre
+The units you had selected before you clicked this ally. They keep their wounds|Las unidades que tenías seleccionadas antes de hacer clic en este aliado. Conservan sus heridas
+{} has housing for {}|{} tiene vivienda para {}
+Prices follow what every player hoards and spends|Los precios siguen lo que cada jugador guarda y gasta
+Buy  -{}g|Compra  -{}
+Buy 100 {} for {} gold|Comprar 100 de {} por {} de oro
+Merchants hold {}. Shift buys five lots; each one raises the price.|Los mercaderes tienen {}. Shift compra cinco lotes; cada uno sube el precio.
+Sell  +{}g|Venta  +{}
+Sell 100 {} for {} gold|Vender 100 de {} por {} de oro
+Shift sells five lots; each one lowers the price.|Shift vende cinco lotes; cada uno baja el precio.
+Soldiers, siege and warships|Soldados, asedio y barcos de guerra
+Age|Edad
+# Watching
+Seeing: everything|Se ve: todo
+Seeing: as {}|Se ve: como {}
+What you see|Lo que ves
+Everything, or only what one player sees. Click a player in the list to look through their eyes.|Todo, o solo lo que ve un jugador. Haz clic en un jugador de la lista para ver con sus ojos.
+Watching, three minutes behind|Viendo, con tres minutos de retraso
+Pause|Pausa
+Pause or go on  ({})|Pausar o seguir  ({})
+Speed  ({} and {})|Velocidad  ({} y {})
+# The end
+End of the replay|Fin de la repetición
+The match is over|La partida terminó
+Victory|Victoria
+You are out, your allies fight on|Quedaste fuera, tus aliados siguen peleando
+Defeat|Derrota
+Player|Jugador
+Score|Puntos
+Land|Tierra
+Gathered|Recolectado
+Destroyed|Destruido
+Lost|Perdido
+Land held over time|Tierra conservada con el tiempo
+Keep watching|Seguir viendo
+Waiting for the others...|Esperando a los demás...
+Accept the rematch|Aceptar la revancha
+Rematch|Revancha
+Back to the lobby together|De vuelta a la sala, juntos
+The match is not over yet|La partida aún no termina
+Nobody else is here any more|Ya no hay nadie más aquí
+When everybody who is still here agrees. A rematch does not count for the ratings.|Cuando todos los que siguen aquí estén de acuerdo. Una revancha no cuenta para la clasificación.
+Game menu|Menú del juego
+Return to the game|Volver al juego
+Friends can watch, three minutes late: code {}|Tus amigos pueden ver, tres minutos tarde: código {}
+Go on|Seguir
+Go on ({})|Seguir ({})
+Pause ({})|Pausa ({})
+Pause ({}), {} left|Pausa ({}), quedan {}
+Stops the match for everyone, three minutes at most|Detiene la partida para todos, tres minutos como máximo
+You can look around, chat and give orders; they are carried out when the match goes on|Puedes mirar, chatear y dar órdenes; se cumplen cuando la partida sigue
+Save (single player only)|Guardar (solo un jugador)
+Save the match|Guardar la partida
+Resign|Rendirse
+Resign the match|Rendirse en la partida
+Leave (you can rejoin)|Salir (puedes volver)
+Leave the challenge|Salir del reto
+Save and quit to the main menu|Guardar y salir al menú principal
+# What happens
+You lead the {}. {}|Diriges a los {}. {}
+Player {}|Jugador {}
+You have no pauses left|Ya no te quedan pausas
+This replay did not play as the match did: it belongs to another version of the game|Esta repetición no siguió a la partida: es de otra versión del juego
+Charge|Carga
+Braced!|¡Firmes!
+Flanked|Flanqueado
+Rear attack|Por la espalda
+Surrounded|Rodeado
+Joint siege|Asedio conjunto
+Joint siege of {}: more damage while two of you attack a building, and its plunder is shared|Asedio conjunto de {}: más daño mientras dos de ustedes atacan un edificio, y el botín se comparte
+A unit|Una unidad
+{} units|{} unidades
+{} gave you {}|{} te dio {}
+Gave {} to {}|Diste {} a {}
+{} has lost the last town and moves in with {}|{} perdió su último pueblo y se muda con {}
+Your last town has fallen. {} takes your people in: build a town center to be on your own again|Cayó tu último pueblo. {} recibe a tu gente: construye un centro urbano para volver a ser independiente
+You are under attack!|¡Te están atacando!
+{} finished|Terminado: {}
+{} complete|Completado: {}
+{} reached the {}|{}: llegada a la {}
+Captured|Capturado
+Villager captured: they now work for you|Aldeano capturado: ahora trabaja para ti
+A villager was carried off!|¡Se llevaron a un aldeano!
+Converted|Convertido
+Converted to your side|convertido a tu bando
+Lost to conversion|perdido por conversión
+{} converted to your side|{}: ahora de tu lado
+{} lost to conversion|{}: perdido por conversión
+Deep mine opened under {} seams|Mina profunda abierta bajo {} vetas
+{} sent you {} {}|{} te envió {} de {}
+Sent {} {} to {}|Enviaste {} de {} a {}
+{} asks for {}|{} pide {}
+{} has been defeated|{}: derrotado
+Only allies can be given units|Solo se pueden dar unidades a los aliados
+{} has no housing left|{} ya no tiene vivienda
+Captives, animals and more than ten of a special unit cannot be given away|No se pueden regalar cautivos, animales ni más de diez de una unidad especial
+{} has housing for only {} more|{} solo tiene vivienda para {} más
+Only your own town centers, castles, watch towers, siege towers and transport ships take units in|Solo tus propios centros urbanos, castillos, torres de vigilancia, torres de asedio y barcos de transporte reciben unidades
+Click a unit or building of an ally|Haz clic en una unidad o edificio de un aliado
+A gate needs free ground or your own finished wall under all of it|Una puerta necesita debajo suelo libre o tu propia muralla terminada
+A dock must straddle the shoreline|Un muelle debe quedar sobre la orilla
+An embassy goes on an ally's ground: one for each ally with a special unit you do not have|Una embajada va en el terreno de un aliado: una por cada aliado con una unidad especial que no tienes
+Cannot build there|No se puede construir ahí
+# The technology tree
+Needs a building: {}|Requiere un edificio: {}
+Takes {} seconds|Tarda {} segundos
+You start with one. More can be built from the Castle Age.|Empiezas con uno. Se pueden construir más desde la Edad de los Castillos.
+Your people's {}|{} de tu pueblo
+This people's {}|{} de este pueblo
+Your people's|De tu pueblo
+This people's|De este pueblo
+Needs two different {} buildings{}|Requiere dos edificios distintos de la {}{}
+Needs two different {} buildings|Requiere dos edificios distintos de la {}
+; a castle counts as two|; un castillo cuenta como dos
+The {} never get this|Los {} nunca tienen esto
+Researched|Investigado
+You have this|Ya lo tienes
+Your ally has this|Tu aliado ya lo tiene
+In progress: {}%|En curso: {}%
+Waiting in the queue|En espera en la fila
+Open to your ally now|Tu aliado ya puede
+Available, but you cannot pay for it yet|Disponible, pero aún no puedes pagarlo
+You can build this now|Ya puedes construirlo
+You can train this now|Ya puedes entrenarlo
+You can research this now|Ya puedes investigarlo
+Not available yet|Aún no disponible
+Click to go to your {}|Clic para ir a: {}
+Against them|Contra ellos
+Town and walls|Pueblo y murallas
+Now|Ahora
+Close|Cerrar
+All civilizations|Todas las civilizaciones
+What you have and what comes next|Lo que tienes y lo que sigue
+Opponent|Rival
+What they can develop, not what they have|Lo que pueden desarrollar, no lo que tienen
+Ally|Aliado
+What your ally has and what comes next|Lo que tiene tu aliado y lo que sigue
+{} against the {}|{} contra los {}
+Unit|Unidad
+Technology|Tecnología
+Unique|Único
+Never available|Nunca disponible
+Done|Listo
+In progress|En curso
+Available now|Disponible
+Locked|Bloqueado
+This is what they can develop, not what they have|Esto es lo que pueden desarrollar, no lo que tienen
+Scroll with the wheel, by dragging or with the arrow keys|Muévete con la rueda, arrastrando o con las flechas
+Playing the opening: minute {} of {}|Jugando el inicio: minuto {} de {}
+# Keys
+Space|Espacio
+Left|Izquierda
+Right|Derecha
+Up|Arriba
+Down|Abajo
+Next idle villager|Siguiente aldeano sin tarea
+Next idle soldier|Siguiente soldado sin tarea
+Go to selection|Ir a la selección
+Go to last alert|Ir a la última alerta
+Delete selected|Borrar lo seleccionado
+Go to castle|Ir al castillo
+Go to monastery|Ir al monasterio
+Go to dock|Ir al muelle
+Go to market|Ir al mercado
+Go to blacksmith|Ir a la herrería
+Go to {}|Ir a: {}
+Select all soldiers|Todos los soldados
+Trade panel|Panel de comercio
+Faster (single player)|Más rápido (un jugador)
+Slower (single player)|Más lento (un jugador)
+Show building grid|Mostrar cuadrícula
+Chat to everyone|Chat con todos
+Chat to allies|Chat con aliados
+Signal a place to allies|Señalar un lugar a los aliados
+Turn a gate while placing it|Girar una puerta al colocarla
+Scroll left|Mover a la izquierda
+Scroll right|Mover a la derecha
+Scroll up|Mover arriba
+Scroll down|Mover abajo
+Zoom in|Acercar
+Zoom out|Alejar
+Top row {}|Fila superior {}
+Middle row {}|Fila central {}
+Bottom row {}|Fila inferior {}
+Town bell|Campana del pueblo
+New units gather inside|Las unidades nuevas se reúnen adentro
+Build {}|Construir: {}
+Train {}|Entrenar: {}
+Breed {}|Criar: {}
+Small castle|Fortín
+Tower|Torre
+Palisade|Empalizada
+Scout|Explorador
+Ram|Ariete
+Lock or unlock gate|Poner o quitar la llave de la puerta
+General|General
+Command grid|Cuadrícula de órdenes
+Classic letters|Letras clásicas
+Buttons use: letters|Los botones usan: letras
+Buttons use: grid|Los botones usan: cuadrícula
+Command buttons|Botones de órdenes
+Grid: the key matches the button's position. Letters: each building and unit has its own key.|Cuadrícula: la tecla corresponde a la posición del botón. Letras: cada edificio y unidad tiene su propia tecla.
+Reset all|Restablecer todo
+Press a key|Presiona una tecla
+None|Ninguna
+Press the new key, with Ctrl or Shift if you like. Escape cancels.|Presiona la nueva tecla, con Ctrl o Shift si quieres. Escape cancela.
+Click a key to change it. Ctrl+0-9 makes a group, 0-9 selects it. Hold Shift with a "Go to" key to select them all.|Haz clic en una tecla para cambiarla. Ctrl+0-9 hace un grupo, 0-9 lo selecciona. Con Shift y una tecla de "Ir a" los seleccionas todos.
+# What the server says
+This version of the game does not match the server. Please update.|Esta versión del juego no coincide con la del servidor. Por favor, actualiza.
+Your account is now used on another computer.|Tu cuenta se está usando ahora en otra computadora.
+The server is full.|El servidor está lleno.
+This server is called {}. Use that address.|Este servidor se llama {}. Usa esa dirección.
+Wrong name or password.|Nombre o contraseña incorrectos.
+Too many new accounts from your address. Try again later.|Demasiadas cuentas nuevas desde tu dirección. Intenta más tarde.
+You need an invite code to make an account here.|Necesitas un código de invitación para crear una cuenta aquí.
+That name is taken.|Ese nombre ya está en uso.
+This server takes no more accounts.|Este servidor ya no acepta más cuentas.
+That game has already started.|Esa partida ya empezó.
+That game is full.|Esa partida está llena.
+You can strike out three maps at most.|Puedes tachar tres mapas como máximo.
+You are playing in that match.|Estás jugando en esa partida.
+A match can be watched from its third minute on.|Una partida se puede ver a partir de su tercer minuto.
+Not so fast. Wait a moment before you say more.|No tan rápido. Espera un momento antes de decir más.
+The match is not over yet.|La partida aún no termina.
+The game has already started.|La partida ya empezó.
+Only the host can do that.|Solo el anfitrión puede hacer eso.
+The game is full.|La partida está llena.
+The host removed you from the game.|El anfitrión te sacó de la partida.
+Put players on at least two teams.|Pon jugadores en al menos dos equipos.
+That is not possible.|Eso no es posible.
+You have no pauses left.|Ya no te quedan pausas.
+Give them a moment: others can resume after five seconds.|Dales un momento: los demás pueden reanudar después de cinco segundos.
+No game has that code.|Ninguna partida tiene ese código.
+No match under way has that code.|Ninguna partida en curso tiene ese código.
+Too many are watching already.|Ya hay demasiadas personas viendo.
+You are not in a game.|No estás en una partida.
+That invite code is wrong or already used.|Ese código de invitación es incorrecto o ya se usó.
+# Forms for what has no line of its own
+{} +{}|{} +{}
+{} faster|{} más rápido
+Give {} unit{}|Dar {0} unidad(es)
+II|II
+III|III
+IV|IV
+{} food, {}|{} de comida, {}
+{} wood, {}|{} de madera, {}
+{} gold, {}|{} de oro, {}
+{} ms|{} ms
+{} ({})|{} ({})
+Rising|Sube
+Falling|Baja
+Steady|Estable
+# Ways to win and to begin, relics, the university and what came with them.
+Victory: {}|Victoria: {}
+Start: {}|Inicio: {}
+Start|Inicio
+Conquest|Conquista
+Regicide|Regicidio
+Hold the Hill|Toma de la colina
+Nomad|Nómada
+Full Stores|Almacenes llenos
+{} points|{} puntos
+Score at {}|Puntuación a los {}
+Treaty, {} min|Tratado, {} min
+Defeat everybody, or keep a Wonder standing or every relic in your monasteries for ten minutes|Derrota a todos, o mantén en pie una Maravilla o todas las reliquias en tus monasterios durante diez minutos
+Defeat everybody: no Wonders, and relics bring only gold|Derrota a todos: no hay Maravillas y las reliquias solo dan oro
+Everybody has a king. Whoever loses theirs is out|Cada quien tiene un rey. Quien pierde al suyo queda fuera
+Keep soldiers, and nobody else's, by the monument in the middle for eight minutes|Mantén soldados tuyos, y de nadie más, junto al monumento del centro durante ocho minutos
+The first side whose players reach this score on average|Gana el primer bando cuyos jugadores alcancen esta puntuación en promedio
+The side whose players have the best average score when time is up|Gana el bando cuyos jugadores tengan la mejor puntuación promedio al acabarse el tiempo
+A town center, a few villagers and a scout|Un centro urbano, unos cuantos aldeanos y un explorador
+Scattered villagers who carry the price of a town center: settle where you like|Aldeanos dispersos que llevan lo que cuesta un centro urbano: establécete donde quieras
+Huge stores, and the Imperial Age from the first minute|Almacenes enormes y la Edad Imperial desde el primer minuto
+Nobody can hurt another player until the truce ends|Nadie puede dañar a otro jugador hasta que termine la tregua
+{} players, up to {} people each. Victory: {}. Start: {}|{} jugadores, hasta {} personas cada uno. Victoria: {}. Inicio: {}
+Click for the next, right-click for the one before|Clic para la siguiente, clic derecho para la anterior
+Click to go there|Clic para ir ahí
+Your side|Tu bando
+Truce|Tregua
+Nobody can hurt another player until it ends.|Nadie puede dañar a otro jugador hasta que termine.
+Nobody holds the hill|Nadie domina la colina
+a Wonder|una Maravilla
+every relic|todas las reliquias
+the hill, on hold|la colina, en pausa
+the hill|la colina
+{} will win when this runs out. {}|{} ganará cuando esto llegue a cero. {}
+Highest score wins|Gana la mayor puntuación
+First to {}|Primero en llegar a {}
+Your side has {}, the best of the others {}. {}|Tu bando tiene {}; el mejor de los demás, {}. {}
+Your king has fallen|Tu rey ha caído
+the last side left|el último bando en pie
+a Wonder that stood for ten minutes|una Maravilla que resistió diez minutos
+every relic held for ten minutes|todas las reliquias en su poder durante diez minutos
+the last side with a king|el último bando con rey
+the hill held for eight minutes|la colina dominada durante ocho minutos
+the highest score|la mayor puntuación
+has a Wonder and wins in ten minutes, unless it falls|tiene una Maravilla y gana en diez minutos, a menos que caiga
+{} has a Wonder and wins in ten minutes, unless it falls|{} tiene una Maravilla y gana en diez minutos, a menos que caiga
+has lost the Wonder|perdió la Maravilla
+{} has lost the Wonder|{} perdió la Maravilla
+has every relic and wins in ten minutes, unless one is taken away|tiene todas las reliquias y gana en diez minutos, a menos que le quiten una
+{} has every relic and wins in ten minutes, unless one is taken away|{} tiene todas las reliquias y gana en diez minutos, a menos que le quiten una
+no longer has every relic|ya no tiene todas las reliquias
+{} no longer has every relic|{} ya no tiene todas las reliquias
+has taken the hill and wins in eight minutes, unless driven off|tomó la colina y gana en ocho minutos, a menos que lo expulsen
+{} has taken the hill and wins in eight minutes, unless driven off|{} tomó la colina y gana en ocho minutos, a menos que lo expulsen
+You have begun to build a Wonder: everybody knows|Empezaste a construir una Maravilla: todos lo saben
+{} has begun to build a Wonder|{} empezó a construir una Maravilla
+Relic|Reliquia
+relic|reliquia
+relics|reliquias
+A relic is in your monastery and earns gold: {} of {} are yours|Hay una reliquia en tu monasterio y da oro: {} de {} son tuyas
+Keeps {} of {} relics|Guarda {} de {} reliquias
+{} relic here: {} gold a minute|{} reliquia aquí: {} de oro por minuto
+{} relics here: {} gold a minute|{} reliquias aquí: {} de oro por minuto
+{} {} here: {} gold a minute|{} {} aquí: {} de oro por minuto
+Carries a relic: right-click a monastery|Lleva una reliquia: clic derecho en un monasterio
+Carrying a relic to: {}|Lleva una reliquia a: {}
+Fetching a relic|Va por una reliquia
+Going on board|Subiendo a bordo
+Going over: {}|Cruzando: {}
+{} on board|{} a bordo
+They step out here. To take them over an enemy wall, right-click the wall|Bajan aquí. Para que crucen una muralla enemiga, haz clic derecho en la muralla
+University|Universidad
+Wonder|Maravilla
+King|Rey
+Petard|Petardo
+Siege Tower|Torre de asedio
+Carries a charge that goes off once, in a wall or a building. Send several at the same place, and keep arrows and blades off them.|Lleva una carga que estalla una sola vez, en una muralla o un edificio. Manda varios al mismo lugar y protégelos de flechas y espadas.
+Carries ten people on foot quickly. Right-click an enemy wall: they climb over it, one after the other. Arrows barely scratch it; weak to any melee attack.|Lleva rápido a diez personas a pie. Haz clic derecho en una muralla enemiga: la cruzan uno tras otro. Las flechas apenas la rasguñan; débil ante cualquier ataque cuerpo a cuerpo.
+Researches ballistics, chemistry, stronger walls and towers, and whatever else can be worked out on paper.|Investiga balística, química, murallas y torres más fuertes, y todo lo que pueda resolverse en papel.
+Lose him and you are out. He cannot fight, but castles, towers and town centers take him in.|Si lo pierdes, quedas fuera. No puede pelear, pero castillos, torres y centros urbanos lo resguardan.
+Finish it and keep it standing for ten minutes to win. Everybody sees where it is, and how long it has left.|Termínala y mantenla en pie diez minutos para ganar. Todos ven dónde está y cuánto le falta.
+Build Wonder|Construir Maravilla
+Build university|Construir universidad
+Build siege tower|Construir torre de asedio
+Train petard|Entrenar petardo
+Go to university|Ir a la universidad
+Blacksmith and University technologies cost 20% less|Las tecnologías de la herrería y la universidad cuestan 20% menos
+Siege Workshop technologies cost 30% less, those of the University 15%|Las tecnologías del taller de asedio cuestan 30% menos, las de la universidad 15%
+Land Survey|Agrimensura
+Your buildings hold the land 2 tiles farther out, and your units have 5% more health on your own ground|Tus edificios dominan la tierra 2 casillas más lejos, y tus unidades tienen 5% más de salud en tu propio terreno
+Geometry|Geometría
+Height no longer works against your units: uphill they lose neither force nor range nor accuracy|La altura ya no perjudica a tus unidades: cuesta arriba no pierden fuerza, alcance ni puntería
+Double-Entry Books|Partida doble
+What you buy and sell moves the prices of the market half as much|Lo que compras y vendes mueve la mitad los precios del mercado
+Mine Drainage|Drenaje de minas
+New deep mines follow the seams farther down: four times as much instead of three times|Las nuevas minas profundas siguen las vetas más abajo: cuatro veces más en lugar de tres
+Triples|Triplica
+Quadruples|Cuadruplica
+{} {} active seams near this camp. A seam mined out before the work ends is lost.|{} {} vetas activas cerca de este campamento. Una veta agotada antes de terminar la obra se pierde.
+# Across the water.
+Archipelago|Archipiélago
+A home island each and deep water all around it. Whoever wants to fight needs ships, and small islands hold more gold.|Una isla para cada quien, rodeada de aguas profundas. Quien quiera pelear necesita barcos, y las islas pequeñas guardan más oro.
+Treasure Island|Isla del tesoro
+Deep water around every home. One great island in the middle holds the gold, and nobody can walk there.|Aguas profundas alrededor de cada pueblo. Una gran isla en el centro guarda el oro, y nadie puede llegar a pie.
+Transport Ship|Barco de transporte
+Cannon Galleon|Galeón de cañones
+Brings down castles and towers from beyond their reach. Slow, and helpless against ships that come close: give it an escort.|Derriba castillos y torres desde fuera de su alcance. Lento e indefenso ante los barcos que se acercan: dale escolta.
+Carries people and engines over the water, and loses them all if it sinks. Right-click it to go aboard, and right-click a shore with it to land.|Lleva gente y máquinas por el agua, y los pierde a todos si se hunde. Clic derecho en él para abordar; clic derecho en una orilla con él para desembarcar.
+Build transport ship|Construir barco de transporte
+Build cannon galleon|Construir galeón de cañones
+Aboard|A bordo
+Inside|Adentro
+Going aboard|Abordando
+Land the passengers|Desembarcar pasajeros
+Land the passengers where?|¿Dónde desembarcar?
+Sailing to land the passengers|En camino a desembarcar
+Everybody off here|Bajen todos aquí
+Click a place on land: the ship sails to the nearest shore and lets everybody off. Right-clicking the land does the same|Haz clic en tierra: el barco navega a la orilla más cercana y deja bajar a todos. Un clic derecho en la tierra hace lo mismo
+Only beside open land. Click a picture in the panel to let off just one|Solo junto a tierra libre. Haz clic en una imagen del panel para bajar solo a uno
+Garrison which building or ship?|¿Guarnecer qué edificio o barco?
+Ships +15% health, +1 pierce armour; transports carry 5 more|Barcos +15% de salud, +1 de armadura contra flechas; los de transporte llevan 5 más

@@ -28,7 +28,7 @@ pub fn tactics(w: &World, t: &Ent, prof: &Prof, now: u32) -> (i32, &'static str)
         if climb >= HILL {
             pct += if climb >= 2 * HILL { 30 } else { 20 };
             if label.is_empty() { label = "High ground" }
-        } else if climb <= -HILL { pct -= 20 }
+        } else if climb <= -HILL && !w.levels(prof.owner) { pct -= 20 }
     }
     if prof.pierce && !t.kind.is_building() && w.map.cover[w.map.tile_at(t.x, t.y)] >= 2 { pct -= 25 }
     (pct, label)
@@ -42,6 +42,9 @@ pub const ARROW: i32 = FP * 6 / 10;
 pub struct Edge { pub hp: i32, pub atk: i32, pub hit: i32, pub armor: [i32; 2], pub ambush: i32, pub parting: i32 }
 
 impl World {
+    /// Whether height does not work against this player's units.
+    fn levels(&self, p: u8) -> bool { self.players.get(p as usize).is_some_and(|p| p.eco.uphill > 0) }
+
     /// Gap between a unit's position and the edge of an entity.
     pub fn gap(&self, x: i32, y: i32, t: &Ent) -> i32 {
         let half = BASE[t.kind as usize].size * FP / 2;
@@ -59,7 +62,7 @@ impl World {
             return if e.kind.is_ship() { FP } else if t.kind.is_building() { FP / 2 } else { body(e.kind) + body(t.kind) - FP / 12 }
         }
         let climb = if r < 20 || e.kind.is_ship() || t.kind.is_ship() || e.kind == Kind::Monk { 0 } else { self.height_at(e.x, e.y) - self.height_at(t.x, t.y) };
-        r * FP / 10 + if climb >= HILL { FP } else if climb <= -HILL { -FP / 2 } else { 0 }
+        r * FP / 10 + if climb >= HILL { FP } else if climb <= -HILL && !self.levels(e.owner) { -FP / 2 } else { 0 }
     }
 
     /// What the ground under a unit does for it. Buildings get nothing.
@@ -67,7 +70,12 @@ impl World {
         let Some((h, share)) = self.home(e.owner, e.x, e.y).filter(|_| !e.kind.is_building()) else { return Edge::default() };
         let own = &self.players[self.control[self.map.tile_at(e.x, e.y)] as usize - 1].stats[e.kind as usize].home;
         let of = |n: i32| n * share / 100;
-        Edge { hp: of(h.home_hp + own[0]), atk: of(h.home_atk), hit: of(own[1] + if e.kind == Kind::Villager { h.home_vill } else { 0 }), armor: [of(own[2]), of(own[3])], ambush: of(h.ambush), parting: of(h.parting) }
+        let g = Edge { hp: of(h.home_hp + own[0]), atk: of(h.home_atk), hit: of(own[1] + if e.kind == Kind::Villager { h.home_vill } else { 0 }), armor: [of(own[2]), of(own[3])], ambush: of(h.ambush), parting: of(h.parting) };
+        // One Realm: our own ground goes as far as our embassies.
+        let (us, mine) = (&self.players[e.owner as usize], &self.stat(e).home);
+        if us.eco.abroad == 0 || us.hosts >> (self.control[self.map.tile_at(e.x, e.y)] - 1) & 1 == 0 { return g }
+        let vill = if e.kind == Kind::Villager { us.eco.home_vill } else { 0 };
+        Edge { hp: g.hp + us.eco.home_hp + mine[0], atk: g.atk + us.eco.home_atk, hit: g.hit + mine[1] + vill, armor: [g.armor[0] + mine[2], g.armor[1] + mine[3]], ambush: g.ambush + us.eco.ambush, parting: g.parting + us.eco.parting }
     }
 
     pub(crate) fn prof(&self, e: &Ent) -> Prof {
@@ -77,7 +85,7 @@ impl World {
         let fury = s.fury * (s.hp - e.hp).clamp(0, s.hp) / s.hp.max(1);
         let fresh = e.fought == 0 || self.tick > e.fought + CALM;
         Prof {
-            kind: e.kind, owner: e.owner, src: e.id, atk: s.atk + edge.hit + if fresh { edge.ambush } else { 0 }, home: edge.atk + still + fury, pierce: s.pierce, bonus: s.bonus, splash: s.splash, pos: (e.x, e.y),
+            kind: e.kind, owner: e.owner, src: e.id, atk: s.atk + edge.hit + if fresh { edge.ambush + s.first } else { 0 }, home: edge.atk + still + fury, pierce: s.pierce, bonus: s.bonus, splash: s.splash, pos: (e.x, e.y),
             charge: e.run >= CHARGE_RUN && s.class & class::MCAV != 0 && s.range == 0,
             // Only ground troops fighting hand to hand can take captives.
             capture: e.capture && s.range == 0 && s.class & (class::INF | class::MCAV) != 0,
@@ -108,10 +116,11 @@ impl World {
         let mut mates = 1;
         let team = self.players[e.owner as usize].team as usize;
         let s = self.stat(e);
-        let ram = e.kind == Kind::Ram;
+        let ram = matches!(e.kind, Kind::Ram | Kind::Petard);
         let (cx, cy) = (e.x / FP, e.y / FP);
         let mut best = (i32::MAX, 0);
-        let min = s.min_range * FP / 10;
+        // From the middle of a building to the foot of its wall is not yet any distance.
+        let min = if s.min_range > 0 { s.min_range * FP / 10 + s.size * FP / 2 } else { 0 };
         if !ram {
             for y in (cy - r).max(0)..=(cy + r).min(self.map.n - 1) {
                 for x in (cx - r).max(0)..=(cx + r).min(self.map.n - 1) {
@@ -123,9 +132,9 @@ impl World {
                         i = self.after[slot];
                         let Some(o) = &self.ents[slot] else { continue };
                         if !self.hostile(e.owner, o.owner) { mates += o.kind.is_military() as i32; continue }
-                        if o.kind.is_livestock() || o.inside != 0 { continue }
+                        if o.kind.is_livestock() || o.inside != 0 || self.peace(e.owner, o.owner) { continue }
                         // Game is left in peace, and no sermon tames a wolf.
-                        if o.owner == NOBODY && (o.kind.beast().is_some_and(|b| b.way != Way::Hunts) || o.carcass() || e.kind == Kind::Monk) { continue }
+                        if o.owner == NOBODY && (o.kind.beast().is_some_and(|b| b.way != Way::Hunts) || o.carcass()) || e.kind == Kind::Monk && !self.converts(e.owner, o) { continue }
                         // Melee soldiers cannot reach ships from land, nor the reverse.
                         if o.kind.is_ship() != e.kind.is_ship() && s.range < 20 { continue }
                         let d = dist(o.x - e.x, o.y - e.y);
@@ -137,7 +146,7 @@ impl World {
                         // People first.
                         if o.owner == NOBODY { v += 3 * FP }
                         if o.kind == Kind::Villager { v += if e.capture { -FP } else { FP * 2 } }
-                        if o.kind == Kind::Monk { v -= 2 * FP }
+                        if matches!(o.kind, Kind::Monk | Kind::King) { v -= 2 * FP }
                         if v < best.0 { best = (v, o.id) }
                     }
                 }
@@ -156,7 +165,7 @@ impl World {
                 let t = self.map.idx(x, y);
                 if self.map.occ[t] == 0 || self.vis[team][t] != 2 { continue }
                 let Some(o) = self.get(self.map.occ[t]) else { continue };
-                if !self.hostile(e.owner, o.owner) { continue }
+                if !self.hostile(e.owner, o.owner) || self.peace(e.owner, o.owner) { continue }
                 let d = self.gap(e.x, e.y, o);
                 if d < min { continue }
                 let pays = self.profit(e, o, mates);
@@ -188,9 +197,10 @@ impl World {
         let prof = self.prof(e);
         e.run = 0;
         e.fought = self.tick.max(1);
-        if e.kind == Kind::DemoShip {
+        if s.once {
             e.hp = 0;
-            self.splash(&prof, e.x, e.y, 0);
+            // A ship bursts where it is, a charge in the wall it was set against.
+            if e.kind.is_ship() { self.splash(&prof, e.x, e.y, 0) } else { self.splash(&prof, tx, ty, id) }
             return true;
         }
         if s.range >= 20 || s.pierce || reach == THROW && e.kind == Kind::Villager {
@@ -230,7 +240,7 @@ impl World {
         let s = self.stat(e);
         if BASE[e.kind as usize].aim >= 100 || (t.kind.is_building() && s.splash == 0) { return 100 }
         let climb = if e.kind.is_ship() || t.kind.is_ship() { 0 } else { self.height_at(e.x, e.y) - self.height_at(t.x, t.y) };
-        let hill = if climb >= HILL { 10 } else if climb <= -HILL { -10 } else { 0 };
+        let hill = if climb >= HILL { 10 } else if climb <= -HILL && !self.levels(e.owner) { -10 } else { 0 };
         (100 - (100 - s.aim) * d.min(reach) / reach.max(1) + hill).clamp(20, 100)
     }
 
@@ -278,7 +288,7 @@ impl World {
     pub(crate) fn hit(&mut self, id: u32, prof: &Prof, share: i32) -> bool {
         let now = self.tick;
         // Arrows already in the air when someone gets inside hit the door.
-        let Some(t) = self.get(id).filter(|t| t.inside == 0 && t.hp > 0) else { return false };
+        let Some(t) = self.get(id).filter(|t| t.inside == 0 && t.hp > 0 && !self.peace(prof.owner, t.owner)) else { return false };
         let mut ts = *self.stat(t);
         let edge = self.edge(t);
         for i in 0..2 { ts.armor[i] += edge.armor[i] + if t.still >= BRACE { ts.still[i + 1] } else { 0 } }
@@ -400,9 +410,33 @@ impl World {
         true
     }
 
+    /// Whether the monks of `p` can win this over: no game, and engines, buildings and other monks only once they have learnt how.
+    pub fn converts(&self, p: u8, t: &Ent) -> bool {
+        let (eco, class) = (&self.players[p as usize].eco, BASE[t.kind as usize].class);
+        if t.owner == NOBODY || t.kind == Kind::King { false }
+        else if t.kind.is_building() { eco.redeem > 0 && t.done && !t.kind.is_wall() && !matches!(t.kind, Kind::TownCenter | Kind::Castle | Kind::Stronghold | Kind::Monastery | Kind::Farm | Kind::Embassy | Kind::Camp | Kind::Wonder) }
+        else { (class & class::SIEGE == 0 || eco.redeem > 0) && (class & class::HOLY == 0 || eco.atone > 0) }
+    }
+
     /// Hands an entity to another player with a clean slate.
     pub(crate) fn transfer(&mut self, id: u32, to: u8) {
-        let Some(e) = self.get_mut(id) else { return };
+        let Some(e) = self.get(id) else { return };
+        // Nobody stays with the new owner, and what was ordered is lost.
+        if e.kind == Kind::SiegeTower { self.release(id, 0) }
+        let Some(e) = self.get(id) else { return };
+        if e.kind.is_building() {
+            let from = e.owner as usize;
+            for item in e.prod.clone() { if let Item::Tech(t) = item { self.players[from].pending.drop(t as usize) } }
+            self.release(id, 0);
+            let full = self.players[to as usize].stats[self.get(id).unwrap().kind as usize].hp;
+            let e = self.get_mut(id).unwrap();
+            e.prod.clear();
+            e.rally = None;
+            e.raid.clear();
+            e.hp = e.hp.min(full);
+        }
+        else { for g in e.guests.clone() { self.transfer(g, to) } }
+        let e = self.get_mut(id).unwrap();
         e.owner = to;
         e.forget();
         e.stance = Stance::Aggressive;

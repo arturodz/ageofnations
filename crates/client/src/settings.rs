@@ -1,5 +1,5 @@
 //! The settings screen, the same before and during a match. Every change counts and is saved at once.
-use crate::{art::*, keys::Editor, sound::*, ui::*, Config};
+use crate::{lang::LANGUAGES, art::*, keys::Editor, sound::*, ui::*, Config};
 use macroquad::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -7,22 +7,27 @@ pub enum Page { #[default] Graphics, Sound, Controls, Hotkeys, Game }
 const PAGES: [(Page, &str); 5] = [(Page::Graphics, "Graphics"), (Page::Sound, "Sound"), (Page::Controls, "Mouse and camera"), (Page::Hotkeys, "Hotkeys"), (Page::Game, "Game")];
 
 #[derive(Default)]
-pub struct Screen { pub page: Page, pub keys: Editor }
+pub struct Screen {
+    pub page: Page,
+    pub keys: Editor,
+    /// Lines on this page when it was last drawn.
+    lines: usize,
+}
 
 /// When health bars are drawn, besides under the cursor.
 #[derive(Clone, Copy, PartialEq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum Bars { #[default] Hurt, Always, Picked }
 
 /// Lays the lines of a page out: what a setting is on the left, its control on the right, an explanation under the cursor.
-struct Lines<'a> { ui: &'a mut Ui, art: &'a mut Art, r: Rect, at: usize }
+struct Lines<'a> { ui: &'a mut Ui, art: &'a mut Art, r: Rect, at: usize, step: f32 }
 impl Lines<'_> {
     fn line(&mut self, name: &str, help: &str) -> Rect {
         let s = self.ui.s;
-        let y = self.r.y + self.at as f32 * 48.0 * s;
+        let y = self.r.y + self.at as f32 * self.step;
         self.at += 1;
-        self.art.text(name, self.r.x, y + 25.0 * s, 18.0 * s, INK, false);
-        if !help.is_empty() { self.ui.hint(Rect::new(self.r.x, y, 750.0 * s, 38.0 * s), [(name.to_string(), GOLD_C), (help.to_string(), INK)]) }
-        Rect::new(self.r.x + 330.0 * s, y, 420.0 * s, 36.0 * s)
+        self.art.text(name, self.r.x, y + self.step * 0.52, 18.0 * s, INK, false);
+        if !help.is_empty() { self.ui.hint(Rect::new(self.r.x, y, 750.0 * s, self.step - 8.0 * s), [(name.to_string(), GOLD_C), (help.to_string(), INK)]) }
+        Rect::new(self.r.x + 330.0 * s, y, 420.0 * s, self.step - 10.0 * s)
     }
     /// One of a few choices, all in sight.
     fn choice<T: PartialEq + Copy>(&mut self, name: &str, help: &str, v: &mut T, all: &[(T, &str)]) -> bool {
@@ -39,7 +44,7 @@ impl Lines<'_> {
         let r = self.line(name, help);
         let bar = Rect { w: r.w - 70.0 * self.ui.s, ..r };
         let hit = self.ui.slider(self.art, bar, v, low, high, 0.05);
-        self.art.text(&format!("{:.0}%", *v * 100.0), bar.x + bar.w + 12.0 * self.ui.s, r.y + 25.0 * self.ui.s, 18.0 * self.ui.s, GOLD_C, false);
+        self.art.text(&format!("{:.0}%", *v * 100.0), bar.x + bar.w + 12.0 * self.ui.s, r.y + self.step * 0.52, 18.0 * self.ui.s, GOLD_C, false);
         hit
     }
     fn words(&mut self, name: &str, help: &str, id: u32, text: &mut String, max: usize) {
@@ -63,7 +68,8 @@ impl Screen {
         }
         let inner = Rect::new(r.x + 24.0 * s, r.y + 76.0 * s, r.w - 48.0 * s, r.h - 140.0 * s);
         let mut hit = false;
-        let mut l = Lines { ui, art, r: inner, at: 0 };
+        // Closer together where a low window or a large interface leaves no room.
+        let mut l = Lines { ui, art, r: inner, at: 0, step: (inner.h / self.lines.max(1) as f32).min(48.0 * s) };
         match self.page {
             Page::Graphics => {
                 hit |= l.choice("Detail", "Light suits older computers: smaller pictures and fewer particles. Automatic decides from this machine. Counts from the next start.", &mut cfg.low, &[(None, "Automatic"), (Some(true), "Light"), (Some(false), "Full")]);
@@ -71,6 +77,8 @@ impl Screen {
                 hit |= l.switch("Vertical sync", "Keeps the picture from tearing. Off can feel quicker but works the graphics chip harder. Counts from the next start.", &mut cfg.vsync);
                 hit |= l.share("Interface size", "Takes effect when you let go.", &mut cfg.ui_scale, 0.8, 1.4);
                 hit |= l.choice("Health bars", "When damaged: for a moment after each blow. Selected only: also under the cursor.", &mut cfg.bars, &[(Bars::Hurt, "When damaged"), (Bars::Always, "Always"), (Bars::Picked, "Selected only")]);
+                hit |= l.choice("Colours of the players", "The second set stays apart for the colour-blind, whatever colours they cannot tell. Health bars and building places then go from blue over yellow to dark red.", &mut cfg.safe, &[(false, "Usual"), (true, "For the colour-blind")]);
+                hit |= l.switch("Friend and foe colours", "You are blue, allies are yellow and enemies are red, whoever they are.", &mut cfg.sides);
                 hit |= l.switch("Screen shake", "Heavy blows and falling buildings are felt.", &mut cfg.shake);
                 hit |= l.switch("Falling snow", "In lands where snow lies.", &mut cfg.snowing);
                 hit |= l.switch("Moving menu pictures", "The pictures behind the menus drift slowly. Off keeps them still.", &mut cfg.drift);
@@ -91,6 +99,7 @@ impl Screen {
             }
             Page::Hotkeys => self.keys.draw(l.ui, l.art, cfg, Rect { h: inner.h - 4.0 * s, ..inner }),
             Page::Game => {
+                if l.choice("Language", "The texts of the game. Names and messages of players stay as they are.", &mut cfg.language, &[(0, LANGUAGES[0]), (1, LANGUAGES[1])]) { crate::lang::choose(cfg.language); hit = true }
                 if !playing {
                     l.words("Your name", "What other players see, except on servers with accounts.", 1, &mut cfg.name, 18);
                     hit |= l.choice("Starting speed", "Of single player matches; - and = change it while playing.", &mut cfg.speed, &[(0.75, "Slow"), (1.0, "Normal"), (1.5, "Fast"), (2.0, "Very fast")]);
@@ -104,6 +113,7 @@ impl Screen {
                 hit |= l.switch("Performance numbers", "Pictures per second and time per step, in a corner.", &mut cfg.stats);
             }
         }
+        self.lines = l.at;
         // While the size is being dragged the slider must not run away from the cursor.
         if !ui.dragging() { ui.user_scale = cfg.ui_scale }
         let y = r.y + r.h - 52.0 * s;
@@ -125,7 +135,7 @@ impl Page {
     fn reset(self, cfg: &mut Config) {
         let d = Config::default();
         match self {
-            Page::Graphics => (cfg.low, cfg.fullscreen, cfg.vsync, cfg.ui_scale, cfg.bars, cfg.shake, cfg.snowing, cfg.drift) = (d.low, d.fullscreen, d.vsync, d.ui_scale, d.bars, d.shake, d.snowing, d.drift),
+            Page::Graphics => (cfg.low, cfg.fullscreen, cfg.vsync, cfg.ui_scale, cfg.bars, cfg.shake, cfg.snowing, cfg.drift, cfg.safe, cfg.sides) = (d.low, d.fullscreen, d.vsync, d.ui_scale, d.bars, d.shake, d.snowing, d.drift, d.safe, d.sides),
             Page::Sound => (cfg.master, cfg.volume, cfg.alerts, cfg.music) = (d.master, d.volume, d.volume, d.music),
             Page::Controls => (cfg.edge_scroll, cfg.scroll, cfg.zoom, cfg.wheel_back) = (d.edge_scroll, d.scroll, d.zoom, d.wheel_back),
             Page::Game => (cfg.speed, cfg.grid, cfg.small_trees, cfg.ranges, cfg.borders, cfg.stats, cfg.updates, cfg.film) = (d.speed, d.grid, d.small_trees, d.ranges, d.borders, d.stats, d.updates, d.film),

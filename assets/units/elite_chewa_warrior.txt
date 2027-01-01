@@ -1,4 +1,4 @@
-page 2048 2472
+page 2048 2480
 unit elite_chewa_warrior
 cell 269 221 82
 stride 0.889

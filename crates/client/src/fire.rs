@@ -137,6 +137,26 @@ pub fn flames(art: &mut Art, id: u32, spr: Spr, foot: Vec2, k: f32, size: f32, b
     }
 }
 
+/// One column of smoke, the `c`th of something hurt as badly as `harm` says, rising `high` from a place on screen.
+#[allow(clippy::too_many_arguments)]
+pub fn plume(art: &mut Art, id: u32, c: usize, from: Vec2, high: f32, harm: f32, time: f64, light: f32) {
+    let (burn, strong, each) = (blaze(harm), (harm * 1.5).min(1.0), if art.low() { 5 } else { 9 });
+    let own = time * (0.15 + 0.04 * roll(id, c, 12) as f64) + roll(id, c, 13) as f64;
+    // Oldest first, so that fresh dark smoke lies in front.
+    let mut ages: Vec<(f32, usize)> = (0..each).map(|i| { let a = own + i as f64 / each as f64; (a.fract() as f32, i + a as usize * each) }).collect();
+    ages.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (a, i) in ages {
+        let (r1, r2) = (roll(id, i, 14), roll(id, i, 15));
+        let rise = high * a.powf(0.82);
+        let at = from + vec2(rise * WIND * (0.35 + a) + (r1 - 0.5) * high * 0.16 * a + (a * 7.0 + r2 * 6.0).sin() * high * 0.025, -rise);
+        let r = high * (0.13 + 0.36 * a) * (0.75 + 0.5 * r2) * (0.8 + 0.25 * burn);
+        // Burning timber smokes brown-black and pales as it spreads.
+        let g = (0.62 - 0.40 * burn + 0.30 * a + 0.08 * r1).min(0.80);
+        let alpha = (a * 9.0).min(1.0) * (1.0 - a).powf(0.7) * (0.42 + 0.50 * strong) * light;
+        puff(art, at, r, i, (r1 - 0.5) * 1.6 + a * (r2 - 0.5) * 1.4, a * 0.35, Color::new(g * 1.02 * light, g * light, g * 0.99 * light, alpha));
+    }
+}
+
 /// Smoke and sparks of a building, drawn after everything that stands on the ground because they rise above it.
 #[allow(clippy::too_many_arguments)]
 pub fn smoke(art: &mut Art, id: u32, spr: Spr, foot: Vec2, k: f32, size: f32, harm: f32, time: f64, light: f32) {
@@ -145,27 +165,12 @@ pub fn smoke(art: &mut Art, id: u32, spr: Spr, foot: Vec2, k: f32, size: f32, ha
     if harm <= 0.12 || seats.is_empty() { return }
     let low = art.low();
     let columns = if burn > 0.5 && size > 2.0 && !low { 3 } else if burn > 0.2 { 2 } else { 1 };
-    let each = if low { 5 } else { 9 };
     let roofs = seats.iter().filter(|h| h.kind != Seat::Window).copied().collect::<Vec<_>>();
     if roofs.is_empty() { return }
-    let strong = (harm * 1.5).min(1.0);
     let high = (75.0 + 150.0 * harm) * k * (0.7 + size * 0.14);
     for c in 0..columns {
         let from = foot + roofs[(roll(id, c, 11) * roofs.len() as f32) as usize].at * k;
-        let own = time * (0.15 + 0.04 * roll(id, c, 12) as f64) + roll(id, c, 13) as f64;
-        // Oldest first, so that fresh dark smoke lies in front.
-        let mut ages: Vec<(f32, usize)> = (0..each).map(|i| { let a = own + i as f64 / each as f64; (a.fract() as f32, i + a as usize * each) }).collect();
-        ages.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for (a, i) in ages {
-            let (r1, r2) = (roll(id, i, 14), roll(id, i, 15));
-            let rise = high * a.powf(0.82);
-            let at = from + vec2(rise * WIND * (0.35 + a) + (r1 - 0.5) * high * 0.16 * a + (a * 7.0 + r2 * 6.0).sin() * high * 0.025, -rise);
-            let r = high * (0.13 + 0.36 * a) * (0.75 + 0.5 * r2) * (0.8 + 0.25 * burn);
-            // Burning timber smokes brown-black and pales as it spreads.
-            let g = (0.62 - 0.40 * burn + 0.30 * a + 0.08 * r1).min(0.80);
-            let alpha = (a * 9.0).min(1.0) * (1.0 - a).powf(0.7) * (0.42 + 0.50 * strong) * light;
-            puff(art, at, r, i, (r1 - 0.5) * 1.6 + a * (r2 - 0.5) * 1.4, a * 0.35, Color::new(g * 1.02 * light, g * light, g * 0.99 * light, alpha));
-        }
+        plume(art, id, c, from, high, harm, time, light);
     }
     if burn < 0.3 || low { return }
     for i in 0..(burn * 5.0 * size) as usize {

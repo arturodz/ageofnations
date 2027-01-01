@@ -6,7 +6,7 @@ use std::f32::consts::TAU;
 
 /// Takes of each sound; 1 for everything that is not of battle.
 pub fn takes(k: Sfx) -> usize {
-    match k { Sfx::Clang | Sfx::Cry | Sfx::Shield => 7, Sfx::Flesh | Sfx::Arrow | Sfx::Hit | Sfx::Hoof => 6, Sfx::Spear | Sfx::Crossbow | Sfx::Neigh => 4, Sfx::Boom | Sfx::Sling | Sfx::Crash | Sfx::Flame => 3, _ => 1 }
+    match k { Sfx::Clang | Sfx::Cry | Sfx::Shield => 7, Sfx::Flesh | Sfx::Arrow | Sfx::Hit | Sfx::Hoof => 6, Sfx::Spear | Sfx::Crossbow | Sfx::Neigh => 4, Sfx::Boom | Sfx::Gun | Sfx::Cannon | Sfx::Sling | Sfx::Crash | Sfx::Flame => 3, _ => 1 }
 }
 
 struct Take { rng: Rng, out: Vec<f32> }
@@ -126,6 +126,19 @@ pub fn synth(k: Sfx, take: usize) -> Option<Vec<f32>> {
             s.strike(0.0, 0.25, f * 5.0, &STEEL[..3], 40.0);
             s.strike(0.022, 0.9, f, &PLANK, 36.0);
             s.hiss(0.03, 0.14, 0.4, (3200.0, 1500.0), 2.5, 0.2);
+        }
+        // The powder cracks, and the report rolls off over the field.
+        Sfx::Gun => {
+            s.click(0.0, 1.0, 0.018);
+            let f = s.between(140.0, 190.0);
+            s.strike(0.0, 0.7, f, &[1.0, 1.7], 24.0);
+            s.hiss(0.004, 0.32, 1.2, (1300.0, 320.0), 0.8, 0.03);
+        }
+        Sfx::Cannon => {
+            let f = s.between(44.0, 58.0);
+            s.click(0.0, 1.0, 0.03);
+            s.each(0.0, 0.7, |_, t| ((t * f - t * t * f * 0.35) * TAU).sin() * (-t * 6.0).exp() * 1.3);
+            s.hiss(0.005, 0.9, 1.5, (620.0, 110.0), 0.7, 0.03);
         }
         // A timber arm creaks, slams into its rest and lets go of a stone.
         Sfx::Sling => {

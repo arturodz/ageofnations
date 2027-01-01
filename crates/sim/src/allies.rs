@@ -48,7 +48,7 @@ impl World {
     /// Gold a cart from `home` brings back in ten minutes, on the best route to an ally's building of a kind.
     pub(crate) fn traffic(&self, p: u8, home: &Ent, to: Kind) -> i32 {
         let s = &self.players[p as usize].stats[TradeCart as usize];
-        self.iter().filter(|m| m.kind == to && m.done && m.owner != p && !self.hostile(p, m.owner)).map(|m| {
+        self.iter().filter(|m| m.kind == to && m.done && m.owner != p && !self.hostile(p, m.owner) && self.land((m.x, m.y)) == self.land((home.x, home.y))).map(|m| {
             let tiles = dist(m.x - home.x, m.y - home.y) / FP;
             self.worth(p, home, m) * (600 * s.speed / 1000 * TICKS_PER_SEC as i32 / GSEC) / (tiles * 2).max(1)
         }).max().unwrap_or(0)

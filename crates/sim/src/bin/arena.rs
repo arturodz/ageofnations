@@ -10,12 +10,13 @@
 //!   arena levels [rounds]        each difficulty against the next on every map, both seat orders
 //!   arena growth [rounds]        population over time with 8 hard computers and a limit of 400
 //!   arena lands [rounds] [players]  whether two sides come to a decision on every map there is
+//!   arena modes [rounds] [players]  every way to win and to begin: how matches end, when, and how many hands stand idle
 //!   arena bench                  tick cost with 8 players of 500 units each
 use sim::*;
 use std::time::Instant;
 
 fn setup(map: MapKind, seed: u64, pop: u16, seats: &[(u8, u8)]) -> Setup {
-    Setup { map, size: Default::default(), seed, pop, seats: seats.iter().map(|&(civ, team)| Seat { civ, team, ai: 3, boost: 0 }).collect() }
+    Setup { map, size: Default::default(), rules: Default::default(), seed, pop, seats: seats.iter().map(|&(civ, team)| Seat { civ, team, ai: 3, boost: 0 }).collect() }
 }
 
 fn main() {
@@ -26,17 +27,18 @@ fn main() {
     }
     let num = |i: usize, d: u64| a.get(i).and_then(|s| s.parse().ok()).unwrap_or(d);
     match a.first().map(String::as_str) {
-        Some("trace") => trace(num(1, 1), MAP_KINDS[num(2, 0) as usize % 40], num(3, 2).clamp(2, 8) as u8, num(4, 200) as u16),
+        Some("trace") => trace(num(1, 1), MAP_KINDS[num(2, 0) as usize % MAP_KINDS.len()], num(3, 2).clamp(2, 8) as u8, num(4, 200) as u16),
         Some("balance") => balance(num(1, 2), num(2, 0), a.get(3).map_or("", String::as_str)),
         Some("teams") => teams(num(1, 2).clamp(2, 4) as u8, num(2, 4)),
         Some("swing") => swing(num(1, 1), num(2, 1).clamp(1, 4) as u8),
         Some("levels") => levels(num(1, 4)),
         Some("lands") => lands(num(1, 1), num(2, 4).clamp(2, 8) as usize, a.get(3).map_or("", |s| s)),
+        Some("modes") => modes(num(1, 1), num(2, 2).clamp(2, 8) as u8),
         Some("growth") => growth(num(1, 2)),
         Some("mix") => mix(num(1, 2000)),
         Some("even") => even(num(1, 1500)),
         Some("bench") => bench(),
-        _ => eprintln!("usage: arena trace [seed] [map] [players] [pop] | balance [rounds] [first] [civ] | teams [side] [rounds] | mix [value] | even [value] | swing [rounds] [side] | levels [rounds] | growth [rounds] | lands [rounds] [players] [names] | bench"),
+        _ => eprintln!("usage: arena trace [seed] [map] [players] [pop] | balance [rounds] [first] [civ] | teams [side] [rounds] | mix [value] | even [value] | swing [rounds] [side] | levels [rounds] | growth [rounds] | lands [rounds] [players] [names] | modes [rounds] [players] | bench"),
     }
 }
 
@@ -112,6 +114,8 @@ struct Record {
     lost: Vec<i32>,
     /// `made` as it stood every five minutes.
     by_then: Vec<Vec<i32>>,
+    /// Villagers with nothing to do, in percent of all, summed up every ten seconds.
+    idle: i32,
     captured: i32,
     converted: i32,
     /// Engines lost with fewer than three soldiers within ten tiles.
@@ -142,6 +146,7 @@ fn play(s: &Setup, limit: u32) -> Match {
         }
         for (i, r) in seats.iter_mut().enumerate() {
             if w.tick % 200 == 1 { if let Some(ai) = &w.players[i].ai { let plan = format!("{:?}", ai.course); if r.plans.last().is_none_or(|p| p.1 != plan) { r.plans.push((w.tick / 20, plan)) } } }
+            if w.tick % 200 == 0 && w.count(i as u8, Kind::Villager) > 0 { r.idle += w.iter().filter(|e| e.owner as usize == i && e.kind == Kind::Villager && e.order == Order::Idle && e.inside == 0).count() as i32 * 100 / w.count(i as u8, Kind::Villager) }
             if w.tick % 6000 == 0 { r.score.push(w.score(i as u8)); r.villagers.push(w.count(i as u8, Kind::Villager)); r.by_then.push(r.made.clone()) }
         }
     }
@@ -173,7 +178,7 @@ impl Match {
                 CIVS[p.civ].name, seat.team, seat.ai, seat.boost, p.ai.as_ref().map_or(String::new(), |a| format!("{:?}", a.temper)), p.ai.as_ref().map_or([0; 3], |a| a.edge), plans.join(","), r.score, r.villagers, kinds(&r.made), army.join(","), kinds(&r.lost), techs.join(","), p.killed, p.lost, p.looted, r.captured, r.converted, r.alone,
                 p.ai.iter().flat_map(|a| host::DEEDS.iter().zip(a.deeds)).map(|(d, n)| format!("\"{d:?}\":{n}")).collect::<Vec<_>>().join(","))
         }).collect();
-        format!("{{\"map\":\"{}\",\"seed\":{},\"pop\":{},\"winner\":{},\"seconds\":{},\"seats\":[{}]}}", s.map.name(), s.seed, s.pop, self.over.map_or("null".into(), |t| t.to_string()), self.tick / 20, seats.join(","))
+        format!("{{\"map\":\"{}\",\"seed\":{},\"pop\":{},\"winner\":{},\"how\":\"{:?}\",\"relics\":{:?},\"seconds\":{},\"seats\":[{}]}}", s.map.name(), s.seed, s.pop, self.over.map_or("null".into(), |t| t.to_string()), self.world.won, (0..s.seats.len() as u8).map(|p| self.world.treasure(p)).collect::<Vec<_>>(), self.tick / 20, seats.join(","))
     }
 }
 
@@ -272,6 +277,21 @@ fn lands(rounds: u64, players: usize, names: &str) {
         (m.over, m.tick, p.iter().map(|p| p.lost).sum::<i32>(), p.iter().map(|p| p.gathered.iter().sum::<i32>()).sum::<i32>() / players as i32 / (m.tick / 1200).max(1) as i32)
     });
     for ((map, r), (over, tick, lost, got)) in jobs.iter().zip(results) { println!("{:16} seed {} {} at {}  {lost:5} fell, {got:4} gathered a minute each", map.name(), 700 + r, over.map_or("UNDECIDED".into(), |t| format!("side {t} won")), clock(tick)) }
+}
+
+/// Every choice of victory from a normal start, and every start under the standard rules.
+fn modes(rounds: u64, players: u8) {
+    let all: Vec<Rules> = VICTORIES.map(|victory| Rules { victory, ..Default::default() }).into_iter().chain(STARTS[1..].iter().map(|&start| Rules { start, ..Default::default() })).collect();
+    let jobs: Vec<(Rules, u64)> = all.into_iter().flat_map(|m| (0..rounds).map(move |r| (m, r))).collect();
+    let results = play_all(&jobs, |&(rules, r)| {
+        let seats: Vec<(u8, u8)> = (0..players).map(|i| (((i as u64 * 7 + r * 5) % CIVS.len() as u64) as u8, i % 2)).collect();
+        play(&Setup { rules, ..setup(RANKED[r as usize % 3], 900 + r, 200, &seats) }, 20 * 60 * 70)
+    });
+    for ((rules, r), m) in jobs.iter().zip(results) {
+        let of = |f: &dyn Fn(u8) -> i32| (0..players).map(f).collect::<Vec<_>>();
+        println!("{:14} {:16} seed {} {:28} at {}  idle {:?}%, scores {:?}, relics {:?}, wonders {:?}", rules.victory.name(), rules.start.name(), 900 + r, m.over.map_or("UNDECIDED".into(), |t| format!("side {t} won by {:?}", m.world.won)), clock(m.tick),
+            of(&|p| m.seats[p as usize].idle / (m.tick / 200).max(1) as i32), of(&|p| m.world.score(p)), of(&|p| m.world.treasure(p) as i32), of(&|p| m.world.count(p, Kind::Wonder)));
+    }
 }
 
 fn growth(rounds: u64) {
@@ -466,7 +486,7 @@ fn bout(a: Kind, b: Kind, value: i32, age: u8, learnt: bool, kite: bool) -> i32 
 }
 
 fn even(value: u64) {
-    let kinds = [Kind::Militia, Kind::Spearman, Kind::Archer, Kind::Skirmisher, Kind::Scout, Kind::Knight, Kind::Camel, Kind::HorseArcher, Kind::Mangonel];
+    let kinds = [Kind::Militia, Kind::Spearman, Kind::Archer, Kind::Skirmisher, Kind::Scout, Kind::Knight, Kind::Camel, Kind::HorseArcher, Kind::Mangonel, Kind::Eagle, Kind::SteppeLancer, Kind::CamelArcher, Kind::BattleElephant, Kind::ElephantArcher, Kind::Scorpion, Kind::HandCannoneer, Kind::BombardCannon];
     for (age, name) in [(1, "Feudal"), (2, "Castle"), (3, "Imperial")] { for learnt in [false, true] { for kite in [false, true] {
         let kinds: Vec<Kind> = kinds.into_iter().filter(|&k| BASE[k as usize].age <= age).collect();
         let jobs: Vec<(Kind, Kind)> = kinds.iter().flat_map(|&a| kinds.iter().map(move |&b| (a, b))).collect();

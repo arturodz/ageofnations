@@ -4,7 +4,7 @@ fn main() {
     for n in [8, 12, 17] {
         let (mut near, mut all, mut gold, mut sides) = (0i32, 0, 0, 0);
         for seed in 0..10u64 {
-            let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 0, boost: 0 }).collect() });
+            let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 0, boost: 0 }).collect() });
             let (hx, hy) = w.iter().find(|e| e.owner == 0 && e.kind == Kind::TownCenter).map(|e| (e.x, e.y)).unwrap();
             let t = (0..w.map.res.len()).filter(|t| w.map.res[*t] == sim::map::R_GOLD).min_by_key(|t| { let p = w.map.xy(*t); dist(p.0 * FP - hx, p.1 * FP - hy) }).unwrap();
             let (tx, ty) = w.map.xy(t);

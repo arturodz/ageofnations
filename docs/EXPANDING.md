@@ -15,14 +15,18 @@ Rules that hold for everything:
 ## A unit
 
 1. **Rules**, `crates/sim/src/data.rs`: the name in `Kind` and, at the same place, in `ALL`; `KINDS` one higher; its line in `BASE`, same place again.
-   Soldiers stand before `TownCenter`, ships between `FishingShip` and `Dhow`, or `is_building` and `is_ship` go wrong.
+   Soldiers stand before `TownCenter`, ships between `FishingShip` and `CannonGalleon`, or `is_building` and `is_ship` go wrong.
    Its `class` decides which upgrades it gets and who has a bonus against it. Then `trains`: which building makes it.
-   Peoples without it: `Civ::missing`. One people's own: class `UNIQ` and `Civ::unique`.
-2. **Upgrades**: `t(...)` in `TECHS`. `req` is an index, so add at the end; 128 is the limit (one bit each in a `u128`).
+   Peoples without it: `Civ::missing`. One people's own: class `UNIQ` and `Civ::unique`. For a few peoples: class `LOCAL`, and `Civ::local` of each.
+   Bonuses have five places, three of them for the unit itself; `no_bonus_is_lost_for_want_of_room` counts.
+2. **Upgrades**: `t(...)` in `TECHS`. `req` is an index, so add at the end; 256 is the limit (`TechSet`, and orders name them in a byte).
+   `(k(Kind), Opens, 1)` makes a unit or building wait for it. An effect that only one rule reads is a field of `Eco`, a word in `What`, and a line in
+   `gain` (`plan.rs`), or the computer player never buys it; its test goes into `crates/sim/tests/techs.rs`. The icon is an `i_...` of the interface.
 3. **Something no other unit can do** is a new field of `Stats` used in `combat.rs` or `units.rs`, and must also count in `forecast.rs`
-   (what the computer expects of a fight). `arena mix` shows whether forecast and fight agree; a small test goes into `crates/sim/tests/civs.rs`.
+   (what the computer expects of a fight): `once`, for instance, is a charge spent with its blow. Who carries others says how many in `room`
+   (`garrison.rs`). `arena mix` shows whether forecast and fight agree; a small test goes into `crates/sim/tests/civs.rs`.
 4. **The figure**: a soldier or rider is clothes and weapon in `WEAR` (`art/blender/people.py`), a mount in `MOUNT` (`beasts.py`) and a pose and a
-   strike in `units.py` or, for later units, `specials.py`, listed in `SPECIAL` with its cell size. Functions that draw a pose carry `@remembers`, so that the
+   strike in `units.py` or, for later units, `specials.py`, listed in `SPECIAL` with its cell size (king, petard and siege tower: `later.py`). Functions that draw a pose carry `@remembers`, so that the
    poses between can be made; `Cycle.again` gives a whole movement in one sweep (falls need it). Look at the plain figure before painting.
 5. **Painting**: a description in `WHO` in `art/kit/paint_units.py`, then
 
@@ -38,7 +42,7 @@ Rules that hold for everything:
 7. **Its upgrades**: a step that should be seen gets a look in `art/blender/upgrades.py`, rendered and painted like a special unit, into `art/raw/upgrade`. The sheet
    has the name of the technology in small letters (`long_swordsman`), or `elite_` and the unit's own for the elite; the game finds it by that name and shows
    the unit unchanged where there is none. In `topple` (`view.rs`) say how a new figure falls.
-8. **Look at it**: `ageofnations --shot FILE --stage` (every movement), `--clash` (in battle), then `arena even` (worth its price?) and the balance rounds.
+8. **Look at it**: `ageofnations --shot FILE --stage` (every movement), `--clash` and `--seafight` (in battle), then `arena even` (worth its price?) and the balance rounds.
 
 What to look for on the review pages: a limb, weapon or cloth that vanishes, doubles or jumps; smears, holes, wrong magenta; feet that do not
 alternate; a movement that does not read as what it is; a sudden change of sharpness. A weapon hidden behind the body for two pictures is right.
@@ -50,11 +54,15 @@ Several reviewers with a dozen pages each find more than one with all.
 2. `town.rs` decides when a computer player wants one, by what it is worth; the forecast of its loss follows from price and what it trains.
 3. Blocks in every style file of `art/kit` (`west east asia north africa india america`), as a function and an entry in `SHEETS`; then
    `uv run --with pillow --with numpy python -I art/kit/make.py all SET SHEET` and look at `art/kit/work/SHEET/look.png`.
+   Where it prints `POOR`, or the picture drifts: the same with `paint`, `fit` and `look` in turn.
 4. Its name in `building` in `crates/client/src/art.rs`, its key in `keys.rs`, its menu place in `hud.rs`, then `spritegen -- pack`.
    Snow on roofs, building stages, fire, damage and ruins are made by the game from the picture and its height map.
 5. `ageofnations --shot FILE --quarter` shows all buildings; add `--built 45` for the building site, `--map 13` for snow.
 
 A **style**: a new file in `art/kit` after the pattern of `west_sample.py`, all buildings, walls with `paint_walls.py`, and its name as `set` of a `Civ`.
+
+An **icon** of the interface is an entry `i_...` in `crates/spritegen/src/manifest.rs`, on `icons2` or a new sheet; the older sheets are full. `spritegen -- gen SHEET`
+paints a missing sheet; to stay close to the others, give the painter `art/raw/icons.png` as a pattern.
 
 ## An animal
 
@@ -66,15 +74,30 @@ A **style**: a new file in `art/kit` after the pattern of `west_sample.py`, all 
 
 1. A `Civ` in `CIVS` (`data.rs`), at the end. The array's length and the texts for the README follow; 32 is the limit while `Tech::civs` is a `u32`.
    Give it a character, two or three strengths and a price for them, a `play` and a `team` sentence, and `allies` effects.
-2. Its special unit as above, and its own technology with `only(...)`.
+2. Its special unit as above, and its two technologies with `only(...)`.
 3. Its part of the world, `set`, also chooses the music. `every_people_is_complete` and the tests in `civs.rs` and `tree.rs` say what is missing.
 4. Balance, below.
+
+## A way to win or to begin
+
+`Victory` or `Start` in `crates/sim/src/victory.rs`, with its name and its sentence, and its place in `VICTORIES` or `STARTS`: menus, lobby and server
+take exactly what is in these lists. What decides it goes into `tally`, which runs every second; whoever is about to win gets a `Clock`, and with it the
+countdown, the messages and the computer's alarm. The end panel in `hud.rs` needs a word for a new `How`. `arena modes` plays them all, `ageofnations --shot FILE --victory N --start N`
+shows one and `--glory` the things to win by.
 
 ## A map
 
 A `MapKind` and its place in `MAP_KINDS`, its name and its drawing in `crates/sim/src/lands.rs` (seas, rivers, mountains, woods, climate; the
 format is described at its top). `cargo run --release -p sim --example atlas` draws them all; `arena lands 1 4 NAME` tells whether two sides reach a
-decision there. The seed must leave every player room and the same riches: the test in `lands.rs` checks it. Ranked maps are `RANKED`; change them only together with the balance.
+decision there. The seed must leave every player room and the same riches: the test in `lands.rs` checks it. Ranked matches are played on `POOL` in `crates/net/src/lib.rs`, of which each player strikes out up to three; the balance is measured on `RANKED`.
+
+## A challenge
+
+One entry in `TRIALS` in `crates/client/src/trials.rs`: the goal in words, advice, the three marks, a function that arranges the world, one that sends the enemy before every tick, and one that says how far the player is. Its tests play each challenge with a simple script; measure the marks the same way, and show that the lesson earns a medal and its opposite does not. A change of balance can move them.
+
+## Languages
+
+Text is written in English in the code and translated where it is drawn or measured (`crates/client/src/lang.rs`). Every new text, name or message needs a line `English|Español` in `crates/client/src/es.txt`, with `{}` where a name or number goes; the test `everything_has_a_translation` lists those that have none, and a text without a line stays English. What people wrote themselves goes through `raw`, or `named` inside a longer text, and is never translated. Another language is one more such file, an entry in `LANGUAGES` and its book in `lang.rs`.
 
 ## Balance
 

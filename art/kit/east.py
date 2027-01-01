@@ -1,4 +1,5 @@
 """Byzantine and Middle Eastern buildings around 1200 (see west_sample.py for the pattern)."""
+import kit
 from kit import *
 COL.update(sand=(.62,.49,.31),mud=(.56,.45,.30),brick=(.45,.24,.14),reed=(.52,.42,.21),dome=(.20,.33,.30),lead=(.27,.29,.30),clay=(.50,.25,.12),linen=(.68,.60,.45),rug=(.36,.09,.07),hay=(.66,.52,.22),iron=(.12,.12,.13),horse=(.25,.13,.07),vine=(.16,.26,.07))
 def lathe(k,x,y,prof,c,n=18):               # (radius, height) from the bottom up
@@ -410,3 +411,120 @@ def embassy(k):                                         # court house behind one
     for u in (.98,1.32,1.66): niche(k,'x',.62,u,.13,.34,.16,'dark',1,.02)
     shed(k,.95,.3,1.7,.6,.5,.6,'y','linen',3,2,.05); k.box(1.05,.33,0,1.6,.56,.05,'rug'); envoy(k); k.box(.1,1.1,0,.55,1.35,.012,'rug'); chest(k,.35,.5); chest(k,.55,.22,0,.16,.24); jar(k,.42,1.6,.08,.24)
 SHEETS['east_embassy']=[("east_embassy",embassy,2,"noble guest house of dusty ochre stone banded with worn brick, one tall portal block with a deep pointed arch niche and a wooden door inside, low flat-roofed wings with pointed blind arches, small upper room, light bleached linen awning on posts over a rug and cushions at the side, dull red carpet to the door, no dome, no tower; on each side of the front a tall pole with one long narrow flat magenta banner, two closed gift chests in the forecourt; a dignified guest house for foreign envoys, no religious signs, no chimney, no workshop clutter")]
+def gun_tower(k):                                       # low eight-sided gun tower
+    for P,c in (([(0,.54),(.36,.47)],'sand'),([(.36,.46),(.94,.45)],'sand'),([(.5,.475),(.57,.475)],'brick'),([(.94,.49),(1.0,.49)],'brick'),([(1.0,.52),(1.14,.52)],'sand')): kit.lathe(k,.5,.5,P,c,8,.5)
+    breastwork(k,.5,.5,.5,1.14,'sand')
+    for a in ('x','y'): gun(k,a,.03,.5,1.24); port(k,a,.085,.5,.76,c='brick')
+    k.mesh([(.09,.225,.58),(.225,.09,.58),(.225,.09,.93),(.09,.225,.93)],[(0,1,2,3)],'cloth')
+def keep(k):                                            # the watch tower grown up: twice stepped, machicolated
+    k.mesh([(x0,y0,z) for z,o in ((0,.0),(.42,.07)) for x0,y0 in ((.02+o,.02+o),(.98-o,.02+o),(.98-o,.98-o),(.02+o,.98-o))],[(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)],'sand')
+    k.box(.1,.1,.41,.9,.9,1.9,'sand'); k.box(.085,.085,.9,.915,.915,.98,'brick'); k.box(.085,.085,1.5,.915,.915,1.58,'brick')
+    for i in range(6): t=.1+i*.15; k.box(.03,t,1.78,.1,t+.07,1.92,'sand'); k.box(t,.03,1.78,t+.07,.1,1.92,'sand')
+    k.box(.02,.02,1.92,.98,.98,2.16,'sand'); crn(k,.02,.02,.98,.98,2.16,s=.13,h=.16)
+    k.box(.24,.24,2.16,.76,.76,2.62,'sand'); k.box(.23,.23,2.44,.77,.77,2.5,'brick'); k.box(.19,.19,2.62,.81,.81,2.74,'sand'); crn(k,.19,.19,.81,.81,2.74,s=.12,h=.14)
+    for a in ('x','y'): win(k,a,.24,.5,2.24,.06,.1,1); win(k,a,.1,.28,1.12,.04,.18); win(k,a,.1,.28,.52,.04,.16)
+    k.box(.07,.52,1.02,.09,.76,1.72,'cloth'); k.box(.52,.07,1.02,.76,.09,1.72,'cloth')
+SHEETS['east_towers']=[("east_bombard_tower",gun_tower,1,"squat eight-sided gun tower of weathered dusty ochre sandstone with very thick walls on a leaning base, two worn brick bands, flat solid stone gun platform on top behind broad low merlons, two short thick dark iron bombards looking out through the gaps, one to the lower left and one to the lower right, one round black gun port in a brick ring under each, one clean magenta banner on the near face"),
+    ("east_keep",keep,1,"strong tall square keep of weathered dusty ochre sandstone with leaning base, two worn brick bands, heavy corbelled crenellated top, a second smaller crenellated tower stage standing on it with a pointed arched window in each face, solid stone floors on top, narrow arrow slits, two long clean magenta banners")]
+# --- buildings of single peoples --------------------------------------------------------------------------------------------
+COL.update(slab=(.30,.27,.24))
+def bale(k,x,y,z=0,c='linen',a=.24,b=.18,h=.16): k.box(x,y,z,x+a,y+b,z+h,c); [k.box(x+a*u,y-.008,z-.001,x+a*u+.02,y+b+.008,z+h+.008,'timber') for u in (.25,.68)]
+def caravanserai(k):                                    # road inn: blind walls with round buttresses, one great portal, arcaded court
+    H=.48; L=.84
+    k.box(.24,.24,0,.38,1.35,H,'sand'); k.box(.24,2.15,0,.38,2.76,H,'sand'); k.box(.38,.24,0,2.76,.38,H,'sand'); crn(k,.24,.24,.38,1.35,H,h=.11,t=.06); crn(k,.24,2.15,.38,2.76,H,h=.11,t=.06); crn(k,.38,.24,2.76,.38,H,h=.11,t=.06)
+    for q in ((.22,.22,.24,1.35),(.22,2.15,.24,2.76),(.24,.22,2.76,.24)): k.box(*q[:2],.36,*q[2:],.41,'brick')
+    # lodging ranges at the back, pointed arcades to the court
+    arch(k,'y',.38,2.3,2.26,.12,0,L,ops(.42,2.26,4,.165,.36,.24),e=1); arch(k,'x',.38,2.38,2.26,.12,0,L,ops(.42,2.26,4,.165,.36,.24),e=1)
+    k.box(2.64,.24,0,2.76,2.76,L,'sand'); k.box(.24,2.64,0,2.64,2.76,L,'sand'); k.box(2.38,.3,0,2.64,.42,L,'sand'); k.box(.3,2.38,0,.42,2.64,L,'sand')
+    flat(k,2.22,.28,2.78,2.78,L,L+.07); flat(k,.28,2.22,2.22,2.78,L,L+.07); k.box(2.2,.38,L-.06,2.26,2.26,L,'brick'); k.box(.38,2.2,L-.06,2.2,2.26,L,'brick')
+    def rt(x,y,r,h): lathe(k,x,y,[(r+.05,0),(r,.2),(r,h)],'sand',22); lathe(k,x,y,[(r+.015,h-.2),(r+.015,h-.14)],'brick',22); lathe(k,x,y,[(r+.04,h),(r+.04,h+.06),(r*.7,h+.12),(.02,h+.16)],'sand',22)
+    for x,y,h in ((.3,.3,.66),(2.7,.3,.98),(.3,2.7,.98),(2.7,2.7,.98)): rt(x,y,.22,h)
+    for u in (1.1,1.9): rt(u,.24,.12,.52)
+    # portal block
+    arch(k,'y',1.3,2.2,.04,.36,0,1.3,[(1.75,.29,.5,.42)],e=1); k.box(.04,1.3,1.299,.4,2.2,1.36,'sand'); k.box(.02,1.28,1.2,.42,2.22,1.26,'brick'); crn(k,.04,1.3,.4,2.2,1.36,h=.11)
+    for a,b in ((1.34,1.41),(2.09,2.16)): k.box(.02,a,.1,.05,b,1.12,'brick')
+    k.box(.02,1.41,1.05,.05,2.09,1.12,'brick'); niche(k,'y',.36,1.75,.28,.5,.4,'timber',1); niche(k,'y',.335,1.75,.13,.34,.18,'dark',1)
+    # court: well, bales, awning
+    lathe(k,1.25,1.25,[(.2,0),(.2,.22)],'stone'); lathe(k,1.25,1.25,[(.13,.22),(.13,.225)],'dark'); k.post(1.03,1.25,.6,'wood',.028); k.post(1.47,1.25,.6,'wood',.028); k.box(1.0,1.225,.58,1.5,1.275,.63,'wood'); bar(k,(1.25,1.25,.58),(1.25,1.25,.3),'linen',.01)
+    for x,y,z,c in ((1.72,1.0,0,'linen'),(1.74,.78,0,'rug'),(1.74,.89,.161,'linen'),(1.9,1.6,0,'rug'),(1.62,1.62,0,'linen'),(1.76,1.61,.161,'linen')): bale(k,x,y,z,c)
+    for x,y in ((1.7,1.35),(1.88,1.32),(.8,1.45)): jar(k,x,y,.09,.27)
+    k.box(.2,.72,.04,.222,1.0,.42,'cloth'); k.box(.2,2.3,.04,.222,2.46,.42,'cloth'); k.box(1.34,.2,.03,1.66,.222,.42,'cloth'); k.box(.012,1.66,.95,.03,1.84,1.28,'cloth'); bale(k,.0,1.02,0,'linen')
+def cone(k,x,y,z,r,h,n=12): lathe(k,x,y,[(r*1.16,z),(r*1.16,z+.05),(.02,z+h)],'slab',n); lathe(k,x,y,[(.025,z+h-.04),(.045,z+h+.03),(.01,z+h+.1)],'sand',8)
+def fortified_church(k):                                # Georgian church: cross of high gables, drum under a stone cone, battlemented court
+    k.box(.98,.98,0,2.72,2.72,.1,'sand'); k.box(1.1,1.1,.1,2.6,2.6,.82,'sand')
+    k.mesh([(x,y,z) for z,a in ((.82,-.06),(.87,-.06),(1.02,.3)) for x,y in ((1.1+a,1.1+a),(2.6-a,1.1+a),(2.6-a,2.6-a),(1.1+a,2.6-a))],[(3,2,1,0)]+[(j+i,j+(i+1)%4,j+4+(i+1)%4,j+4+i) for j in (0,4) for i in range(4)]+[(8,9,10,11)],'slab')
+    for a in ('x','y'):
+        q=(1.02,1.5,2.68,2.2) if a=='x' else (1.5,1.02,2.2,2.68); k.box(*q[:2],.1,*q[2:],1.3,'sand'); k.gable(*q,1.3,.36,a,'slab','sand',.05,.06)
+        f='y' if a=='x' else 'x'; niche(k,f,1.02,1.85,.24,.98,.24,'mud',0,.1,.012); niche(k,f,1.005,1.85,.075,1.0,.075,'dark',0,.76,.012)   # tall blind arch with a slim window
+        for m in (1.28,2.42): niche(k,f,1.1,m,.11,.52,.11,'mud',0,.14,.01); niche(k,f,1.09,m,.04,.44,.04,'dark',0,.24,.01)
+    niche(k,'y',1.0,1.85,.15,.42,.15,'timber',0,.1,.02)
+    lathe(k,1.85,1.85,[(.43,1.5),(.43,1.66),(.38,1.68),(.38,2.2),(.43,2.24),(.43,2.28)],'sand',12)
+    for i in range(12): b=2*math.pi*(i+.5)/12; q=.38*math.cos(math.pi/12); lathe(k,1.85+q*math.cos(b),1.85+q*math.sin(b),[(.045,1.76),(.045,2.06),(.025,2.12),(0,2.14)],'dark',8)
+    cone(k,1.85,1.85,2.28,.43,.72)
+    # court wall, gate under the bell tower
+    for q in ((.2,.2,.34,.62),(.2,1.3,.34,2.8),(.34,.2,2.8,.34),(2.66,.34,2.8,2.8),(.34,2.66,2.66,2.8)): k.box(*q[:2],0,*q[2:],.44,'sand'); crn(k,*q,.44,s=.12,h=.11,t=.06)
+    arch(k,'y',.62,1.3,.1,.62,0,1.02,[(.96,.17,.36,.17)]); k.box(.06,.58,.98,.76,1.34,1.05,'brick')
+    for x in (.12,.58):
+        for y in (.64,1.16): k.box(x,y,1.05,x+.12,y+.12,1.4,'sand')
+    lathe(k,.41,.96,[(.13,1.14),(.1,1.24),(.07,1.34),(.02,1.38)],'iron'); k.box(.08,.6,1.4,.74,1.32,1.47,'sand'); pyr(k,.1,.62,.72,1.3,1.47,.44,'slab',.07)
+    lathe(k,2.73,.27,[(.24,0),(.21,.2),(.21,.66)],'sand',20); rcrn(k,2.73,.27,.22,.66,h=.11)
+    k.box(.075,.64,.52,.095,.74,.95,'cloth'); k.box(.075,1.18,.52,.095,1.28,.95,'cloth'); k.box(1.3,.17,.06,1.6,.195,.42,'cloth'); k.box(.99,2.3,.3,1.01,2.55,.74,'cloth')
+SHEETS['east_caravanserai']=[("east_caravanserai",caravanserai,3,"caravanserai, a fortified road inn seen from above: low broad square of blind dusty ochre stone walls with worn brick bands and small battlements, stout round buttresses on the corners, one tall portal block with a huge deep pointed arch and a wooden gate inside, in the middle a wide open court with pointed arcades along the two rear ranges under flat mud roofs, round stone well with a wooden crossbeam, tied cloth bales in undyed linen and dull red, clay jars; no dome, no high tower, no animals; the floor of the court is open and fully transparent")]
+SHEETS['east_fortified_church']=[("east_fortified_church",fortified_church,3,"fortified Georgian church: tall cross-shaped church of finely cut warm honey-grey stone blocks with high gables, slender blind arches and slim dark windows, roofs of grey-brown stone slabs, over the crossing a tall twelve-sided drum with slim windows under a steep pointed conical stone roof, around it a low battlemented court wall with a small gate tower to the lower left whose open top floor holds a bronze bell under a pyramid stone roof, small round wall turret on the right corner; no round dome, no clay tiles, no brick on the church; the court is open and fully transparent")]
+# --- places of learning -----------------------------------------------------------------------------------------------------
+def university(k):                                      # house of wisdom: great round observatory of three arcaded storeys, reading galleries, pool
+    x,y=1.95,1.95; lathe(k,x,y,[(.95,0),(.95,.1),(.88,.12),(.88,1.5),(.94,1.53),(.94,1.62)],'sand',40)
+    for z in (.56,1.03): lathe(k,x,y,[(.885,z),(.91,z+.01),(.91,z+.06),(.885,z+.07)],'brick',40)
+    for j,(z,h) in enumerate(((.14,.4),(.66,.34),(1.13,.34))):
+        for i in range(11):                             # pointed niches round the side that is seen
+            b=math.radians(225+(i-5)*17.5); c,s=math.cos(b),math.sin(b); R=.885; w=.085
+            for e,o,q in ((.022,.008,'brick'),(0,.02,'dark')): P=[(-w-e,z-e*(j>0)),(w+e,z-e*(j>0)),(w+e,z+h*.6),(w*.6+e,z+h*.84),(0,z+h+e),(-w*.6-e,z+h*.84),(-w-e,z+h*.6)]; k.mesh([(x+(R+o)*c-u*s,y+(R+o)*s+u*c,v) for u,v in P],[tuple(range(7))],q)
+    rcrn(k,x,y,.94,1.62,n=22,h=.11,t=.07); lathe(k,x,y,[(.84,1.62),(.84,1.63)],'mud',40); armillary(k,x,y,1.63,.4,'stone',.3)
+    # door block to the sun, reading galleries on both flanks
+    arch(k,'y',1.6,2.3,.86,.3,0,.92,[(1.95,.2,.42,.28)],e=1); k.box(.86,1.6,.919,1.16,2.3,.97,'brick'); rim(k,.86,1.6,1.16,2.3,.97,.07,.05); niche(k,'y',1.12,1.95,.19,.42,.27,'timber',1)
+    k.box(.2,2.4,0,1.15,2.85,.1,'stone'); arch(k,'x',.2,1.3,2.35,.1,0,.6,ops(.24,1.28,3,.13,.3,.17),e=1); k.box(.2,2.75,0,1.35,2.85,.6,'sand'); k.box(.2,2.45,0,.3,2.75,.6,'sand'); k.box(.14,2.29,.6,1.4,2.87,.66,'brick'); rim(k,.16,2.31,1.38,2.87,.66,.07,.06); k.box(.22,2.37,.655,1.32,2.81,.67,'mud')
+    arch(k,'y',.2,1.25,2.35,.1,0,.6,ops(.24,1.23,3,.13,.3,.17),e=1); k.box(2.75,.2,0,2.85,1.35,.6,'sand'); k.box(2.45,.2,0,2.75,.3,.6,'sand'); k.box(2.29,.14,.6,2.87,1.4,.66,'brick'); rim(k,2.31,.16,2.87,1.38,.66,.07,.06); k.box(2.37,.22,.655,2.81,1.32,.67,'mud'); k.box(2.52,.17,.1,2.72,.19,.52,'cloth')
+    # court: eight-sided pool, desks, rug with cushions
+    lathe(k,.75,1.05,[(.28,0),(.28,.13)],'stone',8); lathe(k,.75,1.05,[(.21,.13),(.21,.135)],'dark',8); lathe(k,.75,1.05,[(.04,.13),(.04,.24),(.1,.29)],'stone',10)
+    k.box(1.2,.3,0,2.0,.85,.015,'rug'); [lectern(k,u,.55,'y') for u in (1.38,1.8)]; lectern(k,.45,1.7)
+    for u in (1.42,1.75): k.box(u-.07,.34,.015,u+.07,.44,.06,'linen')
+    loww(k,'y',.12,2.2,.12,.24); loww(k,'x',.22,.75,.12,.24); loww(k,'x',1.25,2.2,.12,.24)
+    k.box(.825,1.63,.25,.85,1.74,.78,'cloth'); k.box(.825,2.16,.25,.85,2.27,.78,'cloth'); k.post(.2,.2,1.2,'timber',.03); k.box(.23,.19,.72,.5,.21,1.16,'cloth')
+SHEETS['east_university']=[("east_university",university,3,"house of wisdom with an observatory, a place of learning and not a mosque: one great low round drum building of dusty ochre stone with three storeys of pointed niches framed in worn brick and a flat battlemented top that carries a very large armillary sphere of bronze rings, tall pointed door block, two low arcaded reading galleries with flat mud roofs on its flanks, wooden reading desks with open books on a dull red rug, small eight-sided stone pool, low court wall; no dome, no minaret, no crescents; the court is open and fully transparent")]
+# --- wonder -------------------------------------------------------------------------------------------------------------
+def wonder(k):                                          # eight-sided domed hall on an arcaded terrace, turrets on its corners, four garden pavilions
+    X=2.5; k.box(.2,.2,0,4.8,4.8,.12,'stone'); k.box(.3,.3,.12,4.7,4.7,.6,'sand'); k.box(.25,.25,.56,4.75,4.75,.64,'brick'); k.box(.3,.3,.639,4.7,4.7,.65,'mud')
+    for a in ('x','y'):
+        for m in (.62,.98,1.34,1.7,3.3,3.66,4.02,4.38): niche(k,a,.3,m,.11,.36,.14,'dark',1,.12)
+        for i in range(6): (k.box(.02+.08*i,2.0,0,.52,3.0,.645*(i+1)/6,'sand') if a=='y' else k.box(2.0,.02+.08*i,0,3.0,.52,.645*(i+1)/6,'sand'))
+    def oct(r0,z0,r1,z1,c): k.mesh([(X+r*math.cos(math.pi/4*(i+.5)),X+r*math.sin(math.pi/4*(i+.5)),z) for r,z in ((r0,z0),(r1,z1)) for i in range(8)],[tuple(range(8))[::-1],tuple(range(8,16))]+[(i,(i+1)%8,8+(i+1)%8,8+i) for i in range(8)],c)
+    oct(1.72,.65,1.72,2.25,'sand'); oct(1.77,.65,1.77,.78,'stone'); oct(1.76,1.62,1.76,1.69,'brick'); oct(1.8,2.25,1.8,2.33,'brick'); oct(1.52,2.33,1.52,2.72,'sand'); oct(1.57,2.72,1.57,2.78,'brick')
+    ap=math.cos(math.pi/8)
+    def face(j,R,o,u0,z0,w,s,r,c,e=1):                  # pointed arch lying on side j of an octagon of radius R
+        n=10; q=w*(1+e); top=math.sqrt(q*q-(q-w)**2); P=[(u0-w,z0)]+[(u0-w*math.cos(math.pi*i/n),s+r*math.sqrt(max(0,q*q-(q-(w-abs(w*math.cos(math.pi*i/n))))**2))/top) for i in range(n+1)]+[(u0+w,z0)]; t=math.pi/4*j; ct,sn=math.cos(t),math.sin(t); D=R*ap+o
+        k.mesh([(X+D*ct-u*sn,X+D*sn+u*ct,z) for u,z in P],[tuple(range(len(P)))],c)
+    for j in range(3,8):
+        face(j,1.72,.012,0,.78,.44,1.1,.42,'brick'); face(j,1.72,.02,0,.78,.38,1.08,.38,'dark' if j in (4,6) else 'mud')
+        if j not in (4,6): face(j,1.72,.03,0,.9,.12,1.15,.14,'dark'); 
+        for u in (-.45,-.15,.15,.45): face(j,1.72,.015,u,1.78,.1,2.0,.13,'dark')
+        for u in (-.36,0,.36): face(j,1.52,.015,u,2.42,.08,2.55,.1,'dark')
+    for i in range(8):                                  # corner turrets
+        t=math.pi/4*(i+.5); a,b=X+1.68*math.cos(t),X+1.68*math.sin(t); lathe(k,a,b,[(.17,.65),(.15,.8),(.14,2.5),(.19,2.56),(.19,2.62),(.12,2.64),(.12,2.95)],'sand',14); lathe(k,a,b,[(.155,1.62),(.155,1.69)],'brick',14); dome(k,a,b,2.95,.12,'dome',.2)
+    # the great dome, slightly pointed
+    lathe(k,X,X,[(1.28,2.78),(1.28,3.02),(1.34,3.03),(1.34,3.09)],'sand',32); lathe(k,X,X,[(1.3,2.9),(1.3,2.96)],'brick',32)
+    P=[(1.27,3.09),(1.3,3.25),(1.26,3.5),(1.14,3.78),(.94,4.05),(.68,4.28),(.38,4.46),(.1,4.58),(.01,4.62)]; lathe(k,X,X,P,'dome',40)
+    for i in range(20): t=2*math.pi*i/20; [bar(k,(X+r*math.cos(t),X+r*math.sin(t),z),(X+q*math.cos(t),X+q*math.sin(t),w),'dome',.022) for (r,z),(q,w) in zip(P[:-2],P[1:-1])]
+    lathe(k,X,X,[(.05,4.56),(.05,4.66),(.1,4.74),(.04,4.82),(.06,4.87),(.005,5.0)],'bronze',12)
+    # portal block toward the sun
+    arch(k,'y',1.95,3.05,.72,.5,.65,2.5,[(2.5,.34,1.35,.6)],e=1); k.box(.72,1.95,2.499,1.22,3.05,2.56,'sand'); k.box(.69,1.92,2.3,1.25,3.08,2.37,'brick'); crn(k,.72,1.95,1.22,3.05,2.56,h=.12)
+    for a,b in ((2.0,2.08),(2.92,3.0)): k.box(.695,a,.75,.73,b,2.18,'brick')
+    k.box(.695,2.08,2.1,.73,2.92,2.18,'brick'); niche(k,'y',1.1,2.5,.33,1.35,.56,'timber',1,.65); niche(k,'y',1.08,2.5,.15,1.05,.2,'dark',1,.65)
+    for y in (1.95,3.05): lathe(k,.75,y,[(.13,.65),(.11,2.75),(.16,2.8),(.16,2.86)],'sand',14); dome(k,.75,y,2.86,.11,'dome',.18)
+    # pavilions on the corners of the terrace
+    for x,y in ((.72,4.28),(4.28,.72),(4.28,4.28),(.72,.72)):
+        f=x-.36,y-.36; arch(k,'x',f[0],f[0]+.72,f[1],.1,.65,1.3,[(x,.19,.95,.2)],e=1); arch(k,'y',f[1]+.1,f[1]+.72,f[0],.1,.65,1.3,[(y+.02,.19,.95,.2)],e=1); k.box(f[0]+.62,f[1]+.1,.65,f[0]+.72,f[1]+.72,1.3,'sand'); k.box(f[0]+.1,f[1]+.62,.65,f[0]+.62,f[1]+.72,1.3,'sand')
+        k.box(f[0]-.04,f[1]-.04,1.3,f[0]+.76,f[1]+.76,1.37,'brick'); dome(k,x,y,1.37,.32,'dome',.32)
+    for m in (1.99,3.01): k.box(.655,m-.1,1.0,.68,m+.1,1.8,'cloth')
+    for m in (1.84,3.16): k.box(.27,m-.1,.12,.285,m+.1,.55,'cloth'); k.box(m-.1,.27,.12,m+.1,.285,.55,'cloth')
+    for j,u in ((6,-.52),(6,.52),(5,-.52),(5,.52)): t=math.pi/4*j; D=1.72*ap+.05; k.mesh([(X+D*math.cos(t)-v*math.sin(t),X+D*math.sin(t)+v*math.cos(t),z) for v,z in ((u-.1,.95),(u+.1,.95),(u+.1,1.58),(u-.1,1.58))],[(0,1,2,3)],'cloth')
+SHEETS['east_wonder']=[("east_wonder",wonder,5,"the greatest building of the caliphs and emperors, a colossal eight-sided domed hall: high square terrace of dusty ochre stone with blind arcades and broad stairs, massive octagon with one giant pointed arch recess on every side framed in worn brick, an upper gallery of small arches, a slender round turret with a small cap on each of its eight corners, one tall portal block with a huge pointed arch, and above everything one enormous slightly pointed ribbed dome of weathered blue-green glazed tiles with a bronze finial, four small domed garden pavilions on the corners of the terrace; fine geometric brick patterns without letters; no minaret taller than the dome, no crescents, no crosses")]

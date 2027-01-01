@@ -22,6 +22,8 @@ pub struct Chatter {
     signals: Vec<(f64, Vec2, Color)>,
     /// Waiting for a click that places a signal.
     pub aiming: bool,
+    /// Who wants a rematch, one bit per player.
+    again: u8,
 }
 
 impl Game {
@@ -34,13 +36,17 @@ impl Game {
         }
         let Some(room) = &link.room else { return };
         (self.pause, self.pauses) = (room.pause.filter(|p| p.seat != net::START), room.pauses);
+        for (i, s) in room.seats.iter().enumerate().take(8) {
+            if s.again && self.talk.again >> i & 1 == 0 && i != self.me as usize && !self.viewer() { self.hide_end = false; self.say(format!("{} wants a rematch", s.name), GOLD_C); audio.play(Sfx::Click, 0.6) }
+            self.talk.again = self.talk.again & !(1 << i) | (s.again as u8) << i;
+        }
         for l in room.chat.iter().filter(|l| l.n > self.talk.heard).cloned().collect::<Vec<_>>() {
             self.talk.heard = l.n;
             if l.seat as usize >= self.w.players.len() || self.talk.muted >> l.seat & 1 == 1 { continue }
-            let (who, c) = (self.name(l.seat), TEAM[l.seat as usize % 8]);
+            let (who, c) = (self.called(l.seat), TEAM[l.seat as usize % 8]);
             match l.what {
                 Talk::Text(t) => {
-                    let s = format!("{}{who}: {}", if l.allies { "[Allies] " } else { "" }, net::clean(&t, MAX_CHAT));
+                    let s = crate::lang::raw(&format!("{}{who}: {}", if l.allies { crate::lang::tr("[Allies] ") } else { "".into() }, net::clean(&t, MAX_CHAT)));
                     self.talk.lines.push((format!("{}  {s}", clock(self.w.tick)), c));
                     if self.talk.lines.len() > 100 { self.talk.lines.remove(0); }
                     self.say(s, c);
@@ -83,7 +89,7 @@ pub fn open(g: &mut Game, ui: &mut Ui, allies: bool) {
 pub fn panel(g: &mut Game, ui: &mut Ui, art: &mut Art, cfg: &Config, bottom: f32) {
     if g.menu { if ui.focus == FIELD { ui.focus = 0 } return }
     if ui.focus != FIELD {
-        if ui.focus == 0 && matches!(g.link, Link::Net { .. }) {
+        if ui.focus == 0 && matches!(g.link, Link::Net { .. }) && !g.viewer() {
             if keys::pressed(cfg, "chat") { open(g, ui, false) } else if keys::pressed(cfg, "chat_allies") { open(g, ui, true) }
         }
         return;

@@ -17,12 +17,13 @@ impl Loading {
 
     /// Draws the screen, loads what the match needs, and says whether to stay on it.
     pub fn draw(&mut self, g: &mut Game, ui: &mut Ui, art: &mut Art, scenes: &mut Scenes, cfg: &Config, net: Option<&Client>) -> bool {
+        g.heed(cfg);
         // Loading stops the picture, so it is put on the window first.
         if self.drawn == 2 { art.equip(g.w.players.iter().map(|p| p.civ), &g.w.fauna.kinds()) }
         self.drawn = self.drawn.saturating_add(1);
         let (sw, sh) = (screen_width(), screen_height());
         let old = ui.s;
-        ui.s = ui.s.min(sw / 1080.0).min(sh / 720.0);
+        ui.s = ui.s.min(sw / 1080.0).min(sh / 740.0);
         let s = ui.s;
         scenes.draw(Some(art), cfg.drift, 0.30, 0.10);
         let room = net.and_then(|n| n.room.as_ref());
@@ -38,13 +39,14 @@ impl Loading {
         let row = 46.0 * s;
         let tall = row * np as f32 + if headed { 34.0 * s * teams.len() as f32 } else { 0.0 };
         let w = 620.0 * s;
-        let (x, h) = ((sw - w) / 2.0, tall + 258.0 * s);
+        let (x, h) = ((sw - w) / 2.0, tall + 278.0 * s);
         let r = Rect::new(x, ((sh - h) / 2.0).max(8.0 * s), w, h);
         ui.panel(art, r);
-        let centre = |art: &mut Art, t: &str, y: f32, size: f32, c: Color, title: bool| { let tw = art.width(t, size, title); art.text(t, r.x + (w - tw) / 2.0, y, size, c, title); };
+        let centre = |art: &mut Art, t: &str, y: f32, size: f32, c: Color, title: bool| { let tw = art.width(t, size, title); let (tw, size) = if tw > w - 24.0 * s { (w - 24.0 * s, size * (w - 24.0 * s) / tw) } else { (tw, size) }; art.text(t, r.x + (w - tw) / 2.0, y, size, c, title); };
         centre(art, g.setup.map.name(), r.y + 48.0 * s, 36.0 * s, GOLD_C, true);
-        centre(art, &format!("{}. {np} players, up to {} people each", g.setup.map.about().trim_end_matches('.'), g.setup.pop), r.y + 74.0 * s, 16.0 * s, DIM, false);
-        let mut y = r.y + 92.0 * s;
+        centre(art, g.setup.map.about(), r.y + 74.0 * s, 16.0 * s, DIM, false);
+        centre(art, &format!("{np} players, up to {} people each. Victory: {}. Start: {}", g.setup.pop, g.setup.rules.victory.name(), g.setup.rules.start.name()), r.y + 94.0 * s, 16.0 * s, DIM, false);
+        let mut y = r.y + 112.0 * s;
         for t in teams {
             if headed {
                 art.text(&if t == g.mine().team { "Your team".to_string() } else { format!("Team {}", t + 1) }, r.x + 28.0 * s, y + 24.0 * s, 18.0 * s, GOLD_C, true);

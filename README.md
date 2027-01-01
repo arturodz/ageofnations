@@ -132,13 +132,35 @@ All of these except the control groups can be rebound under Settings → Keys, w
 
 ### Maps
 
-Forty maps, each in four sizes, all different with every match. The classics: Open Plains, Great Lake, River Crossing, Arabia, Arena
+Every map comes in four sizes and is different with every match. The classics: Open Plains, Great Lake, River Crossing, Arabia, Arena
 (every town begins behind stone walls), Islands, Gold Rush, Hideout, Acropolis, Four Lakes and Continental. The others are drawn after real
 places, from Panama, the Valley of Mexico and the Alps to the Nile, the Baltic in winter and the Silk Road. Mountains cannot be crossed
 except at their passes. Cliffs stop everybody too, but not arrows: whoever holds the top
-sees farther, shoots farther and hits harder, and the way up is around the ends. There are no transport ships, so on Islands armies wade the sandbars while ships fight for the sea around them.
+sees farther, shoots farther and hits harder, and the way up is around the ends. On Islands armies can wade the
+sandbars; on Archipelago and Treasure Island deep water lies around every home, and only transport ships carry an army across.
 
 Settings has full screen, separate volumes, falling snow, and switches for small trees, a grid on the ground and the range of buildings.
+
+### Ways to win and to begin
+
+Both are chosen with the map, alone or by the host of a private game. Ranked matches are Standard with a Normal start.
+
+| Victory | |
+|---|---|
+| Standard | Defeat everybody, or keep a Wonder standing or every relic in your side's monasteries for ten minutes |
+| Conquest | Defeat everybody. No Wonders, and relics bring only gold |
+| Regicide | Everybody has a king and is out without him. Castles, towers and town centers shelter him |
+| Hold the Hill | Soldiers at the monument in the middle, and none of anybody else's, for eight minutes. While it is empty or fought over the time stands still |
+| Points, Score at a time | The first side to 5000, 10000 or 20000 points a player, or the best average after 20 to 60 minutes |
+
+| Start | |
+|---|---|
+| Normal | A town center, a few villagers and a scout |
+| Nomad | Scattered villagers with the price of a town center, the first of which needs no age |
+| Full Stores | Huge stores and every age reached |
+| Treaty | Nobody can hurt or build against another player for 10, 20 or 30 minutes |
+
+The panel at the upper right counts down. Click a line to go there.
 
 ### Worth knowing
 
@@ -155,7 +177,12 @@ Settings has full screen, separate volumes, falling snow, and switches for small
   **Scatter** (X) sends a selected group running apart. Archers reload while they walk, so shoot, step back and shoot again.
 - Groups march at the speed of the slowest, melee in front, archers behind, siege last, in a line, a box or a loose shape.
 - Monks convert anything that moves, ships included.
+- **Relics** lie in the middle of the map and around every town. Right-click one with a monk, who carries it to the nearest monastery; there it earns
+  about 25 gold a minute, more than a villager mines. It falls to the ground when the monk dies or the monastery falls.
+- A **Wonder** (Imperial Age, 1000 of everything) takes many villagers to build. Everybody hears when it is begun, and sees it once it stands.
 - Gates open for you and your allies and close behind them, but anyone can slip through while they stand open. Lock one from its panel to stop everybody, yourself included.
+- **Watching**: under "Play online" are the ranked matches under way; with its code any other match can be watched too. Whoever watches sees everything, three minutes late.
+- **Rematch**: after an online match, when everybody who is still there agrees. It does not count for the ratings.
 - **Pausing** an online match stops it for everybody. Each player can do so three times a match, for up to three minutes. Whoever paused can
   end it at any time and everyone else after five seconds; play goes on after a count of three. Orders given meanwhile are carried out then.
 - The chat line also shows what was said before and has a button to mute each player.
@@ -257,6 +284,7 @@ credentials are present, and it costs API credit:
     cargo run --release -p sim --bin arena -- levels 24     # each difficulty against the next
     cargo run --release -p sim --bin arena -- growth 4      # population over time, 8 hard computers
     cargo run --release -p sim --bin arena -- teams 3 4     # the same for teams of three; with --log FILE every match leaves a line
+    cargo run --release -p sim --bin arena -- modes 1 2     # every way to win and to begin: how it ends, and who stands idle
     cargo run --release -p sim --bin arena -- even          # which soldiers win for the same money; mix: does the forecast agree
     cargo run --release -p client -- --smoke --server 127.0.0.1:4699    # plays, drops and rejoins online, then saves and replays
     cargo run --release -p client -- --open FILE --shot PICTURE.png     # a picture of a saved match or replay

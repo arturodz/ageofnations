@@ -1,3 +1,11 @@
+cannon_galleon 0 170.73 60.0 251.4
+cannon_galleon 1 170.73 131.6 239.7
+cannon_galleon 2 170.73 184.4 222.2
+cannon_galleon 3 170.73 130.6 219.3
+cannon_galleon 4 170.73 59.0 224.9
+cannon_galleon 5 170.73 124.4 222.4
+cannon_galleon 6 170.73 157.6 220.5
+cannon_galleon 7 170.73 125.4 230.0
 caravel 0 210.91 64.0 263.7
 caravel 1 210.91 127.7 271.2
 caravel 2 210.91 180.9 252.8
@@ -54,3 +62,11 @@ galley 4 199.50 88.0 202.0
 galley 5 199.50 123.6 210.7
 galley 6 199.50 162.8 204.1
 galley 7 199.50 147.4 208.7
+transport 0 187.95 79.4 206.0
+transport 1 187.95 147.2 207.8
+transport 2 187.95 187.5 215.9
+transport 3 187.95 150.2 204.0
+transport 4 187.95 78.6 206.0
+transport 5 187.95 118.8 218.5
+transport 6 187.95 152.5 214.2
+transport 7 187.95 117.8 204.1

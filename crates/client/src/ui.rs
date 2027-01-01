@@ -1,9 +1,11 @@
 //! Immediate-mode widgets.
+use crate::lang::{raw, tr};
 use crate::art::*;
 use macroquad::prelude::*;
 
 pub const INK: Color = Color::new(0.93, 0.89, 0.80, 1.0);
 pub const DIM: Color = Color::new(0.66, 0.62, 0.54, 1.0);
+pub const SILVER_C: Color = Color::new(0.82, 0.85, 0.90, 1.0);
 pub const GOLD_C: Color = Color::new(0.93, 0.76, 0.38, 1.0);
 pub const BAD: Color = Color::new(1.0, 0.42, 0.34, 1.0);
 pub const GOOD: Color = Color::new(0.50, 0.88, 0.45, 1.0);
@@ -48,20 +50,21 @@ fn sliders_stop_at_whole_steps() {
 /// Splits text into lines no wider than `width`, inside a word where nothing else helps.
 pub fn wrap(art: &Art, text: &str, size: f32, width: f32) -> Vec<String> {
     let mut lines = vec![String::new()];
-    for word in text.split(' ') {
+    let wide = |t: &str| art.width(&raw(t), size, false);
+    for word in tr(text).split(' ') {
         let cur = lines.last_mut().unwrap();
-        if !cur.is_empty() && art.width(&format!("{cur} {word}"), size, false) > width { lines.push(String::new()) }
+        if !cur.is_empty() && wide(&format!("{cur} {word}")) > width { lines.push(String::new()) }
         let cur = lines.last_mut().unwrap();
         if !cur.is_empty() { cur.push(' ') }
         cur.push_str(word);
-        while art.width(lines.last().unwrap(), size, false) > width {
+        while wide(lines.last().unwrap()) > width {
             let (cur, mut rest) = (lines.last_mut().unwrap(), vec![]);
-            while cur.chars().count() > 1 && art.width(cur, size, false) > width { rest.extend(cur.pop()) }
+            while cur.chars().count() > 1 && wide(cur) > width { rest.extend(cur.pop()) }
             if rest.is_empty() { break }
             lines.push(rest.into_iter().rev().collect());
         }
     }
-    lines
+    lines.iter().map(|l| raw(l)).collect()
 }
 
 impl Ui {
@@ -145,7 +148,7 @@ impl Ui {
         let mut entered = false;
         if on {
             let mut add = |c: char| if !c.is_control() && (c as u32) < 0x250 && text.chars().count() < max { text.push(c) };
-            let command = [KeyCode::LeftSuper, KeyCode::RightSuper, KeyCode::LeftControl, KeyCode::RightControl].into_iter().any(is_key_down) && !is_key_down(KeyCode::RightAlt);
+            let command = crate::keys::ctrl() && !is_key_down(KeyCode::RightAlt);
             while let Some(c) = get_char_pressed() { if !command { add(c) } }
             if command && is_key_pressed(KeyCode::V) { macroquad::miniquad::window::clipboard_get().unwrap_or_default().trim().chars().for_each(add) }
             if is_key_pressed(KeyCode::Backspace) { text.pop(); }
@@ -158,8 +161,8 @@ impl Ui {
         // The end of a long text is where the writing goes on.
         let dots = if hide { "*".repeat(text.chars().count()) } else { String::new() };
         let mut seen = if hide { dots.as_str() } else { text.as_str() };
-        while art.width(seen, size, false) > r.w - 20.0 * self.s { let mut c = seen.chars(); c.next(); seen = c.as_str() }
-        art.text(&format!("{seen}{}", if blink { "|" } else { "" }), r.x + 8.0 * self.s, r.y + r.h / 2.0 + size * 0.32, size, INK, false);
+        while art.width(&raw(seen), size, false) > r.w - 20.0 * self.s { let mut c = seen.chars(); c.next(); seen = c.as_str() }
+        art.text(&raw(&format!("{seen}{}", if blink { "|" } else { "" })), r.x + 8.0 * self.s, r.y + r.h / 2.0 + size * 0.32, size, INK, false);
         entered
     }
 
@@ -174,12 +177,12 @@ impl Ui {
         let mut lines: Vec<(String, Color)> = vec![];
         for (t, c) in &self.tip {
             let mut cur = String::new();
-            for word in t.split(' ') {
-                if !cur.is_empty() && art.width(&format!("{cur} {word}"), size, false) > 330.0 * self.s { lines.push((std::mem::take(&mut cur), *c)) }
+            for word in tr(t).split(' ') {
+                if !cur.is_empty() && art.width(&raw(&format!("{cur} {word}")), size, false) > 330.0 * self.s { lines.push((raw(&std::mem::take(&mut cur)), *c)) }
                 if !cur.is_empty() { cur.push(' ') }
                 cur.push_str(word);
             }
-            lines.push((cur, *c));
+            lines.push((raw(&cur), *c));
         }
         let w = lines.iter().enumerate().map(|(i, l)| art.width(&l.0, size, i == 0)).fold(0.0, f32::max) + 20.0 * self.s;
         let h = lines.len() as f32 * size * 1.22 + 14.0 * self.s;

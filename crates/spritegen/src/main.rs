@@ -297,7 +297,7 @@ fn ships() -> (Vec<Frame>, Vec<Frame>) {
             out.push(Frame { name: format!("{name}/{dir}/oars"), img: imageops::crop_imm(&oars, x, y, w, h).to_image(), ax: ax - x as f32, ay: ay - y as f32 });
         }
     }
-    out.into_iter().partition(|f| ["fishing/", "galley/", "fire/", "demolition/"].iter().any(|s| f.name.starts_with(s)))
+    out.into_iter().partition(|f| ["fishing/", "galley/", "fire/", "demolition/", "transport/", "cannon_galleon/"].iter().any(|s| f.name.starts_with(s)))
 }
 
 /// Ropes and seams in front of team cloth take on its magenta, too weakly for the game to dye it. Beside a blue sail they
@@ -393,13 +393,13 @@ fn unit_index(units: &[(String, String, usize)], spots: &str) -> String {
     units.iter().map(|(name, info, n)| format!("unit {name}\n{}\n{}", info.trim(), lines.by_ref().take(*n).map(|l| format!("{}\n", l.trim())).collect::<String>())).collect()
 }
 
-/// Lays pictures on a page whose every block of 4 x 4 pixels belongs to one of them, and writes it with a half-size copy below
+/// Lays pictures on a page whose every block of 4 x 4 pixels belongs to one of them, and writes it with copies of half and quarter size below
 /// as graphics cards take it (BC3, colours times alpha). The blocks travel as the pixels of a PNG, sorted so that they squeeze well.
 fn press(frames: &[Frame], width: u32, path: &str) -> String {
     use texpresso::{Algorithm, Format, Params};
     let sizes: Vec<(u32, u32)> = frames.iter().map(|f| (f.img.width().div_ceil(4), f.img.height().div_ceil(4))).collect();
     let (spots, rows) = pile::arrange(&sizes, width / 4, 1);
-    let rows = (rows * 4).next_multiple_of(8);
+    let rows = (rows * 4).next_multiple_of(16);
     assert!(rows <= TALLEST * 2, "{path} would take {rows} rows");
     let (mut img, mut index) = (RgbaImage::new(width, rows), format!("page {width} {rows}\n"));
     for (f, &(x, y)) in frames.iter().zip(&spots) {
@@ -407,9 +407,10 @@ fn press(frames: &[Frame], width: u32, path: &str) -> String {
         writeln!(index, "{} {} {} {} {} {} {}", f.name, x * 4, y * 4, f.img.width(), f.img.height(), f.ax, f.ay).unwrap();
     }
     for p in img.pixels_mut() { for c in 0..3 { p.0[c] = (p.0[c] as u32 * p.0[3] as u32 / 255) as u8 } }
-    let half = RgbaImage::from_fn(width / 2, rows / 2, |x, y| Rgba(std::array::from_fn(|c| ([(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|(u, v)| img.get_pixel(x * 2 + u, y * 2 + v).0[c] as u32).sum::<u32>() / 4) as u8)));
+    let halve = |img: &RgbaImage| RgbaImage::from_fn(img.width() / 2, img.height() / 2, |x, y| Rgba(std::array::from_fn(|c| ([(0, 0), (1, 0), (0, 1), (1, 1)].iter().map(|(u, v)| img.get_pixel(x * 2 + u, y * 2 + v).0[c] as u32).sum::<u32>() / 4) as u8)));
+    let half = halve(&img);
     let mut blocks = vec![];
-    for i in [&img, &half] {
+    for i in [&img, &half, &halve(&half)] {
         let (w, h) = (i.width() as usize, i.height() as usize);
         let mut out = vec![0; Format::Bc3.compressed_size(w, h)];
         // Strips of four rows are independent of each other.

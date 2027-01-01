@@ -1,4 +1,4 @@
-page 2048 4472
+page 2048 4480
 unit elite_druzhina_rider
 cell 290 282 92
 stride 1.380

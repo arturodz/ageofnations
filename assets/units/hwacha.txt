@@ -1,4 +1,4 @@
-page 2048 1864
+page 2048 1872
 unit hwacha
 cell 175 175 65
 stride 0.214

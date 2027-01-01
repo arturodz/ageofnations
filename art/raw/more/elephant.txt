@@ -1,0 +1,4 @@
+cell 210 186 75
+stride 0.414
+scale 1.248
+clip carcass 4

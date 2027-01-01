@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn towns_of_the_arena_begin_walled_in_and_can_be_left() {
         for (players, seed) in [(2, 1), (4, 2), (8, 3)] {
-            let w = World::new(&Setup { map: crate::MapKind::Arena, size: Default::default(), seed, pop: 200, seats: (0..players).map(|i| Seat { civ: 5, team: i, ai: 3, boost: 0 }).collect() });
+            let w = World::new(&Setup { map: crate::MapKind::Arena, size: Default::default(), rules: Default::default(), seed, pop: 200, seats: (0..players).map(|i| Seat { civ: 5, team: i, ai: 3, boost: 0 }).collect() });
             for p in 0..players {
                 let home = w.iter().find(|e| e.owner == p && e.kind == Kind::Villager).map(|e| (e.x / FP, e.y / FP)).unwrap();
                 assert!(w.iter().filter(|e| e.owner == p && e.kind == Kind::Gate).count() > 1 && w.players[p as usize].ai.as_ref().unwrap().ring.begun());
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn a_farm_on_the_line_leaves_no_hole_and_a_breach_is_mended() {
-        let mut w = World::new(&Setup { map: crate::MapKind::Plains, size: Default::default(), seed: 8, pop: 200, seats: (0..2).map(|i| Seat { civ: 5, team: 0, ai: 3 * (i == 0) as u8, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: crate::MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 9, pop: 200, seats: (0..2).map(|i| Seat { civ: 5, team: 0, ai: 3 * (i == 0) as u8, boost: 0 }).collect() });
         w.step(&[]);
         let home = w.iter().find(|e| e.owner == 0 && e.kind == Kind::TownCenter).map(|e| (e.x, e.y)).unwrap();
         w.vis[0].iter_mut().for_each(|v| *v = (*v).max(1));

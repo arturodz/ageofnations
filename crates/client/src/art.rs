@@ -2,14 +2,11 @@
 //! with thousands of sprites costs only a handful of draw calls.
 use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation, FilterMode as Filter, MipmapFilterMode, PipelineParams, TextureWrap, UniformDesc, UniformType};
 use macroquad::{models::Vertex, prelude::*};
-use crate::{fire, motion::{Clip, CLIPS}, pages::Page, pile::arrange, town::{self, Plot, UP}, water};
-use sim::{data::{civ_has, civ_tech, line, ELITE, TECHS}, Kind, BASE, CIVS};
+use crate::{fire, lang::{raw, tr}, motion::{Clip, CLIPS}, pages::Page, pile::arrange, town::{self, Plot, UP}, water};
+use sim::{data::{civ_has, civ_tech, line, ELITE, TECHS, TechSet}, Kind, BASE, CIVS};
 use std::{collections::HashMap, path::PathBuf, rc::Rc, sync::{atomic::{AtomicUsize, Ordering}, mpsc, OnceLock}};
 
-pub const TEAM: [Color; 8] = [
-    Color::new(0.16, 0.36, 0.95, 1.0), Color::new(0.88, 0.12, 0.10, 1.0), Color::new(0.10, 0.68, 0.18, 1.0), Color::new(0.96, 0.82, 0.12, 1.0),
-    Color::new(0.10, 0.78, 0.80, 1.0), Color::new(0.68, 0.22, 0.80, 1.0), Color::new(0.62, 0.62, 0.64, 1.0), Color::new(0.98, 0.52, 0.08, 1.0),
-];
+pub use crate::hues::TEAM;
 /// An owner's colour; what belongs to nobody has the colour of the land.
 pub fn tint(owner: u8) -> Color { if owner == sim::world::NOBODY { Color::new(0.72, 0.62, 0.44, 1.0) } else { TEAM[owner as usize % 8] } }
 
@@ -35,7 +32,12 @@ const ACROSS: u32 = 4096;
 
 /// Pictures that only some matches need: the buildings of a style, or a unit of one people. `own` is where they are in
 /// their file, which is `size` large if units are in it, `first` the first of them in `Art::frames`.
-struct Piece { file: String, page: usize, size: (usize, usize), first: Spr, own: Vec<Frame>, plots: Vec<(Spr, Frame, f32)> }
+/// `scale` is that of the unit on a sheet, as in `UnitArt`.
+struct Piece { file: String, page: usize, size: (usize, usize), scale: f32, first: Spr, own: Vec<Frame>, plots: Vec<(Spr, Frame, f32)> }
+impl Piece { fn name(&self) -> &str { self.file.split_once('/').unwrap().1 } }
+
+/// The sheets on each page of `MUSTER`, by their place in `pieces`, and whether they lie there at half their size.
+type Laid = [Vec<(usize, bool)>; 4];
 
 /// The movements of a unit: clip by clip, and of each clip all frames of one direction after the other.
 #[derive(Clone, Default, Debug)]
@@ -133,6 +135,8 @@ pub struct Art {
     pub ships: HashMap<String, [(Spr, Option<Spr>); 8]>,
     /// By civ, then building kind, as it looks in the later ages.
     pub buildings: Vec<HashMap<Kind, Spr>>,
+    /// What watch towers become, by people.
+    pub keeps: Vec<Spr>,
     /// By civ: the first town centre and barracks, two huts, and the houses that follow them.
     looks: Vec<Vec<Spr>>,
     /// Trees by climate, each kind of wood by itself: `view::tree` picks among them.
@@ -151,10 +155,7 @@ pub struct Art {
     texts: Vec<(String, f32, f32, f32, Color, bool)>,
     on_half: bool,
     /// Whether the units of some peoples have been loaded before.
-    /// The sheets on each page of `MUSTER`, by their place in `pieces`.
-    mustered: [Vec<usize>; 4],
-    /// Improved looks that found no room in this match, and borrow the basic one.
-    left: Vec<(&'static str, UnitArt)>,
+    mustered: Laid,
     plain: bool,
     pub drawn: usize,
 }
@@ -579,9 +580,12 @@ pub fn sheet(k: Kind) -> &'static str {
         Boar => "boar", Elephant => "elephant", Wolf => "wolf", Bear => "bear", Lion => "lion", Tiger => "tiger", Panther => "panther",
         TradeCart => "trade_cart",
         FishingShip => "fishing", Galley => "galley", FireShip => "fire", DemoShip => "demolition",
+        Transport => "transport", CannonGalleon => "cannon_galleon",
         _ => {
             static OWN: OnceLock<HashMap<Kind, &'static str>> = OnceLock::new();
-            OWN.get_or_init(|| sim::ALL.into_iter().filter(|k| BASE[*k as usize].class & sim::class::UNIQ != 0).map(|k| (k, &*k.name().to_lowercase().replace(' ', "_").leak())).collect()).get(&k).copied().unwrap_or("knight")
+            OWN.get_or_init(|| sim::ALL.into_iter().filter(|k| !k.is_building()).map(|k| (k, &*k.name().to_lowercase().replace(' ', "_").leak()))
+                // Until they are painted.
+                .map(|(k, n)| (k, match k { Petard if !painted("units", n) => "militia", SiegeTower if !painted("units", n) => "ram", _ => n })).collect()).get(&k).copied().unwrap_or("knight")
         }
     }
 }
@@ -595,7 +599,7 @@ pub fn steps(k: Kind) -> &'static [(usize, &'static str)] {
     }).collect())).collect()).get(&k).map_or(&[], |v| v)
 }
 /// The sheet of a unit whose owner has researched `done`.
-pub fn sheet_at(k: Kind, done: u128) -> &'static str { steps(k).iter().find(|s| done >> s.0 & 1 == 1).map_or(sheet(k), |s| s.1) }
+pub fn sheet_at(k: Kind, done: TechSet) -> &'static str { steps(k).iter().find(|s| done.has(s.0)).map_or(sheet(k), |s| s.1) }
 
 /// Whether there is art of this name.
 fn painted(folder: &str, name: &str) -> bool { asset_dir().join(folder).join(format!("{name}.txt")).exists() }
@@ -613,23 +617,41 @@ fn building(k: Kind) -> &'static str {
     match k {
         TownCenter => "town_center", House => "house0", Mill => "mill", LumberCamp => "lumber_camp", MiningCamp => "mining_camp", Barracks => "barracks",
         ArcheryRange => "archery_range", Stable => "stable", SiegeWorkshop => "siege_workshop", Blacksmith => "blacksmith", Market => "market",
-        Monastery => "monastery", Pasture => "pasture", Dock => "dock", Tower => "tower", Castle => "castle", Palisade => "palisade", Wall => "wall",
+        Monastery => "monastery", Pasture => "pasture", Dock => "dock", Tower => "tower", BombardTower => "bombard_tower", Castle | Stronghold => "castle", TradingPost | Caravanserai => "market", Palisade => "palisade", Wall => "wall",
         Gate => "gate", PalisadeGate => "palisade_gate",
-        Embassy => "embassy", Camp => "camp", _ => "foundation",
+        Embassy => "embassy", Camp => "camp", University => "university", Wonder => "wonder", _ => "foundation",
     }
 }
 
-/// Places for sheets in four columns, each where it lies highest, and how deep they reach. The wide ones take two columns or all.
+/// Places for sheets in eight columns, each where it lies highest, and how deep they reach. Wide ones take several columns.
 fn stack(sizes: impl Iterator<Item = (usize, usize)>) -> (Vec<(usize, usize)>, usize) {
-    let mut deep = [0; 4];
+    let mut deep = [0; 8];
     let spots = sizes.map(|(w, h)| {
-        let n = w * 4 / ACROSS as usize;
-        let at = (0..=4 - n).step_by(n).min_by_key(|&c| deep[c..c + n].iter().max().copied()).unwrap();
+        let n = w * 8 / ACROSS as usize;
+        let at = (0..=8 - n).step_by(n).min_by_key(|&c| deep[c..c + n].iter().max().copied()).unwrap();
         let y = *deep[at..at + n].iter().max().unwrap();
         deep[at..at + n].fill(y + h);
-        (at * ACROSS as usize / 4, y)
+        (at * ACROSS as usize / 8, y)
     }).collect();
     (spots, deep.into_iter().max().unwrap())
+}
+
+/// Spreads sheets, given by name and size, over the pages. They stay where they are unless only a new order makes room for all.
+/// In a match of many peoples some lie at half their size: first improved units of a few peoples, then those of all, the largest first.
+fn share(sheets: &[(&str, (usize, usize))], units: &[usize], now: &Laid) -> Laid {
+    let spread = |mut pages: Laid, small: &[usize]| -> Option<Laid> {
+        let size = |&(i, small): &(usize, bool)| { let (w, h) = sheets[i].1; if small { (w / 2, h / 2) } else { (w, h) } };
+        let mut new: Vec<(usize, bool)> = units.iter().filter(|&&i| !pages.iter().flatten().any(|s| s.0 == i)).map(|&i| (i, small.contains(&i))).collect();
+        new.sort_by_key(|s| std::cmp::Reverse(size(s).0 * size(s).1));
+        for s in new { pages.iter_mut().map(|p| (stack(p.iter().chain([&s]).map(size)).1, p)).filter(|p| p.0 <= DEEPEST).min_by_key(|p| p.0)?.1.push(s) }
+        Some(pages)
+    };
+    let stay = now.clone().map(|p| p.into_iter().filter(|(i, small)| !small && units.contains(i)).collect());
+    if let Some(pages) = spread(stay, &[]) { return pages }
+    let rank = |i: usize| sim::ALL.into_iter().find(|k| steps(*k).iter().any(|s| s.1 == sheets[i].0)).map_or(2, |k| if crate::tree::rare(k) { 0 } else { 1 });
+    let mut order = units.to_vec();
+    order.sort_by_key(|&i| (rank(i), std::cmp::Reverse(sheets[i].1.0 * sheets[i].1.1)));
+    (0..=order.len()).find_map(|n| spread(Default::default(), &order[..n])).expect("room for all sheets at half their size")
 }
 
 impl Art {
@@ -649,14 +671,18 @@ impl Art {
                 let (first, text) = (frames.len(), text(&format!("{file}.txt")));
                 let plots = if text.contains("\nunit ") { units.extend(read_units(&text, page, &mut frames)); vec![] } else { read_names(&text, page, &mut frames, &mut names) };
                 let size = text.lines().next().and_then(|l| l.strip_prefix("page ")?.split_once(' ')).map_or((0, 0), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
-                pieces.push(Piece { file, page, size, first, own: frames[first..].to_vec(), plots });
+                let scale = units.get(file.split_once('/').unwrap().1).map_or(1.0, |u| u.scale);
+                pieces.push(Piece { file, page, size, scale, first, own: frames[first..].to_vec(), plots });
             }
         }
         let get = |n: &str| *names.get(n).unwrap_or(&names["foundation"]);
         let ships = names.keys().filter_map(|n| Some(n.strip_suffix("/0")?.to_string())).collect::<Vec<_>>().into_iter().map(|s| (s.clone(), std::array::from_fn(|d| (get(&format!("{s}/{d}")), names.get(&format!("{s}/{d}/oars")).copied())))).collect();
-        let of = |c: &sim::Civ, b: &str| names.get(&format!("{}_{b}", c.name.to_lowercase())).or_else(|| names.get(&format!("{}_{b}", style(c)))).copied().unwrap_or_else(|| get(b));
+        let named = |c: &sim::Civ, b: &str| names.get(&format!("{}_{b}", c.name.to_lowercase())).or_else(|| names.get(&format!("{}_{b}", style(c)))).copied();
+        // Until every style has painted its university, its monastery stands in.
+        let of = |c: &sim::Civ, b: &str| named(c, b).or_else(|| if b == "university" { named(c, "monastery") } else { None }).unwrap_or_else(|| get(b));
         let looks: Vec<Vec<Spr>> = CIVS.iter().map(|c| ["town_center0", "barracks0", "hut0", "hut1", "house0", "house1"].into_iter().map(|b| of(c, b)).chain(names.get(&format!("{}_house2", style(c))).copied()).collect()).collect();
-        let buildings: Vec<HashMap<Kind, Spr>> = CIVS.iter().map(|c| sim::ALL[Kind::TownCenter as usize..].iter().map(|&k| (k, of(c, building(k)))).collect()).collect();
+        let buildings: Vec<HashMap<Kind, Spr>> = CIVS.iter().map(|c| sim::ALL[Kind::TownCenter as usize..].iter().map(|&k| (k, sim::OWN.iter().find(|o| CIVS[o.civ].name == c.name && o.kind == k).and_then(|o| names.get(o.look)).copied().unwrap_or_else(|| of(c, building(k))))).collect()).collect();
+        let keeps = CIVS.iter().map(|c| of(c, "keep")).collect();
         // Pages that are put together later stay empty for now.
         let (mut half, mut full, mut size, mut rocky) = (vec![], vec![], vec![], 0);
         for file in ["atlas.png", "", ""] {
@@ -700,8 +726,8 @@ impl Art {
         for t in ["dirt", "sand", "water", "farm", "forest", "meadow", "pave"] { ground.set_texture(t, tiled(&format!("t_{t}.png"), (t == "dirt").then_some("t_dry.png"), low)) }
         let mut art = Art {
             woods: WOODS.map(|w| w.map(|w| w.split(' ').map(get).collect())), snow: 0.0, crops: std::array::from_fn(|i| get(&format!("wheat{i}"))), fish: std::array::from_fn(|i| get(&format!("fish{i}"))),
-            white: get("white"), units, buildings, body: font("AlegreyaSans-Medium.ttf"), title: font("AlegreyaSC-Bold.ttf"),
-            size, plots: HashMap::new(), ground_art, cover: Vec2::ONE, unit: 1.0, ships, looks, frames, names, pieces, civs: vec![], beasts: vec![], mustered: Default::default(), left: vec![], full, half, sprite, mask, decal, shade, ground, grass: tiled("t_grass.png", Some("t_snow.png"), low), earth: tiled("t_dirt.png", None, low), hearths: HashMap::new(), _effects: fx, shadows: None, pass: Pass::Sprites, verts: vec![], idx: vec![], texts: vec![], on_half: false, plain: true, drawn: 0,
+            white: get("white"), units, buildings, keeps, body: font("AlegreyaSans-Medium.ttf"), title: font("AlegreyaSC-Bold.ttf"),
+            size, plots: HashMap::new(), ground_art, cover: Vec2::ONE, unit: 1.0, ships, looks, frames, names, pieces, civs: vec![], beasts: vec![], mustered: Default::default(), full, half, sprite, mask, decal, shade, ground, grass: tiled("t_grass.png", Some("t_snow.png"), low), earth: tiled("t_dirt.png", None, low), hearths: HashMap::new(), _effects: fx, shadows: None, pass: Pass::Sprites, verts: vec![], idx: vec![], texts: vec![], on_half: false, plain: true, drawn: 0,
         };
         // Three styles for the first screen.
         art.equip([0, 2, 3], &[]);
@@ -717,20 +743,20 @@ impl Art {
         if civs == self.civs && beasts == self.beasts { return }
         self.flush();
         let better = sim::ALL.into_iter().flat_map(|k| steps(k).iter().map(move |s| (k, s))).filter(|(k, s)| !beasts.is_empty() && civs.iter().any(|&c| civ_has(c, *k) && civ_tech(c, s.0))).map(|(_, s)| format!("units/{}", s.1));
-        let files: Vec<String> = civs.iter().map(|&c| &CIVS[c]).flat_map(|c| [format!("town/{}", style(c)), format!("town/{}", c.name.to_lowercase()), format!("units/{}", sheet(c.unique))]).chain(better).chain(beasts.iter().map(|&k| format!("units/{}", sheet(k)))).chain(["town/common".into()]).collect();
+        // Special units and those of a few peoples; what everybody has lies on pages of its own.
+        let own = sim::ALL.into_iter().filter(|k| !k.is_building() && k.beast().is_none() && civs.iter().any(|&c| civ_has(c, *k)) && painted("units", sheet(*k))).map(|k| format!("units/{}", sheet(k)));
+        let files: Vec<String> = civs.iter().map(|&c| &CIVS[c]).flat_map(|c| [format!("town/{}", style(c)), format!("town/{}", c.name.to_lowercase())]).chain(own).chain(better).chain(beasts.iter().map(|&k| format!("units/{}", sheet(k)))).chain(["town/common".into()]).collect();
         (self.civs, self.beasts) = (civs, beasts.into());
         let (town, units): (Vec<usize>, Vec<usize>) = (0..self.pieces.len()).filter(|&i| files.contains(&self.pieces[i].file)).partition(|&i| self.pieces[i].page == TOWN);
         self.assemble(&town);
-        for (name, u) in std::mem::take(&mut self.left) { self.units.insert(name.into(), u); }
-        // Sheets stay on the page they are on, unless only a new order makes room for all.
-        let mut stay = self.mustered.clone();
-        for p in &mut stay { p.retain(|i| units.contains(i)) }
-        let (pages, left) = match self.share(&units, stay) { (_, left) if !left.is_empty() => self.share(&units, Default::default()), fits => fits };
+        let sheets: Vec<(&str, (usize, usize))> = self.pieces.iter().map(|p| (p.name(), p.size)).collect();
+        let pages = share(&sheets, &units, &self.mustered);
+        for (i, small) in pages.iter().flatten() {
+            let p = &self.pieces[*i];
+            if let Some(u) = self.units.get_mut(p.name()) { u.scale = p.scale * if *small { 2.0 } else { 1.0 } }
+        }
         for (k, on) in pages.into_iter().enumerate() {
             if on != self.mustered[k] { self.muster(MUSTER[k], &on); self.mustered[k] = on }
-        }
-        for (k, name) in sim::ALL.into_iter().flat_map(|k| steps(k).iter().map(move |s| (k, s.1))) {
-            if left.iter().any(|&i| self.pieces[i].file["units/".len()..] == *name) { let base = self.units[sheet(k)].clone(); self.left.push((name, self.units.insert(name.into(), base).unwrap())) }
         }
         // Whatever is not there looks like a building site, or as it does on a button.
         let site = self.names["foundation"];
@@ -742,39 +768,27 @@ impl Art {
         }
     }
 
-    /// How deep the pages put together for this match are, and how many improved looks found no room.
-    pub fn depths(&self) -> (Vec<usize>, usize) { (MUSTER.iter().map(|&p| self.size[p].y as usize).collect(), self.left.len()) }
+    /// How deep the pages put together for this match are, and how many looks lie there at half their size.
+    pub fn depths(&self) -> (Vec<usize>, usize) { (MUSTER.iter().map(|&p| self.size[p].y as usize).collect(), self.mustered.iter().flatten().filter(|s| s.1).count()) }
 
     /// Bytes of graphics memory the pages take.
     pub fn weight(&self) -> f32 { self.size.iter().enumerate().map(|(i, s)| s.x * s.y * if i >= SPECIAL && crate::pages::can() { 1.0 } else { 4.0 }).sum::<f32>() * if self.low() { 0.25 } else { 1.25 } }
 
-    /// Spreads sheets over the pages, beside those that are there: what has no other look first, elites last, and the largest first.
-    /// Returns as well which ones found no room.
-    fn share(&self, units: &[usize], mut pages: [Vec<usize>; 4]) -> ([Vec<usize>; 4], Vec<usize>) {
-        let mut new: Vec<usize> = units.iter().copied().filter(|i| !pages.iter().any(|p| p.contains(i))).collect();
-        let better = |i: usize| { let n = &self.pieces[i].file["units/".len()..]; if n.starts_with("elite_") && n != "elite_skirmisher" { 2 } else { sim::ALL.into_iter().any(|k| steps(k).iter().any(|s| s.1 == n)) as u8 } };
-        new.sort_by_key(|&i| (better(i), std::cmp::Reverse(self.pieces[i].size.1)));
-        let mut left = vec![];
-        for i in new {
-            let deep = |p: &Vec<usize>| stack(p.iter().chain([&i]).map(|&i| self.pieces[i].size)).1;
-            match pages.iter_mut().map(|p| (deep(p), p)).filter(|p| p.0 <= DEEPEST).min_by_key(|p| p.0) { Some((_, p)) => p.push(i), None => left.push(i) }
-        }
-        (pages, left)
-    }
-
     /// Lays the units of some peoples, or some animals, on a page of their own, whole sheets beside and below each other.
-    fn muster(&mut self, to: usize, on: &[usize]) {
+    fn muster(&mut self, to: usize, on: &[(usize, bool)]) {
         let pieces = &self.pieces;
-        let sheets: Vec<Page> = std::thread::scope(|s| on.iter().map(|&i| s.spawn(move || {
+        let sheets: Vec<Page> = std::thread::scope(|s| on.iter().map(|&(i, small)| s.spawn(move || {
             let file = &pieces[i].file;
-            Page::read(&format!("{file}.png"), &std::fs::read_to_string(asset_dir().join(format!("{file}.txt"))).unwrap_or_else(|e| panic!("{file}: {e}")))
+            let page = Page::read(&format!("{file}.png"), &std::fs::read_to_string(asset_dir().join(format!("{file}.txt"))).unwrap_or_else(|e| panic!("{file}: {e}")));
+            if small { page.small() } else { page }
         })).collect::<Vec<_>>().into_iter().map(|t| t.join().expect("a unit")).collect());
         let (spots, deep) = stack(sheets.iter().map(|p| (p.w, p.h)));
         let mut page = Page::new(ACROSS as usize, deep.max(8));
-        for ((&i, sheet), &(x, y)) in on.iter().zip(&sheets).zip(&spots) {
+        for ((&(i, small), sheet), &(x, y)) in on.iter().zip(&sheets).zip(&spots) {
             page.lay(sheet, (x, y));
             let p = &self.pieces[i];
-            for (k, f) in p.own.iter().enumerate() { self.frames[p.first + k] = Frame { page: to, x: f.x + x as f32, y: f.y + y as f32, ..*f } }
+            let z = if small { 0.5 } else { 1.0 };
+            for (k, f) in p.own.iter().enumerate() { self.frames[p.first + k] = Frame { page: to, x: f.x * z + x as f32, y: f.y * z + y as f32, w: f.w * z, h: f.h * z, ax: f.ax * z, ay: f.ay * z } }
         }
         let old = [Some(std::mem::replace(&mut self.half[to], page.load(1))), self.full.as_mut().map(|f| std::mem::replace(&mut f[to], page.load(0)))];
         self.size[to] = vec2(page.w as f32, page.h as f32);
@@ -1094,8 +1108,10 @@ impl Art {
 
     /// Text is held back until the layer ends, so words do not split the sprite batch.
     pub fn text(&mut self, s: &str, x: f32, y: f32, size: f32, c: Color, title: bool) -> f32 {
-        self.texts.push((s.to_string(), x, y, size, c, title));
-        self.width(s, size, title)
+        let s = tr(s);
+        let w = self.width(&raw(&s), size, title);
+        self.texts.push((s.into_owned(), x, y, size, c, title));
+        w
     }
     /// Draws everything queued so far; what follows goes on top.
     pub fn layer(&mut self) {
@@ -1109,7 +1125,7 @@ impl Art {
         self.texts.clear();
     }
     pub fn width(&self, s: &str, size: f32, title: bool) -> f32 {
-        measure_text(s, Some(if title { &self.title } else { &self.body }), size.round().max(6.0) as u16, 1.0).width
+        measure_text(&tr(s), Some(if title { &self.title } else { &self.body }), size.round().max(6.0) as u16, 1.0).width
     }
 }
 
@@ -1128,15 +1144,15 @@ fn every_unit_has_its_movements() {
     units.remove("");
     let kinds = sim::ALL.iter().filter(|k| !k.is_building() && !k.is_ship()).map(|&k| sheet(k));
     for k in sim::ALL.iter().filter(|k| k.is_ship()) { assert!(names.contains_key(&format!("{}/0", sheet(*k))), "no pictures of the {}", k.name()) }
-    // Sixteen steps of common lines, and the elite of every people that fights on land.
+    // The steps of common lines, and the elite of every people that fights on land.
     let better: Vec<_> = sim::ALL.iter().flat_map(|&k| steps(k)).collect();
-    assert_eq!(better.len(), 16 + sim::ALL.iter().filter(|k| BASE[**k as usize].class & sim::class::UNIQ != 0 && !k.is_ship()).count(), "{better:?}");
-    assert_eq!((sheet_at(Kind::Militia, 0), sheet_at(Kind::Militia, 1 << 29 | 1 << 30), sheet_at(Kind::Samurai, 1 << ELITE)), ("militia", "long_swordsman", "elite_samurai"));
+    assert_eq!(better.len(), 24 + sim::ALL.iter().filter(|k| BASE[**k as usize].class & sim::class::UNIQ != 0 && !k.is_ship()).count(), "{better:?}");
+    assert_eq!((sheet_at(Kind::Militia, 0.into()), sheet_at(Kind::Militia, (1 << 29 | 1 << 30).into()), sheet_at(Kind::Samurai, (1 << ELITE).into())), ("militia", "long_swordsman", "elite_samurai"));
     for name in kinds.chain(["villager_f", "captive_m", "captive_f"]) { assert!(units.contains_key(name), "no sheet for {name}") }
     for (name, u) in &units {
         let name = name.as_str();
         let folk = name.starts_with("villager") || name.starts_with("captive");
-        let need: &[Clip] = if folk { &[Clip::Attack, Clip::Ore, Clip::Chop, Clip::Mine, Clip::Farm, Clip::Build, Clip::Forage] } else if let Some(b) = sim::ALL.iter().find(|k| sheet(**k) == name).and_then(|k| k.beast()) { if b.way == sim::Way::Herd { &[] } else if b.way == sim::Way::Flees { &[Clip::Run] } else { &[Clip::Attack] } } else if name == "trade_cart" { &[Clip::Ore] } else { &[Clip::Attack] };
+        let need: &[Clip] = if folk { &[Clip::Attack, Clip::Ore, Clip::Chop, Clip::Mine, Clip::Farm, Clip::Build, Clip::Forage] } else if let Some(b) = sim::ALL.iter().find(|k| sheet(**k) == name).and_then(|k| k.beast()) { if b.way == sim::Way::Herd { &[] } else if b.way == sim::Way::Flees { &[Clip::Run] } else { &[Clip::Attack] } } else if name == "trade_cart" { &[Clip::Ore] } else if name == "king" { &[] } else { &[Clip::Attack] };
         if folk { for c in if name.starts_with("villager") { [Clip::Sow, Clip::Cheer] } else { [Clip::Yield; 2] } { assert!(u.clips[c as usize].1 > 0, "{name} has no {c:?}") } }
         for c in need.iter().chain(&[Clip::Idle, Clip::Walk, Clip::Die]) { assert!(u.clips[*c as usize].1 > 0, "{name} has no {c:?}") }
         assert!(u.stride > 0.1 && u.scale > 0.5 && u.at(15, Clip::Die, 99) < frames.len() && u.clips[Clip::Walk as usize].2 == 16, "{name}: {u:?}");
@@ -1144,17 +1160,34 @@ fn every_unit_has_its_movements() {
     assert!(frames.iter().all(|f| f.page < PAGES.len() && f.x + f.w <= ACROSS as f32 && f.y + f.h <= 16384.0));
 }
 
-/// The basic looks of any eight peoples with the animals of any map and all steps of the common units leave room on the pages.
+/// Two peoples have all their looks at full size. Of eight, only improved ones may lie there at half.
 #[test]
 fn the_largest_match_fits_on_the_pages() {
-    let rows = |name: &str| -> usize {
-        let text = std::fs::read_to_string(asset_dir().join(format!("units/{name}.txt"))).unwrap();
+    let kinds = || sim::ALL.into_iter().filter(|k| !k.is_building());
+    let mut names: Vec<&str> = kinds().flat_map(|k| [sheet(k)].into_iter().chain(steps(k).iter().map(|s| s.1))).filter(|n| painted("units", n)).collect();
+    names.sort_unstable();
+    names.dedup();
+    let sheets: Vec<(&str, (usize, usize))> = names.into_iter().map(|n| {
+        let text = std::fs::read_to_string(asset_dir().join(format!("units/{n}.txt"))).unwrap();
         let (w, h) = text.lines().next().unwrap().strip_prefix("page ").unwrap().split_once(' ').unwrap();
-        w.parse::<usize>().unwrap() * h.parse::<usize>().unwrap() / ACROSS as usize
-    };
-    let most = |mut v: Vec<usize>, n: usize| { v.sort_unstable(); v.iter().rev().take(n).sum::<usize>() };
-    let common: usize = sim::ALL.into_iter().filter(|k| BASE[*k as usize].class & sim::class::UNIQ == 0).flat_map(steps).map(|s| rows(s.1)).sum();
-    let wild = sim::ALL.into_iter().filter(|k| k.beast().is_some() && painted("units", sheet(*k))).map(|k| rows(sheet(k))).collect();
-    let all = common + most(CIVS.iter().map(|c| rows(sheet(c.unique))).collect(), 8) + most(wild, 8);
-    assert!(all < MUSTER.len() * DEEPEST * 9 / 10, "{all} rows");
+        (n, (w.parse().unwrap(), h.parse().unwrap()))
+    }).collect();
+    let (mut seed, mut most) = (7u32, 0);
+    for round in 0..120 {
+        let n = if round % 2 == 0 { 2 } else { 8 };
+        let mut civs: Vec<usize> = (0..CIVS.len()).collect();
+        for i in 0..n { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); civs.swap(i, i + (seed >> 8) as usize % (CIVS.len() - i)) }
+        let civs = &civs[..n];
+        let wild = sim::beasts::fauna(sim::lands::MAP_KINDS[round % sim::lands::MAP_KINDS.len()]).kinds();
+        let own = |k: Kind| civs.iter().any(|&c| civ_has(c, k));
+        let wanted = |name: &str| kinds().any(|k| sheet(k) == name && if k.beast().is_some() { wild.contains(&k) } else { own(k) } || steps(k).iter().any(|s| s.1 == name && civs.iter().any(|&c| civ_has(c, k) && civ_tech(c, s.0))));
+        let units: Vec<usize> = (0..sheets.len()).filter(|&i| wanted(sheets[i].0)).collect();
+        let pages = share(&sheets, &units, &Default::default());
+        assert_eq!(pages.iter().flatten().count(), units.len());
+        let small: Vec<&str> = pages.iter().flatten().filter(|s| s.1).map(|s| sheets[s.0].0).collect();
+        assert!(n == 8 || small.is_empty(), "{civs:?}: {small:?}");
+        assert!(small.iter().all(|s| kinds().any(|k| steps(k).iter().any(|t| t.1 == *s))), "{civs:?}: {small:?}");
+        most = most.max(small.len());
+    }
+    println!("at most {most} looks at half their size");
 }

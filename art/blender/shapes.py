@@ -19,9 +19,9 @@ def smooth(t): t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
 
 def remembers(f):
     """Marks a maker of figures: each figure keeps what it was made with, so that `halfway` can make the moments between."""
-    sig = inspect.signature(f)
+    sig = inspect.signature(f); loose = [n for n, v in sig.parameters.items() if v.kind is v.VAR_KEYWORD]
     @functools.wraps(f)
-    def g(*a, **k): m = f(*a, **k); q = sig.bind(*a, **k); q.apply_defaults(); m.made = (f, dict(q.arguments)); return m
+    def g(*a, **k): m = f(*a, **k); q = sig.bind(*a, **k); q.apply_defaults(); m.made = (f, {**{n: v for n, v in q.arguments.items() if n not in loose}, **q.kwargs}); return m
     return g
 def blend(w, xs):
     """Poses, numbers, turns and lists of them, weighed together; whatever cannot be weighed stays as in the second."""

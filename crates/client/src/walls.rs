@@ -172,7 +172,7 @@ fn kit(w: &World, owner: u8, kind: Kind) -> usize {
     if matches!(kind, Kind::Palisade | Kind::PalisadeGate) { TIMBER } else { 1 + w.players[owner as usize].civ }
 }
 fn sites_of(w: &World, e: &Ent, out: &mut Vec<Site>) {
-    let site = Site { x: e.x / FP, y: e.y / FP, id: e.id, kit: kit(w, e.owner, e.kind), owner: e.owner, gate: None, tower: e.kind == Kind::Tower };
+    let site = Site { x: e.x / FP, y: e.y / FP, id: e.id, kit: kit(w, e.owner, e.kind), owner: e.owner, gate: None, tower: matches!(e.kind, Kind::Tower | Kind::BombardTower) };
     if e.kind.is_gate() { out.extend(e.gate_tiles().into_iter().enumerate().map(|(i, (x, y))| Site { x, y, gate: Some((e.dir, i)), ..site })) } else { out.push(site) }
 }
 

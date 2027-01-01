@@ -6,7 +6,7 @@ use sim::*;
 use std::{collections::HashMap, net::SocketAddr, sync::mpsc::Receiver};
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Tab { Home, Solo, Saves, Online, Civs, Tree, Settings }
+pub enum Tab { Home, Solo, Saves, Online, Civs, Tree, Settings, Learn }
 
 pub struct Menu {
     pub tab: Tab,
@@ -30,6 +30,8 @@ pub struct Menu {
     /// First server shown, when there are more than fit.
     top: usize,
     form: Form,
+    /// The online screen lists matches to watch instead of the best players.
+    pub matches: bool,
 }
 
 /// What is known about a server on the list.
@@ -43,7 +45,7 @@ struct Form { address: String, name: String, word: String, again: String, invite
 /// Who the civilization being chosen is for.
 enum For { Tree, Ranked, Solo(usize), Me, Computer(u8) }
 
-pub enum Go { Stay, Solo(Setup, bool), Open(Box<Opened>, bool), Connect(Option<SocketAddr>), Disconnect, Quit }
+pub enum Go { Stay, Solo(Setup, bool), Open(Box<Opened>, bool), Connect(Option<SocketAddr>), Disconnect, Quit, Guide, Trial(usize) }
 
 const LEVELS: [&str; 4] = ["Open", "Easy", "Standard", "Hard"];
 const POPS: [u16; 5] = [100, 200, 300, 400, 500];
@@ -52,14 +54,15 @@ impl Menu {
     pub fn new() -> Menu {
         let seat = |civ, team, ai| Seat { civ, team, ai, boost: 0 };
         Menu {
-            tab: Tab::Home, setup: Setup { map: MapKind::Plains, size: Default::default(), seed: 0, pop: 300, seats: vec![seat(0, 0, 0), seat(1, 1, 2)] }, llm: false,
-            code: String::new(), chat: String::new(), civ: 0, pick: None, maps: None, note: String::new(), update: Default::default(), settings: Default::default(), asked: 0.0, shelf: Shelf::default(), tree: Tree::new(0, None), looks: HashMap::new(), top: 0, form: Form::default(),
+            tab: Tab::Home, setup: Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 0, pop: 300, seats: vec![seat(0, 0, 0), seat(1, 1, 2)] }, llm: false,
+            code: String::new(), chat: String::new(), civ: 0, pick: None, maps: None, note: String::new(), update: Default::default(), settings: Default::default(), asked: 0.0, shelf: Shelf::default(), tree: Tree::new(0, None), looks: HashMap::new(), top: 0, form: Form::default(), matches: false,
         }
     }
 
     pub fn draw(&mut self, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mut Config, net: &mut Option<Client>, scenes: &mut Scenes) -> Go {
         let (sw, sh) = (screen_width(), screen_height());
         clear_background(BLACK);
+        crate::hues::choose(cfg.safe, []);
         // Behind a panel the picture steps back.
         let home = self.tab == Tab::Home && self.pick.is_none() && self.maps.is_none();
         scenes.draw(Some(art), cfg.drift, if home { 0.38 } else { 0.0 }, if home { 0.0 } else { 0.42 });
@@ -90,7 +93,7 @@ impl Menu {
             match m.draw(ui, art) {
                 Chosen::No => self.maps = Some(m),
                 Chosen::Cancel => {}
-                Chosen::Map(map, size) => if self.tab == Tab::Solo { (self.setup.map, self.setup.size) = (map, size) } else if let Some(n) = net.as_mut() { let pop = n.room.as_ref().map_or(300, |r| r.pop); n.ask(LobbyReq::Rules { map, size, pop }) }
+                Chosen::Map(map, size) => if self.tab == Tab::Solo { (self.setup.map, self.setup.size) = (map, size) } else if let Some(n) = net.as_mut() { let (pop, rules) = n.room.as_ref().map_or((300, Default::default()), |r| (r.pop, r.rules)); n.ask(LobbyReq::Rules { map, size, pop, rules }) }
             }
             return Go::Stay;
         }
@@ -105,15 +108,16 @@ impl Menu {
         art.text(t, (sw - w) / 2.0 + 3.0 * s, ty + 3.0 * s, size, BLACK, true);
         art.text(t, (sw - w) / 2.0, ty, size, GOLD_C, true);
         if self.tab == Tab::Home {
-            for (i, (label, tab)) in [("Single player", Tab::Solo), ("Play online", Tab::Online), ("Saved matches and replays", Tab::Saves), ("Civilizations", Tab::Civs), ("Settings", Tab::Settings)].into_iter().enumerate() {
-                if ui.button(art, Rect::new((sw - 300.0 * s) / 2.0, (220.0 + i as f32 * 62.0) * s, 300.0 * s, 50.0 * s), label, true) {
+            if !cfg.offered { return crate::learn::offer(ui, art, cfg) }
+            for (i, (label, tab)) in [("Learn to play", Tab::Learn), ("Single player", Tab::Solo), ("Play online", Tab::Online), ("Saved matches and replays", Tab::Saves), ("Civilizations", Tab::Civs), ("Settings", Tab::Settings)].into_iter().enumerate() {
+                if ui.button(art, Rect::new((sw - 300.0 * s) / 2.0, (208.0 + i as f32 * 54.0) * s, 300.0 * s, 46.0 * s), label, true) {
                     audio.play(Sfx::Click, 0.6);
                     self.tab = tab;
                     if tab == Tab::Civs { self.choose(self.tree.civ as u8, For::Tree) }
                     if tab == Tab::Saves { self.shelf.scan(&cfg.saves) }
                 }
             }
-            if ui.button(art, Rect::new((sw - 300.0 * s) / 2.0, 530.0 * s, 300.0 * s, 50.0 * s), "Quit", true) { go = Go::Quit }
+            if ui.button(art, Rect::new((sw - 300.0 * s) / 2.0, 532.0 * s, 300.0 * s, 46.0 * s), "Quit", true) { go = Go::Quit }
             if self.update.draw(ui, art) { go = Go::Quit }
             if !self.note.is_empty() { let w = art.width(&self.note, 18.0 * s, false); art.text(&self.note, (sw - w) / 2.0, 190.0 * s, 18.0 * s, BAD, false); }
         } else {
@@ -123,6 +127,7 @@ impl Menu {
                 Tab::Solo => go = self.solo(ui, art, r),
                 Tab::Saves => if let Some(o) = self.shelf.draw(ui, art, r) { go = Go::Open(Box::new(o), self.llm) },
                 Tab::Online => go = self.online(ui, art, r, cfg, net),
+                Tab::Learn => go = crate::learn::draw(ui, art, r, cfg),
                 _ => if self.settings.draw(ui, art, audio, cfg, r, false) || escape { cfg.save(); (self.tab, ui.focus) = (Tab::Home, 0) },
             }
             // The settings bring their own.
@@ -154,12 +159,12 @@ impl Menu {
         let s = ui.s;
         art.text("Single player", r.x + 24.0 * s, r.y + 40.0 * s, 26.0 * s, GOLD_C, true);
         let n = self.setup.seats.len();
-        let mut rules = (self.setup.map, self.setup.size, self.setup.pop);
+        let mut rules = (self.setup.map, self.setup.size, self.setup.pop, self.setup.rules);
         if rule_rows(ui, art, r, &mut rules, n, true) { self.maps = Some(Chooser::new(rules.0, rules.1, n)) }
-        (self.setup.map, self.setup.size, self.setup.pop) = rules;
+        (self.setup.map, self.setup.size, self.setup.pop, self.setup.rules) = rules;
         let (mut drop, mut choose) = (None, None);
         for i in 0..n {
-            let y = r.y + (120.0 + 44.0 * i as f32) * s;
+            let y = r.y + (158.0 + 38.0 * i as f32) * s;
             let name = if i == 0 { "You".to_string() } else { format!("Computer {i}") };
             let seat = &mut self.setup.seats[i];
             if seat_row(ui, art, r.x + 24.0 * s, y, i, &name, None, seat.civ, &mut seat.team, true) { choose = Some((seat.civ, For::Solo(i))) }
@@ -172,7 +177,7 @@ impl Menu {
         }
         if let Some((now, to)) = choose { self.choose(now, to) }
         if let Some(i) = drop { self.setup.seats.remove(i); }
-        if n < 8 && ui.button(art, Rect::new(r.x + 24.0 * s, r.y + (124.0 + 44.0 * n as f32) * s, 200.0 * s, 32.0 * s), "Add a computer player", true) {
+        if n < 8 && ui.button(art, Rect::new(r.x + 24.0 * s, r.y + (162.0 + 38.0 * n as f32) * s, 200.0 * s, 32.0 * s), "Add a computer player", true) {
             self.setup.seats.push(Seat { civ: RANDOM, team: n as u8 % 8, ai: 2, boost: 0 });
         }
         card(ui, art, Rect::new(r.x + 740.0 * s, r.y + 58.0 * s, 296.0 * s, r.h - 130.0 * s), self.setup.seats[0].civ);
@@ -212,8 +217,8 @@ impl Menu {
             let (l, last) = (&self.looks[&v.address], v.address == cfg.server);
             art.rect(b.x, b.y, b.w, b.h, Color::new(0.05, 0.045, 0.04, 0.9));
             art.frame_rect(b, 1.0, if last { GOLD_C } else { Color::new(0.30, 0.24, 0.15, 1.0) });
-            let fits = |art: &Art, t: &str, size: f32, w: f32| { let mut t = t.to_string(); while art.width(&t, size, false) > w { t.pop(); } t };
-            let t = fits(art, if v.name.is_empty() { &v.address } else { &v.name }, 19.0 * s, 290.0 * s);
+            let fits = |art: &Art, t: &str, size: f32, w: f32| { let mut t = crate::lang::fixed(t); while art.width(&t, size, false) > w { t.pop(); } t };
+            let t = fits(art, &crate::lang::raw(if v.name.is_empty() { &v.address } else { &v.name }), 19.0 * s, 290.0 * s);
             art.text(&t, b.x + 12.0 * s, b.y + 23.0 * s, 19.0 * s, INK, false);
             let t = if v.name.is_empty() { String::new() } else { format!("{}   ", v.address) } + &v.account.as_ref().map_or(String::new(), |a| format!("as {}", a.0));
             let t = fits(art, &t, 14.0 * s, 290.0 * s);
@@ -325,7 +330,7 @@ impl Menu {
         // A name that cannot be found leaves no connection at all; a silent server leaves one that never answers.
         let waited = get_time() - self.asked;
         let Some(c) = net.as_mut() else { return self.servers(ui, art, r, cfg) };
-        let title = if cfg.saved().name.is_empty() { c.address.clone() } else { cfg.saved().name.clone() };
+        let title = if cfg.saved().name.is_empty() { c.address.clone() } else { crate::lang::named(&cfg.saved().name) };
         if c.gate && !c.connected() && (c.answered() || waited < 5.0) && (!c.entering() || c.room.is_none()) { self.log_in(ui, art, r, c, &title); return Go::Stay }
         if !c.connected() && c.room.is_none() {
             let x = r.x + 24.0 * s;
@@ -355,43 +360,51 @@ impl Menu {
                 if ui.button(art, Rect::new(x, r.y + 130.0 * s, bw, 42.0 * s), "Stop looking", true) { c.ask(LobbyReq::Leave) }
                 return Go::Stay;
             }
-            art.text("Matchmaking", x, r.y + 90.0 * s, 20.0 * s, GOLD_C, true);
+            art.text("Matchmaking", x, r.y + 84.0 * s, 20.0 * s, GOLD_C, true);
             for (i, (label, mode)) in [("Ranked 1 against 1", Mode::Duel), ("Ranked 2 against 2", Mode::Teams)].into_iter().enumerate() {
-                if ui.button(art, Rect::new(x, r.y + (104.0 + 50.0 * i as f32) * s, bw, 42.0 * s), label, c.connected()) { c.ask(LobbyReq::Quick { mode, civ: self.civ }) }
+                if ui.button(art, Rect::new(x + 162.0 * i as f32 * s, r.y + 94.0 * s, 158.0 * s, 38.0 * s), label, c.connected()) { c.ask(LobbyReq::Quick { mode, civ: self.civ, bans: cfg.bans }) }
             }
-            art.text("Private game", x, r.y + 240.0 * s, 20.0 * s, GOLD_C, true);
-            if ui.button(art, Rect::new(x, r.y + 254.0 * s, bw, 42.0 * s), "Create a game", c.connected()) { c.ask(LobbyReq::Create { map: MapKind::Plains, pop: 300 }) }
-            let entered = ui.field(art, Rect::new(x, r.y + 306.0 * s, 190.0 * s, 42.0 * s), 3, &mut self.code, 8);
-            if (ui.button(art, Rect::new(x + 200.0 * s, r.y + 306.0 * s, 120.0 * s, 42.0 * s), "Join code", c.connected() && !self.code.is_empty()) || entered) && !self.code.is_empty() { c.ask(LobbyReq::Join(self.code.trim().to_uppercase())) }
-            art.text("Civilization for ranked games", r.x + 420.0 * s, r.y + 90.0 * s, 20.0 * s, GOLD_C, true);
-            if civ_button(ui, art, Rect::new(r.x + 420.0 * s, r.y + 104.0 * s, 280.0 * s, 42.0 * s), self.civ, true) { self.choose(self.civ, For::Ranked) }
+            let b = Rect::new(x, r.y + 138.0 * s, bw, 36.0 * s);
+            if civ_button(ui, art, b, self.civ, true) { self.choose(self.civ, For::Ranked) }
+            art.text("Maps you do not want", x, r.y + 198.0 * s, 16.0 * s, INK, false);
+            for (i, m) in net::POOL.iter().enumerate() {
+                let b = Rect::new(x + 108.0 * (i % 3) as f32 * s, r.y + (206.0 + 32.0 * (i / 3) as f32) * s, 104.0 * s, 28.0 * s);
+                let out = cfg.bans >> i & 1 == 1;
+                if ui.toggle(art, b, m.name(), out || cfg.bans.count_ones() < net::BANS, out) { cfg.bans ^= 1 << i; cfg.save() }
+                if out { for (a, z) in [(b.point(), b.point() + b.size()), (vec2(b.x + b.w, b.y), vec2(b.x, b.y + b.h))] { art.line(a.lerp(z, 0.08), a.lerp(z, 0.92), 1.5 * s, Color { a: 0.55, ..BAD }) } }
+                ui.hint(b, [(m.name().to_string(), GOLD_C), (m.about().to_string(), INK), (if out { "Struck out. Click to allow it again" } else { "Click to strike it out; each player can strike out three" }.to_string(), DIM)]);
+            }
+            art.text("Private game", x, r.y + 328.0 * s, 20.0 * s, GOLD_C, true);
+            if ui.button(art, Rect::new(x, r.y + 338.0 * s, bw, 36.0 * s), "Create a game", c.connected()) { c.ask(LobbyReq::Create { map: MapKind::Plains, pop: 300 }) }
+            let field = Rect::new(x, r.y + 380.0 * s, 136.0 * s, 36.0 * s);
+            let entered = ui.field(art, field, 3, &mut self.code, 8);
+            if self.code.is_empty() && ui.focus != 3 { art.text("Code", field.x + 10.0 * s, field.y + 24.0 * s, 16.0 * s, DIM, false); }
+            let on = c.connected() && !self.code.trim().is_empty();
+            let b = |i: f32| Rect::new(x + (142.0 + 90.0 * i) * s, field.y, 88.0 * s, field.h);
+            if (ui.button(art, b(0.0), "Join", on) || entered) && on { c.ask(LobbyReq::Join(self.code.trim().to_uppercase())) }
+            if ui.button(art, b(1.0), "Watch", on) { c.ask(LobbyReq::Watch(self.code.trim().to_uppercase())) }
+            ui.hint(b(1.0), [("Watch the match with this code".to_string(), GOLD_C), ("You see everything, three minutes after it happened, so that nobody can be helped with it.".to_string(), INK)]);
             card(ui, art, Rect::new(r.x + 740.0 * s, r.y + 58.0 * s, 296.0 * s, r.h - 130.0 * s), self.civ);
-            let (x, y) = (r.x + 420.0 * s, r.y + 184.0 * s);
-            art.text("Best players here", x, y, 20.0 * s, GOLD_C, true);
-            if c.top.is_empty() { art.text("Nobody has finished a ranked match yet.", x, y + 26.0 * s, 15.0 * s, DIM, false); }
-            for (i, p) in c.top.iter().enumerate() {
-                let (y, color) = (y + (26.0 + 22.0 * i as f32) * s, if c.key().is_some_and(|k| k.0.eq_ignore_ascii_case(&p.name)) { GOLD_C } else { INK });
-                let right = |art: &mut Art, t: &str, x: f32, c: Color| { let w = art.width(t, 16.0 * s, false); art.text(t, x - w, y, 16.0 * s, c, false); };
-                right(art, &format!("{}.", i + 1), x + 22.0 * s, DIM);
-                art.text(&net::clean(&p.name, 20), x + 30.0 * s, y, 16.0 * s, color, false);
-                right(art, &p.rating.to_string(), x + 220.0 * s, color);
-                right(art, &format!("{} {}", p.games, if p.games == 1 { "match" } else { "matches" }), x + 300.0 * s, DIM);
+            let (x, y) = (r.x + 384.0 * s, r.y + 126.0 * s);
+            for (i, (label, on)) in [("Best players", false), ("Matches to watch", true)].into_iter().enumerate() {
+                if ui.toggle(art, Rect::new(x + 168.0 * i as f32 * s, r.y + 66.0 * s, 164.0 * s, 34.0 * s), label, true, self.matches == on) { self.matches = on }
             }
+            if self.matches { watchable(ui, art, Rect::new(x, r.y + 110.0 * s, 332.0 * s, r.h - 180.0 * s), c) } else { ladder(ui, art, vec2(x, y), c) }
             if c.gate && ui.button(art, Rect::new(r.x + 166.0 * s, r.y + r.h - 54.0 * s, 130.0 * s, 38.0 * s), "Log out", true) { cfg.saved().account = None; cfg.save(); self.looks.clear(); return Go::Disconnect }
             return Go::Stay;
         };
         art.text(&format!("Code {}", room.code), r.x + 24.0 * s, r.y + 72.0 * s, 24.0 * s, INK, true);
         art.text(if room.host { "Friends join with this code. You set the rules." } else { "The host starts the match." }, r.x + 190.0 * s, r.y + 71.0 * s, 15.0 * s, DIM, false);
-        let mut rules = (room.map, room.size, room.pop);
+        let mut rules = (room.map, room.size, room.pop, room.rules);
         if rule_rows(ui, art, Rect::new(r.x, r.y + 28.0 * s, r.w, r.h), &mut rules, room.seats.len(), room.host) { self.maps = Some(Chooser::new(rules.0, rules.1, room.seats.len())) }
-        if rules != (room.map, room.size, room.pop) { c.ask(LobbyReq::Rules { map: rules.0, size: rules.1, pop: rules.2 }) }
+        if rules != (room.map, room.size, room.pop, room.rules) { c.ask(LobbyReq::Rules { map: rules.0, size: rules.1, pop: rules.2, rules: rules.3 }) }
         let mut choose = None;
         for (i, seat) in room.seats.iter().enumerate() {
-            let y = r.y + (136.0 + 38.0 * i as f32) * s;
+            let y = r.y + (166.0 + 35.0 * i as f32) * s;
             let mine = i == room.me as usize;
             let edit = mine || (room.host && seat.ai > 0);
             let mut team = seat.team;
-            let name = if seat.ai > 0 || seat.online { seat.name.clone() } else { format!("{} (away)", seat.name) };
+            let name = if seat.ai > 0 { seat.name.clone() } else if seat.online { crate::lang::named(&seat.name) } else { format!("{} (away)", crate::lang::named(&seat.name)) };
             let pick = seat_row(ui, art, r.x + 24.0 * s, y, i, &name, (seat.ai == 0 && seat.online).then_some(seat.ping), seat.civ, &mut team, edit);
             let i = i as u8;
             if pick { choose = Some((seat.civ, if mine { For::Me } else { For::Computer(i) })) }
@@ -407,7 +420,7 @@ impl Menu {
         }
         if room.host && room.seats.len() < 8 {
             for l in 1..=3u8 {
-                let b = Rect::new(r.x + (24.0 + 180.0 * (l - 1) as f32) * s, r.y + (142.0 + 38.0 * room.seats.len() as f32) * s, 172.0 * s, 30.0 * s);
+                let b = Rect::new(r.x + (24.0 + 180.0 * (l - 1) as f32) * s, r.y + (168.0 + 35.0 * room.seats.len() as f32) * s, 172.0 * s, 30.0 * s);
                 if ui.button(art, b, &format!("Add {} computer", LEVELS[l as usize].to_lowercase()), true) { c.ask(LobbyReq::AddAi { level: l }) }
             }
         }
@@ -418,7 +431,7 @@ impl Menu {
         art.rect(log.x, log.y, log.w, log.h, Color::new(0.05, 0.045, 0.04, 1.0));
         for (i, l) in room.chat.iter().rev().take(((log.h - 8.0 * s) / line).max(0.0) as usize).enumerate() {
             let Talk::Text(t) = &l.what else { continue };
-            let mut l = format!("{}: {t}", l.name);
+            let mut l = crate::lang::raw(&format!("{}: {t}", l.name));
             while art.width(&l, 15.0 * s, false) > log.w - 16.0 * s { l.pop(); }
             art.text(&l, log.x + 8.0 * s, log.y + log.h - 10.0 * s - line * i as f32, 15.0 * s, INK, false);
         }
@@ -432,8 +445,51 @@ impl Menu {
     }
 }
 
-/// Map, size and population, as buttons in a row. Returns whether the player wants to see the maps.
-fn rule_rows(ui: &mut Ui, art: &mut Art, r: Rect, v: &mut (MapKind, Size, u16), players: usize, on: bool) -> bool {
+/// A page of the best players here.
+fn ladder(ui: &mut Ui, art: &mut Art, at: Vec2, c: &mut Client) {
+    let (s, x) = (ui.s, at.x);
+    if c.top.is_empty() { art.text("Nobody has finished a ranked match yet.", x, at.y, 15.0 * s, DIM, false); }
+    for (i, p) in c.top.iter().enumerate() {
+        let (n, y) = (c.top_from + i as u32 + 1, at.y + 24.0 * i as f32 * s);
+        let color = if n == c.top_mine { GOLD_C } else { INK };
+        let right = |art: &mut Art, t: &str, x: f32, c: Color| { let w = art.width(t, 16.0 * s, false); art.text(t, x - w, y, 16.0 * s, c, false); };
+        right(art, &format!("{n}."), x + 40.0 * s, DIM);
+        art.text(&crate::lang::raw(&net::clean(&p.name, 20)), x + 48.0 * s, y, 16.0 * s, color, false);
+        right(art, &p.rating.to_string(), x + 250.0 * s, color);
+        right(art, &if p.games == 1 { "1 match".to_string() } else { format!("{} matches", p.games) }, x + 332.0 * s, DIM);
+    }
+    let (size, from, all) = (net::PAGE as u32, c.top_from, c.top_all);
+    if all <= size { return }
+    let b = |x0: f32, w: f32| Rect::new(x + x0 * s, at.y + 230.0 * s, w * s, 30.0 * s);
+    if ui.button(art, b(0.0, 40.0), "<", from > 0) { c.page(from.saturating_sub(size)) }
+    if ui.button(art, b(44.0, 40.0), ">", from + size < all) { c.page(from + size) }
+    if ui.button(art, b(90.0, 104.0), "My place", c.top_mine > 0) { c.page((c.top_mine - 1) / size * size) }
+    let t = format!("{} to {} of {all}", from + 1, (from + size).min(all));
+    art.text(&t, x + 332.0 * s - art.width(&t, 15.0 * s, false), at.y + 250.0 * s, 15.0 * s, DIM, false);
+}
+
+/// Ranked matches under way, each with a button to watch it.
+fn watchable(ui: &mut Ui, art: &mut Art, r: Rect, c: &mut Client) {
+    let s = ui.s;
+    if c.matches.is_empty() { for (i, l) in wrap(art, "No ranked match to watch right now. They appear here three minutes after they have begun.", 15.0 * s, r.w).iter().enumerate() { art.text(l, r.x, r.y + (16.0 + 20.0 * i as f32) * s, 15.0 * s, DIM, false); } }
+    let mut go = None;
+    for (i, m) in c.matches.iter().enumerate().take((r.h / (52.0 * s)) as usize) {
+        let b = Rect::new(r.x, r.y + 52.0 * i as f32 * s, r.w, 48.0 * s);
+        art.rect(b.x, b.y, b.w, b.h, Color::new(0.05, 0.045, 0.04, 0.9));
+        let side = |t: u8| m.players.iter().filter(|p| p.2 == t).map(|p| format!("{} ({})", net::clean(&p.0, 20), p.1)).collect::<Vec<_>>().join(", ");
+        for (k, t) in [side(0), side(1)].map(|t| crate::lang::raw(&t)).into_iter().enumerate() {
+            let size = (14.0 * s).min(14.0 * s * 158.0 * s / art.width(&t, 14.0 * s, false).max(1.0));
+            art.text(&t, b.x + 8.0 * s, b.y + (19.0 + 20.0 * k as f32) * s, size, INK, false);
+        }
+        art.text(m.map.name(), b.x + 176.0 * s, b.y + 19.0 * s, 14.0 * s, DIM, false);
+        art.text(&format!("{} minutes", m.minutes), b.x + 176.0 * s, b.y + 39.0 * s, 14.0 * s, DIM, false);
+        if ui.button(art, Rect::new(b.x + b.w - 74.0 * s, b.y + 8.0 * s, 68.0 * s, 32.0 * s), "Watch", c.connected()) { go = Some(m.code.clone()) }
+    }
+    if let Some(code) = go { c.ask(LobbyReq::Watch(code)) }
+}
+
+/// Map, size and population, as buttons in a row, and below them how to win and to begin. Returns whether the player wants to see the maps.
+fn rule_rows(ui: &mut Ui, art: &mut Art, r: Rect, v: &mut (MapKind, Size, u16, Rules), players: usize, on: bool) -> bool {
     let s = ui.s;
     let at = |x: f32, w: f32| Rect::new(r.x + x * s, r.y + 58.0 * s, w * s, 34.0 * s);
     let (map, size, pop) = (at(24.0, 260.0), at(292.0, 210.0), at(510.0, 208.0));
@@ -444,8 +500,17 @@ fn rule_rows(ui: &mut Ui, art: &mut Art, r: Rect, v: &mut (MapKind, Size, u16), 
     ui.hint(size, [("Size of the map".to_string(), GOLD_C), (format!("{n} by {n} tiles for {players} players. It grows with every pair of players. Large and huge maps make long matches."), INK)]);
     if ui.button(art, pop, &format!("Population: {}", v.2), on) { v.2 = POPS[(POPS.iter().position(|p| *p == v.2).unwrap_or(0) + 1) % POPS.len()] }
     ui.hint(pop, [("Most people each player can have".to_string(), GOLD_C), ("Click for the next".to_string(), INK)]);
+    for (i, (what, name, about)) in [("Victory", v.3.victory.name(), v.3.victory.about()), ("Start", v.3.start.name(), v.3.start.about())].into_iter().enumerate() {
+        let b = Rect::new(r.x + (24.0 + 351.0 * i as f32) * s, r.y + 96.0 * s, 343.0 * s, 34.0 * s);
+        let next = ui.button(art, b, &format!("{what}: {name}"), on);
+        ui.hint(b, [(name, GOLD_C), (about.to_string(), INK)].into_iter().chain(on.then(|| ("Click for the next, right-click for the one before".to_string(), DIM))));
+        let step = if next { 1 } else if on && ui.over(b) && is_mouse_button_pressed(MouseButton::Right) { -1 } else { continue };
+        if i == 0 { v.3.victory = turn(&VICTORIES, v.3.victory, step) } else { v.3.start = turn(&STARTS, v.3.start, step) }
+    }
     pick
 }
+/// The choice so many places after this one, in a circle.
+fn turn<T: Copy + PartialEq>(all: &[T], now: T, step: i32) -> T { all[(all.iter().position(|x| *x == now).unwrap_or(0) as i32 + step).rem_euclid(all.len() as i32) as usize] }
 
 /// The civilization as a button that opens the choice.
 fn civ_button(ui: &mut Ui, art: &mut Art, r: Rect, civ: u8, on: bool) -> bool {

@@ -511,3 +511,148 @@ def embassy(k):                                         # guest hall: arcade bel
     for u in (.95,1.55): k.box(u-.09,.6,.84,u+.09,.63,1.1,'dark')
     k.box(1.02,.36,0,1.48,.6,.05,'stone'); envoy(k); k.box(.12,1.08,0,.5,1.37,.012,'rug'); chest(k,.35,.5); chest(k,.62,.25,0,.16,.24)
 SHEETS['west_embassy']=[("west_embassy",embassy,2,"stately guest hall of dressed grey stone with a row of three round arches along the front, timber-framed cream plastered upper hall with tall glazed windows, steep clay tile roof between stepped stone gables, stone paving and a dull red carpet before the door; on each side of the front a tall pole with one long narrow flat magenta banner, two closed gift chests in the forecourt; a dignified guest house for foreign envoys, no religious signs, no chimney, no workshop clutter")]
+def gun_tower(k):                                       # low round gun tower
+    lathe(k,.5,.5,[(0,.5),(.42,.445),(.42,.475),(.48,.475),(.48,.44),(.98,.43),(.98,.49),(1.1,.49)],'stone',32); breastwork(k,.5,.5,.49,1.1,'stone')
+    for a in ('x','y'): gun(k,a,.03,.5,1.2); port(k,a,.065,.5,.72)
+    k.mesh([(.05,.25,.5),(.25,.05,.5),(.25,.05,.95),(.05,.25,.95)],[(0,1,2,3)],'cloth')
+def keep(k):                                            # the watch tower grown up: corner turrets and a raised lookout
+    k.box(.03,.03,0,.97,.97,.16,'stone'); k.box(.07,.07,.16,.93,.93,.34,'stone'); k.box(.11,.11,.34,.89,.89,2.1,'stone'); k.box(.09,.09,1.12,.91,.91,1.18,'stone')
+    for i in range(5):
+        t=.235+i*.12; k.box(t,.05,2.0,t+.05,.11,2.1,'stone'); k.box(.05,t,2.0,.11,t+.05,2.1,'stone')
+    k.box(.04,.04,2.1,.96,.96,2.24,'stone'); merlons(k,.04,.04,.96,.96,2.24,.13)
+    for x,y in ((.1,.1),(.9,.1),(.1,.9),(.9,.9)): cyl(k,x,y,1.72,1.92,.03,.13,'stone',16); cyl(k,x,y,1.92,2.5,.13,.13,'stone',16); roundtop(k,x,y,.1,2.5,6)
+    k.box(.3,.3,2.24,.7,.7,2.72,'stone'); merlons(k,.26,.26,.74,.74,2.72,.1)
+    for z in (.72,1.42): k.box(.27,.09,z,.32,.12,z+.24,'dark'); k.box(.09,.27,z,.12,.32,z+.24,'dark')
+    door(k,'x',.11,.5,.22,.42,.34); k.box(-.05,.36,0,.029,.64,.17,'stone'); k.box(.0,.36,.17,.069,.64,.34,'stone'); banner(k,'y',.11,.6,1.2,1.92,.24); banner(k,'x',.11,.6,1.2,1.92,.24)
+SHEETS['west_towers']=[("west_bombard_tower",gun_tower,1,"squat round gun tower of weathered rubble stone with very thick leaning walls, a rounded stone moulding, a flat solid stone gun platform on top behind broad low merlons, two short thick dark iron bombards looking out through the gaps, one to the lower left and one to the lower right, one round black gun port in a dressed stone ring under each, no door on these sides, one clean magenta banner on the near side"),
+    ("west_keep",keep,1,"strong tall square keep of weathered rubble stone with dressed corners and a stone string course, stepped plinth, four small round corner turrets with battlements, projecting battlements on stone corbels, a smaller raised lookout turret with battlements in the middle, all tower tops solid stone floors, narrow arrow slits, small iron-bound oak door, two clean magenta banners")]
+# --- buildings of single peoples --------------------------------------------------------------------------------------------
+COL.update(slate=(.15,.16,.18),wash=(.72,.69,.62))
+def crow(k,ax,a,b,p,q,z,h,n=5,c='stone'):               # crow-stepped gable wall from p to q along ax, spanning a to b
+    m=(a+b)/2
+    for i in range(n):
+        u=(b-a)/2*(1-i/n)+.03; z1=z+h*(i+1)/n+.1; k.box(*((p,m-u,z+h*i/n-.02,q,m+u,z1) if ax=='x' else (m-u,p,z+h*i/n-.02,m+u,q,z1)),c)
+def bartizan(k,x,y,z,h=.5,r=.19,c='stone'):             # round turret growing out of a corner
+    lathe(k,x,y,[(z-.34,.03),(z-.22,r*.55),(z-.2,r*.72),(z-.1,r*.8),(z-.08,r),(z,r*1.05),(z+.02,r),(z+h,r)],c,18); lathe(k,x,y,[(z+h-.02,r*1.25),(z+h+.03,r*1.25),(z+h+.46,.02)],'slate',18); lathe(k,x,y,[(z+h+.44,.02),(z+h+.5,.035),(z+h+.56,.005)],c,8)
+    for t in (190,260): a=math.radians(t); beam(k,(x+(r-.02)*math.cos(a),y+(r-.02)*math.sin(a),z+h*.4),(x+(r-.02)*math.cos(a),y+(r-.02)*math.sin(a),z+h*.75),.03,'dark')
+def tower_house(k):                                     # Scottish tower house: L plan, bartizans, crow steps, yard wall
+    Z=1.95; k.box(1.0,1.62,0,2.72,2.72,.16,'stone'); k.box(1.04,1.66,.16,2.68,2.68,Z,'stone'); k.box(1.82,.72,0,2.72,1.7,.16,'stone'); k.box(1.86,.76,.16,2.68,1.7,Z,'stone')
+    k.gable(1.14,1.66,2.62,2.68,Z,.68,'x','slate','stone',.04); k.gable(1.86,.86,2.68,2.17,Z,.55,'y','slate','stone',.04)
+    crow(k,'x',1.66,2.68,1.04,1.18,Z,.68); crow(k,'x',1.66,2.68,2.56,2.68,Z,.68); crow(k,'y',1.86,2.68,.76,.9,Z,.55)
+    k.box(1.02,2.02,Z+.6,1.22,2.32,Z+1.0,'stone'); k.box(2.13,.74,Z+.48,2.41,.94,Z+.86,'stone'); k.box(2.5,2.02,Z+.6,2.7,2.32,Z+1.0,'stone')
+    for x,y in ((1.06,1.68),(1.06,2.66),(1.88,.78),(2.66,.78)): bartizan(k,x,y,Z-.14)
+    for u,z in ((2.17,1.25),(2.17,.72)): k.box(1.01,u-.06,z,1.06,u+.06,z+.2,'dark')
+    for u,z in ((2.27,1.42),(2.27,.86),(2.27,Z+.1)): k.box(u-.06,.73,z,u+.06,.78,z+.2,'dark')
+    for z in (.9,1.45): k.box(1.83,1.2,z,1.88,1.3,z+.18,'dark'); k.box(1.42,1.63,z+.08,1.52,1.68,z+.26,'dark')
+    k.box(1.8,1.3,.1,1.87,1.6,.66,'stone'); door(k,'x',1.82,1.45,.2,.44,.1)
+    # yard wall with a small arched gate, byre against it
+    def w(x0,y0,x1,y1,h=.4): k.box(x0,y0,0,x1,y1,h,'stone'); e=.003*(x1-x0>y1-y0); k.box(x0-.02-e,y0-.02-e,h-e,x1+.02+e,y1+.02+e,h+.05+e,'stone')
+    w(.15,.15,2.85,.29); w(.15,.29,.29,1.0); w(.15,1.5,.29,2.85); w(.29,2.71,1.0,2.85); w(2.72,.29,2.85,.76)
+    for y in (.92,1.42): k.box(.1,y,0,.34,y+.16,.66,'stone')
+    k.box(.1,1.08,.52,.34,1.42,.66,'stone'); crow(k,'x',.92,1.58,.1,.34,.66,.2,3)
+    k.box(.3,1.85,0,.86,2.7,.38,'stone'); lean(k,.24,1.8,.96,2.76,.4,.68,'x','slate'); k.box(.28,2.1,0,.31,2.34,.32,'dark')
+    logs(k,1.0,1.6,.45,3,.11); barrel(k,.65,.5); barrel(k,.5,.72,.24); banner(k,'y',.75,2.27,.28,.76,.26); banner(k,'x',1.03,2.47,.62,1.3,.24)
+def quoin(k,x,y,z0,z1,sx=1,sy=1,c='stone'):             # dressed corner stones, long and short by turns; the wall lies toward sx, sy
+    n=max(2,round((z1-z0)/.13)); d=(z1-z0)/n
+    for i in range(n):
+        a,b=((.15,.09),(.09,.15))[i%2]; X=sorted((x-.014*sx,x+a*sx)); Y=sorted((y-.014*sy,y+b*sy)); k.box(X[0],Y[0],z0+i*d,X[1],Y[1],z0+(i+1)*d-.006,c)
+def bale(k,x,y,z=0,a=.26,b=.2,h=.17): k.box(x,y,z,x+a,y+b,z+h,'linen'); [k.box(x+a*u,y-.008,z-.001,x+a*u+.02,y+b+.008,z+h+.01,'timber') for u in (.25,.68)]
+def feitoria(k):                                        # Portuguese trading house: white walls, arcade with goods, lookout turret, sentry box
+    k.box(.98,.93,0,2.87,2.87,.16,'stone'); k.box(1.0,.95,.16,2.85,2.85,1.32,'wash'); k.box(.97,.92,1.26,2.88,2.88,1.33,'stone'); hip(k,1.0,.95,2.85,2.85,1.4,.56,'y','tile',.14)
+    for x,y,a,b in ((1.0,.95,1,1),(2.85,.95,-1,1)): quoin(k,x,y,.16,1.26,a,b)
+    arcade(k,'y',.42,.95,2.3,3,.66,'wash',.13,.14); k.box(.42,.95,0,1.0,1.07,.66,'wash'); lean(k,.3,.86,1.02,2.34,.66,.98,'x','tile'); quoin(k,.42,.95,0,.66)
+    # turret over the sunlit end
+    k.box(.36,2.26,0,1.04,2.89,.14,'stone'); k.box(.4,2.3,.14,1.0,2.85,1.75,'wash'); quoin(k,.4,2.3,.14,1.75); quoin(k,.4,2.85,.14,1.75,1,-1); k.box(.34,2.24,1.75,1.06,2.91,1.83,'stone')
+    for x in (.4,.88):
+        for y in (2.3,2.73): k.box(x,y,1.83,x+.12,y+.12,2.16,'wash')
+    k.box(.38,2.28,2.14,1.02,2.87,2.22,'stone'); pyramid(k,.38,2.28,1.02,2.87,2.22,.36,'tile',.1); k.box(.41,2.31,1.831,.44,2.84,1.95,'wash'); k.box(.45,2.31,1.831,.95,2.34,1.95,'wash')
+    k.box(.37,2.5,.95,.41,2.64,1.25,'dark'); door(k,'x',.38,2.57,.24,.46)
+    def w(ax,p,u,z,a=.17,h=.26):                       # window in a stone frame
+        for m,o,c in ((.045,.03,'stone'),(0,.04,'dark')): k.box(*((p-o,u-a/2-m,z-m,p+.01,u+a/2+m,z+h+m) if ax=='x' else (u-a/2-m,p-o,z-m,u+a/2+m,p+.01,z+h+m)),c)
+    for u in (1.25,1.65,2.05): w('x',1.0,u,1.01,h=.17)
+    w('y',.95,1.35,.84); w('y',.95,1.35,.34,.13,.16)
+    k.box(1.7,.72,.72,2.15,.95,.77,'stone'); [k.box(x,.73,.77,x+.025,.755,.98,'timber') for x in (1.71,1.82,1.93,2.04,2.12)]; k.box(1.69,.72,.98,2.16,.76,1.01,'timber'); door(k,'y',.95,1.925,.2,.38,.77); door(k,'y',.95,1.925,.3,.5,0)
+    # walled landing with a round sentry box on its corner
+    for q in ((1.05,.15,2.7,.28),(2.72,.3,2.85,.95)): k.box(*q[:2],0,*q[2:],.36,'wash'); k.box(q[0]-.02,q[1]-.02,.36,q[2]+.02,q[3]+.02,.42,'stone')
+    lathe(k,2.74,.26,[(0,.2),(.4,.19),(.42,.23),(.5,.23),(.52,.19),(.95,.19)],'wash',18); lathe(k,2.74,.26,[(.93,.23),(.98,.23),(1.08,.17),(1.16,.06),(1.24,.03),(1.3,.005)],'stone',18)
+    k.box(2.52,.2,.62,2.57,.27,.82,'dark'); k.box(2.7,.05,.62,2.77,.1,.82,'dark')
+    # goods
+    for x,y,z in ((.62,1.2,0),(.62,1.42,0),(.62,1.3,.17)): bale(k,x,y,z)
+    barrel(k,.72,1.85); barrel(k,.72,2.08); k.box(.12,1.2,0,.34,1.46,.22,'plank'); barrel(k,.2,1.72); barrel(k,.22,1.96,.24); bale(k,.5,.5); bale(k,.52,.72); bale(k,.52,.6,.171); k.box(1.0,.5,0,1.28,.76,.24,'plank'); k.box(1.04,.54,.241,1.22,.7,.4,'plank'); barrel(k,1.5,.48); barrel(k,1.72,.48); barrel(k,1.62,.65)
+    banner(k,'x',.4,2.57,1.3,1.68,.24); banner(k,'y',.94,2.5,.42,1.14,.26)
+SHEETS['west_tower_house']=[("west_tower_house",tower_house,3,"Scottish lord's tower house: one tall plain L-shaped tower of weathered grey-brown rubble stone with dressed corners and very few small dark windows, small round corbelled corner turrets with conical dark slate caps high on the corners, crow-stepped stone gables, steep roofs of dark blue-grey slate, stone chimneys on the gables, small iron-bound oak door in the inner corner, low rubble yard wall with a flat coping and a small crow-stepped gate, low slate-roofed byre against the wall, stacked firewood, barrels; no battlements, no thatch, no clay tiles, no timber framing; the yard and its gate are open and transparent")]
+SHEETS['west_feitoria']=[("west_feitoria",feitoria,3,"fortified trading house of Portuguese merchants, an exception to the country above: thick smooth whitewashed walls, slightly stained by rain, with clear alternating corner stones, stone cornice and stone window frames of pale grey granite, low hipped roof of faded red-brown curved clay tiles, ground floor arcade of white round arches under a tiled lean-to roof full of tied linen bales and barrels, white square lookout turret with an open top floor and a small tiled cap, wooden balcony over the side door, low white landing wall with a stone coping and a small round white sentry box with a stone dome on its corner, crates, barrels and bales stacked in front; no timber framing, no thatch, no battlements; the ground between the goods is open and transparent")]
+# --- places of learning -----------------------------------------------------------------------------------------------------
+COL.update(pale=(.60,.55,.45))
+def lancet(k,ax,p,u,z,w,h,c='pale',bar=True):           # tall pointed window in a stone frame
+    for e,o,q in ((.05,.03,c),(0,.045,'dark')):
+        a=[(u-w/2-e,z-e),(u+w/2+e,z-e),(u+w/2+e,z+h*.72),(u+w*.3,z+h*.9+e*.5),(u,z+h+e*1.3),(u-w*.3,z+h*.9+e*.5),(u-w/2-e,z+h*.72)]; f=(lambda d,v:(d,v[0],v[1])) if ax=='x' else (lambda d,v:(v[0],d,v[1])); n=len(a)
+        k.mesh([f(p-o,v) for v in a]+[f(p+.03,v) for v in a],[tuple(range(n)),tuple(range(n,2*n))]+[(i,(i+1)%n,n+(i+1)%n,n+i) for i in range(n)],q)
+    if bar: k.box(*((p-.055,u-.012,z,p,u+.012,z+h*.9) if ax=='x' else (u-.012,p-.055,z,u+.012,p,z+h*.9)),c)
+def university(k):                                      # college: library hall and lodgings round an arcaded court, star tower in the corner
+    k.box(1.93,.18,0,2.87,2.87,.14,'stone'); k.box(1.97,.22,.14,2.84,2.84,1.3,'pale'); k.gable(1.97,.22,2.84,2.84,1.3,.72,'y','slate','pale',.07); crow(k,'y',1.97,2.84,.2,.32,1.3,.72,6,'pale')
+    k.box(.2,2.13,0,1.97,2.87,.14,'stone'); k.box(.23,2.17,.14,1.97,2.84,.95,'pale'); k.gable(.23,2.17,2.1,2.84,.95,.55,'x','slate','pale',.07); crow(k,'x',2.17,2.84,.21,.33,.95,.55,5,'pale')
+    lancet(k,'y',.2,2.405,.42,.5,1.0); k.box(2.1,.16,.34,2.71,.2,.4,'stone')
+    for u in (.42,.85,1.28): lancet(k,'x',1.97,u,.74,.17,.5)
+    for u in (.2,.63,1.07,1.5): k.box(1.87,u-.05,.66,1.97,u+.05,1.2,'stone')
+    arcade(k,'y',1.55,.22,1.68,4,.56,'pale',.08,.09); lean(k,1.46,.16,1.98,1.74,.56,.72,'x','slate',.05)
+    for u in (.45,.8,1.15): lancet(k,'y',2.17,u,.72,.13,.2,bar=False)
+    arcade(k,'x',1.82,.24,1.34,3,.5,'pale',.08,.09); lean(k,.17,1.73,1.44,2.18,.5,.66,'y','slate',.05); lancet(k,'x',.23,2.5,.4,.26,.5); k.box(.8,2.4,1.25,.98,2.6,1.78,'stone')
+    # star tower
+    lathe(k,1.72,1.97,[(0,.44),(.14,.44),(.16,.4),(1.72,.38),(1.74,.44),(1.82,.47),(1.9,.47)],'pale',8,.5); breastwork(k,1.72,1.97,.47,1.9,'pale',.13,.08,n=8,w=.3); armillary(k,1.72,1.97,1.9,.3)
+    a=math.radians(225); q=(1.72+.36*math.cos(a),1.97+.36*math.sin(a))
+    for z in (1.0,1.42): k.mesh([(q[0]-.06,q[1]+.06,z),(q[0]+.06,q[1]-.06,z),(q[0]+.06,q[1]-.06,z+.24),(q[0]-.06,q[1]+.06,z+.24)],[(0,1,2,3)],'dark')
+    # court: wall with a gate, desks, bench, sundial
+    def w(x0,y0,x1,y1,h=.3): k.box(x0,y0,0,x1,y1,h,'stone'); e=.003*(x1-x0>y1-y0); k.box(x0-.02-e,y0-.02-e,h-e,x1+.02+e,y1+.02+e,h+.05+e,'pale')
+    w(.12,.12,.22,1.95); w(.22,.12,.62,.22); w(1.14,.12,1.95,.22)
+    for x in (.62,1.02): k.box(x,.08,0,x+.12,.26,.72,'pale')
+    k.gable(.6,.08,1.16,.26,.72,.2,'x','slate','pale',.05,.04)
+    for x,y in ((.62,1.25),(1.1,1.3),(.62,.75)): lectern(k,x,y)
+    k.box(1.0,.62,.16,1.12,1.0,.2,'plank'); k.box(1.02,.64,0,1.1,.7,.16,'plank'); k.box(1.02,.92,0,1.1,.98,.16,'plank')
+    banner(k,'y',.2,2.06,.3,.84,.16); banner(k,'y',.2,2.75,.3,.84,.16); banner(k,'x',.21,2.74,.25,.85,.17)
+SHEETS['west_university']=[("west_university",university,3,"university college, a place of learning and not a church: long library hall of pale dressed limestone with tall pointed traceried windows, small buttresses and stepped gables, lower range of lodgings, both under steep dark blue-grey slate roofs, covered arcades along two sides of an open court, in the corner a stout eight-sided star tower with a flat battlemented top that carries a large armillary sphere of bronze rings; wooden reading desks with open books and a bench in the court, low wall with a small gabled gate; no crosses, no bells, no clay tiles, no timber framing; the court and arcades are open and transparent")]
+# --- wonder -------------------------------------------------------------------------------------------------------------
+def rose(k,ax,p,u,z,r,c='pale'):                        # round traceried window
+    disc(k,((p-.05,u,z) if ax=='x' else (u,p-.05,z)),ax,r*1.16,.07,c,28); disc(k,((p-.06,u,z) if ax=='x' else (u,p-.06,z)),ax,r,.02,'dark',28)
+    f=lambda a,q:(p-.07,u+q*math.cos(a),z+q*math.sin(a)) if ax=='x' else (u+q*math.cos(a),p-.07,z+q*math.sin(a))
+    for i in range(8): beam(k,f(math.pi/4*i,r*.25),f(math.pi/4*i,r),.014,c)
+    disc(k,((p-.085,u,z) if ax=='x' else (u,p-.085,z)),ax,r*.3,.02,c,14)
+def needle(k,x,y,z,r,h,c='pale',n=4): lathe(k,x,y,[(z,r),(z+h*.35,r),(z+h*.37,r*1.3),(z+h*.42,r*1.3),(z+h,.01)],c,n,.5)   # pinnacle
+def wonder(k):                                          # great cathedral: two front towers, flying buttresses, cross arm, tall spire over the crossing
+    P='pale'; F=.16; k.box(.25,.75,0,4.85,4.25,F,'stone'); k.box(2.95,.3,0,4.1,4.7,F+.004,'stone')
+    for i in range(3): k.box(.02+.08*i,1.2,0,.3,3.8,F*(i+1)/3.2,'stone')
+    k.box(.9,1.25,F,4.75,3.75,1.15,P); lean(k,1.1,1.16,4.8,1.95,1.14,1.5,'y','slate',.07); k.box(.9,1.9,1.1,4.75,3.1,2.25,P); k.gable(.9,1.9,4.75,3.1,2.25,.95,'x','slate',P,.07,.07)
+    k.box(3.05,.42,F,4.0,4.58,2.25,P); k.gable(3.05,.42,4.0,4.58,2.25,.8,'y','slate',P,.07,.07); rose(k,'y',.42,3.525,1.88,.3); lancet(k,'y',.42,3.525,.95,.4,.46); [lancet(k,'y',.42,u,.35,.2,.42) for u in (3.28,3.77)]
+    for x in (3.05,4.0): k.box(x-.09,.3,0,x+.09,.5,1.7,P); needle(k,x,.4,1.7,.1,.85); 
+    needle(k,3.525,.44,3.0,.06,.4)
+    # bays of the nave with their flying buttresses
+    for u in (1.3,1.85,2.4,2.9,4.5):
+        if u!=2.9:
+            k.box(u-.07,.8,0,u+.07,1.25,1.25,P); k.box(u-.07,.8,1.25,u+.07,1.0,1.5,P); needle(k,u,.9,1.5,.1,.6); k.slab([(u-.05,.98,1.5),(u+.05,.98,1.5),(u+.05,1.92,2.12),(u-.05,1.92,2.12)],.12,P)
+    for u in (1.57,2.12,2.67,4.25): lancet(k,'y',1.25,u,.4,.26,.55); lancet(k,'y',1.9,u,1.58,.26,.52)
+    for u in (1.15,1.75,2.35,2.95,4.15,4.6): needle(k,u,1.92,2.25,.035,.3)
+    # west front
+    for y in (1.0,3.05):
+        k.box(.34,y,F,1.3,y+.95,2.55,P)
+        for a in (.34,1.3):
+            for b in (y,y+.95): k.box(a-.07,b-.07,0,a+.07,b+.07,2.7,P)
+        for z in (1.15,1.95,2.55): k.box(.29,y-.05,z,1.35,y+1.0,z+.06,P)
+        k.box(.42,y+.08,2.6,1.22,y+.87,3.25,P); lancet(k,'x',.34,y+.475,.45,.34,.55); lancet(k,'x',.34,y+.475,1.3,.22,.5); lancet(k,'y',y,.82,1.3,.22,.5); lancet(k,'y',y,.82,.45,.26,.5)
+        for e in (-.17,.17): lancet(k,'x',.42,y+.475+e,2.7,.16,.42); lancet(k,'y',y+.08,.82+e,2.7,.16,.42)
+        for a in (.42,1.22):
+            for b in (y+.08,y+.87): needle(k,a,b,3.2,.07,.45)
+        lathe(k,.82,y+.475,[(3.24,.5),(3.3,.48),(4.85,.02)],'slate',8,.5); lathe(k,.82,y+.475,[(4.82,.02),(4.87,.045),(4.95,.01)],'bronze',8)
+    k.box(.4,1.95,F,1.0,3.05,2.35,P); k.gable(.4,1.95,1.2,3.05,2.35,.75,'x','slate',P,.03,.07); rose(k,'x',.4,2.5,1.72,.36); [k.box(.37,2.0+i*.135,1.16,.41,2.08+i*.135,1.3,'dark') for i in range(8)]
+    for e,o,c in ((.34,.16,P),(.26,.18,'stone'),(.18,.2,P)): a=[(2.5-e,F),(2.5+e,F),(2.5+e,.62),(2.5+e*.6,.86),(2.5,1.0+e*.35),(2.5-e*.6,.86),(2.5-e,.62)]; n=7; k.mesh([(.4-o,*v) for v in a]+[(.42,*v) for v in a],[tuple(range(n)),tuple(range(n,2*n))]+[(i,(i+1)%n,n+(i+1)%n,n+i) for i in range(n)],c)
+    lancet(k,'x',.2,2.5,F,.26,.62,'timber')
+    # crossing spire
+    lathe(k,3.525,2.5,[(2.5,.52),(3.3,.5),(3.32,.56),(3.38,.56)],P,8,.5)
+    for i in range(8):
+        t=math.pi/4*i; c,s=math.cos(t),math.sin(t); R=.49; k.mesh([(3.525+R*c-u*s,2.5+R*s+u*c,z) for u,z in ((-.09,2.86),(.09,2.86),(.09,3.1),(0,3.22),(-.09,3.1))],[(0,1,2,3,4)],'dark'); t+=math.pi/8; needle(k,3.525+.5*math.cos(t),2.5+.5*math.sin(t),3.3,.045,.4)
+    lathe(k,3.525,2.5,[(3.36,.42),(5.35,.02)],'slate',8,.5); lathe(k,3.525,2.5,[(5.32,.02),(5.38,.05),(5.5,.01)],'bronze',8)
+    # round chapel in the corner, banners
+    lathe(k,4.45,.78,[(0,.44),(F,.44),(F+.02,.4),(.95,.39),(.97,.44),(1.02,.44)],P,8,.5); lathe(k,4.45,.78,[(1.0,.45),(1.06,.45),(1.75,.02)],'slate',8,.5)
+    for y in (2.08,2.92): banner(k,'x',.4,y,.45,1.1,.15)
+    for y in (1.475,3.525): banner(k,'x',.29,y,1.28+.62,2.5,.3)
+    banner(k,'y',.95,.82,1.9,2.5,.3); banner(k,'y',.42,3.2,1.0+.0,1.5,.14); banner(k,'y',.42,3.85,1.0,1.5,.14)
+SHEETS['west_wonder']=[("west_wonder",wonder,5,"the greatest building of the kingdom, a soaring cathedral of pale warm-grey limestone: two tall front towers with pointed bell openings and slim eight-sided slate spires, deep pointed main portal under a large round traceried window, long high nave with tall pointed windows, a row of flying buttresses with pinnacles along its side, lower aisle roof, a broad cross arm with its own round window, and over the crossing an eight-sided lantern with a very tall needle spire higher than all else, small round chapel; steep dark blue-grey slate roofs, bronze finials, finely carved clean masonry with crisp edges, a little weathering; no crosses, no clay tiles, no timber framing, no thatch")]

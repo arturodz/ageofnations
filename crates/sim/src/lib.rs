@@ -23,6 +23,7 @@ pub mod ring;
 pub mod team;
 pub mod town;
 pub mod units;
+pub mod victory;
 pub mod world;
 
 pub use beasts::{fauna, Fauna};
@@ -32,4 +33,5 @@ pub use garrison::{admits, room};
 pub use gate::*;
 pub use lands::{MapKind, Size, DRY, LUSH, MAP_KINDS, MILD, RANKED, SIZES, SNOW};
 pub use map::*;
+pub use victory::{Clock, How, Relic, Rules, Start, Victory, HOLD, MONUMENT, STARTS, VICTORIES, WAIT};
 pub use world::*;

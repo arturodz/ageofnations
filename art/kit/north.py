@@ -277,3 +277,121 @@ def embassy(k):                                         # tall guest hall on a s
     for i in range(3): k.box(.18+i*.08,1.05,0,.42,1.39,.08*(i+1),'plank')
     k.fence((.1,.1),(1.2,.1),.24); k.fence((.1,.1),(.1,.85),.24); envoy(k); chest(k,.32,.5); chest(k,.62,.28,0,.16,.24); k.box(.98,.42,.12,1.5,.54,.16,'plank'); k.box(1.02,.44,0,1.08,.52,.12,'wood'); k.box(1.4,.44,0,1.46,.52,.12,'wood')
 SHEETS['north_embassy']=[("north_embassy",embassy,2,"tall noble guest hall: two storeys of heavy round logs on a stone foot, carved pale window frames on the upper floor, steep silver-grey shingle gable roof with crossed carved boards, wooden stairs up to an open carved porch with its own eight-sided pointed shingle roof, plank bench, low rail fence; on each side of the front a tall pole with one long narrow flat magenta banner, two closed gift chests in the forecourt; a dignified guest house for foreign envoys, no religious signs, no chimney, no workshop clutter")]
+def gun_tower(k):                                       # boulder drum, guns in a log gallery under a low cap
+    lathe(k,.5,.5,[(0,.49),(.3,.45),(.78,.42)],'stone',28); lathe(k,.5,.5,[(.78,.5),(.86,.5)],'timber',12,.5); lathe(k,.5,.5,[(.86,.48),(1.3,.48)],'plank',12,.5); lathe(k,.5,.5,[(1.24,.5),(1.31,.5)],'log',12,.5)
+    tent(k,.5,.5,.44,1.33,.52,n=12)
+    for a in ('x','y'):
+        k.box(*((.0,.38,.94,.1,.62,1.2) if a=='x' else (.38,.0,.94,.62,.1,1.2)),'dark'); k.box(*((-.02,.35,.9,.06,.65,.94) if a=='x' else (.35,-.02,.9,.65,.06,.94)),'carved'); gun(k,a,.0,.5,1.06,.085,.17,.1); port(k,a,.075,.5,.42)
+    k.mesh([(.05,.25,.34),(.25,.05,.34),(.25,.05,.78),(.05,.25,.78)],[(0,1,2,3)],'cloth')
+def keep(k):                                            # the watch tower grown up: boulders twice as high, two fighting floors, two roofs
+    k.box(.06,.06,0,.94,.94,.3,'stone'); k.box(.1,.1,.3,.9,.9,1.05,'stone'); logs_wall(k,.16,.16,.84,.84,1.05,1.6); logs_wall(k,.06,.06,.94,.94,1.6,1.95)
+    k.mesh([(x,y,z) for z,a in ((1.93,-.08),(2.0,-.08),(2.24,.24)) for x,y in ((a,a),(1-a,a),(1-a,1-a),(a,1-a))],[(3,2,1,0)]+[(j+i,j+(i+1)%4,j+4+(i+1)%4,j+4+i) for j in (0,4) for i in range(4)]+[(8,9,10,11)],'shake')
+    logs_wall(k,.24,.24,.76,.76,2.2,2.55); pyramid(k,.24,.24,.76,.76,2.55,.72,'shake',.16); lathe(k,.5,.5,[(3.24,.03),(3.32,.04),(3.46,.01)],'carved',8)
+    for u in (.25,.5,.75): k.box(u-.045,-.05,1.71,u+.045,.0,1.85,'dark'); k.box(-.05,u-.045,1.71,.0,u+.045,1.85,'dark')
+    k.box(.44,.14,2.32,.56,.2,2.46,'dark'); k.box(.14,.44,2.32,.2,.56,2.46,'dark'); k.box(.25,.08,.5,.3,.11,.74,'dark')
+    door(k,'x',.06,.5,.24,.42); banner(k,'y',.08,.58,.72,1.5,.26); banner(k,'x',.08,.5,.78,1.5,.24)
+SHEETS['north_towers']=[("north_bombard_tower",gun_tower,1,"squat round gun tower: very thick low drum of big grey field boulders, overhanging twelve-sided gallery of heavy planks and logs, low conical cap of silver-grey shingles, two short thick dark iron bombards looking out of square dark openings of the gallery, one to the lower left and one to the lower right, one round black gun port in a stone ring in the boulders under each, one clean magenta banner on the near side"),
+    ("north_keep",keep,1,"strong tall tower keep: high foot of big grey field boulders with a small oak door, log shaft, overhanging log fighting floor with three dark slits on each side, skirt roof of silver-grey shingles, smaller upper log lookout with a steep pyramid shingle roof and carved wooden finial, two long clean magenta banners")]
+# --- buildings of single peoples --------------------------------------------------------------------------------------------
+def folwark(k):                                         # Polish manor farm: broken roof and porch, grain barn, sheaves, kitchen garden
+    k.box(.5,1.12,0,1.9,1.86,.12,'stone'); logs_wall(k,.56,1.18,1.84,1.8,.12,.56)
+    k.mesh([(x,y,z) for z,a in ((.5,-.16),(.57,-.16),(.9,.16)) for x,y in ((.56+a,1.18+a),(1.84-a,1.18+a),(1.84-a,1.8-a),(.56+a,1.8-a))],[(3,2,1,0)]+[(j+i,j+(i+1)%4,j+4+(i+1)%4,j+4+i) for j in (0,4) for i in range(4)]+[(8,9,10,11)],'shake')
+    logs_wall(k,.76,1.38,1.64,1.6,.86,1.0); hip(k,.72,1.34,1.68,1.64,1.06,.46,'x','shake',.13); k.box(1.0,1.42,1.2,1.16,1.58,1.66,'stone')
+    window(k,'x',.47,1.5,.28,.17,.18); window(k,'y',1.09,1.13,.28,.15,.17); door(k,'y',1.1,.82,.22,.36,.12)     # porch before the door
+    k.box(.6,.84,0,1.04,1.12,.1,'plank'); [k.post(x,.88,.56,'carved',.032,.1) for x in (.64,1.0)]; k.gable(.62,.86,1.02,1.35,.56,.28,'y','shake','carved',.09,.05)
+    # barn of planks under straw, its gate to the shaded side
+    k.box(1.3,.4,0,1.9,1.16,.1,'stone'); k.box(1.33,.43,.1,1.87,1.14,.62,'plank'); k.gable(1.33,.43,1.87,1.3,.62,.58,'y','thatch','plank',.13,.1); k.box(1.45,.4,.06,1.75,.44,.5,'timber'); k.box(1.53,.4,.74,1.67,.44,.9,'dark')
+    for x,y in ((1.12,.5),(1.16,.24),(1.42,.17)):        # shocks of sheaves
+        cyl(k,x,y,0,.17,.1,.045,'straw',9); cyl(k,x,y,.171,.3,.045,.1,'straw',9)
+    for a,b in (((.08,.08),(.78,.08)),((.08,.08),(.08,1.0)),((.78,.08),(.78,.62))): k.fence(a,b,.26)
+    for i in range(3):
+        y=.2+i*.24; k.box(.2,y,0,.68,y+.13,.05,'wood'); [cyl(k,.27+j*.115,y+.065,.051,.14,.05,.02,'veg',7) for j in range(4)]
+    banner(k,'x',.47,1.24,.2,.54,.17); banner(k,'y',.41,1.83,.16,.56,.13); barrel(k,.3,1.35,.24,.09); basket(k,.28,1.6,'veg')
+def ostrog(k):                                          # Rus timber fort: walls of upright trunks, gate tower, one great corner tower
+    H=.74
+    for a,b in (((.2,.2),(.2,1.0)),((.2,1.86),(.2,2.8)),((.2,.2),(2.8,.2)),((2.8,.2),(2.8,2.0)),((.2,2.8),(2.0,2.8))): stakes(k,a,b,H,.068)
+    k.box(.27,.28,.3,.5,1.0,.36,'plank'); k.box(.5,.28,.3,2.3,.5,.36,'plank'); k.box(.27,1.86,.3,.5,2.72,.36,'plank')   # walk behind the walls
+    for x in (.9,1.5,2.1): k.post(x,.46,.3,'wood',.03)
+    # gate tower, a real passage
+    for y in (.98,1.7): logs_wall(k,.1,y,.78,y+.2,0,.78)
+    logs_wall(k,.02,.9,.86,1.98,.78,1.24); pyramid(k,.02,.9,.86,1.98,1.24,.66,'shake',.15); lathe(k,.44,1.44,[(1.87,.03),(1.95,.05),(2.12,.01)],'carved',8)
+    for u in (1.17,1.71): k.box(-.1,u-.055,.96,-.05,u+.055,1.1,'dark')
+    k.box(.3,.78,.96,.46,.84,1.1,'dark'); k.box(.6,1.22,.02,.66,1.66,.62,'timber')
+    # great tower: square shaft, overhanging fighting floor, tall tent roof with a lookout
+    k.box(1.72,1.72,0,2.9,2.9,.2,'stone'); logs_wall(k,1.8,1.8,2.82,2.82,.2,1.5); logs_wall(k,1.64,1.64,2.9,2.9,1.5,1.95); pyramid(k,1.64,1.64,2.9,2.9,1.95,1.05,'shake',.17)
+    k.box(2.05,2.05,2.4,2.49,2.49,2.78,'log'); pyramid(k,2.05,2.05,2.49,2.49,2.78,.5,'shake',.11); lathe(k,2.27,2.27,[(3.24,.03),(3.3,.045),(3.46,.01)],'carved',8)
+    for a in ('x','y'):
+        for u in (1.9,2.27,2.64): k.box(*((1.52,u-.06,1.68,1.58,u+.06,1.83) if a=='x' else (u-.06,1.52,1.68,u+.06,1.58,1.83)),'dark')
+        k.box(*((2.02,2.2,2.52,2.06,2.34,2.68) if a=='x' else (2.2,2.02,2.52,2.34,2.06,2.68)),'dark')
+    for u in (1.95,2.27,2.6): beam(k,(1.8,u,1.24),(1.62,u,1.5),.035); beam(k,(u,1.8,1.24),(u,1.62,1.5),.035)
+    door(k,'x',1.71,2.27,.28,.46,.2)
+    # low tower on the right corner
+    logs_wall(k,2.22,.1,2.9,.78,0,.98); logs_wall(k,2.14,.02,2.98,.86,.98,1.28); pyramid(k,2.14,.02,2.98,.86,1.28,.62,'shake',.14); lathe(k,2.56,.44,[(1.87,.03),(1.95,.05),(2.1,.01)],'carved',8)
+    for u in (2.36,2.74): k.box(u-.05,-.1,1.07,u+.05,-.05,1.2,'dark')
+    k.box(2.02,.38,1.07,2.07,.5,1.2,'dark')
+    banner(k,'y',.01,2.56,.3,.92,.26); banner(k,'x',1.72,1.98,.62,1.24,.22); banner(k,'x',0,1.44,.8,1.22,.2); logs(k,.95,1.45,.8,3,.12); barrel(k,1.35,2.5); barrel(k,1.15,2.55)
+SHEETS['north_folwark']=[("north_folwark",folwark,2,"prosperous manor farm of the Polish countryside: low wide manor house of heavy logs under a steep broken roof of silver-grey shingles in two stages with a short log band between them, field stone chimney, small carved-wood porch with two posts and a gable before the door, attached grain barn of weathered planks under a thick roof of old golden-grey rye straw thatch with a tall closed double door, shocks of golden wheat sheaves standing in the forecourt, kitchen garden in the near corner with three board-edged beds of green cabbages and leeks inside a wattle and rail fence, barrel, basket; no windmill, no sails; the garden and forecourt ground is open and transparent")]
+SHEETS['north_ostrog']=[("north_ostrog",ostrog,3,"small timber stockade fort of the Rus: walls of tall thick upright trunks set side by side with sharpened tips, one great square corner tower of stacked logs on a low field stone foot with an overhanging fighting floor on brackets, narrow dark slits and a tall pyramid shingle roof carrying a small lookout with its own pointed roof, square log gate tower over a dark open passage, smaller log tower on the right corner, plank walk behind the palisade, no stone walls; the yard and the gate passage are open and transparent")]
+# --- places of learning -----------------------------------------------------------------------------------------------------
+def gallery(k,ax,p,a,b,d,z,h,n):                        # upper walk on posts before a wall at p that looks to low x or y, d deep
+    B=lambda u0,u1,o0,o1,z0,z1,c:k.box(*((p-o1,u0,z0,p-o0,u1,z1) if ax=='x' else (u0,p-o1,z0,u1,p-o0,z1)),c)
+    B(a,b,0,d,z-.06,z,'plank'); B(a,b,d-.03,d+.01,z+.13,z+.18,'carved'); B(a,b,d-.05,d+.02,z+h-.08,z+h,'carved')
+    for i in range(n+1): u=a+.04+(b-a-.08)*i/n; B(u-.04,u+.04,d-.06,d+.02,0,z+h,'carved')
+    for i in range(n*4): u=a+(b-a)*(i+.5)/n/4; B(u-.015,u+.015,d-.02,d,z,z+.13,'carved')
+def university(k):                                      # school of logs: two-storey ranges with carved galleries, open star platform on an eight-sided tower
+    k.box(1.0,2.0,0,2.88,2.88,.12,'stone'); logs_wall(k,1.05,2.1,2.82,2.82,.12,1.2); roof(k,1.05,1.95,2.82,2.82,1.24,.8,'x',cross=.22); gallery(k,'y',2.05,1.1,2.1,.3,.66,.5,3); lean(k,1.0,1.66,2.15,2.1,1.18,1.36,'y','shake',.06)
+    k.box(2.05,.25,0,2.88,2.1,.12,'stone'); logs_wall(k,2.15,.3,2.82,2.1,.12,1.2); roof(k,2.1,.3,2.82,2.3,1.24,.72,'y',cross=.22); gallery(k,'x',2.1,.3,1.75,.3,.66,.5,4); lean(k,1.7,.22,2.14,1.85,1.18,1.36,'x','shake',.06)
+    for u in (.6,1.0,1.4): window(k,'x',2.07,u,.84,.14,.2)
+    door(k,'x',2.08,1.0,.28,.46,.1); door(k,'y',2.03,1.45,.28,.46,.1)
+    for u in (2.33,2.64): window(k,'y',.22,u,.3,.17,.24); window(k,'y',.22,u,.8,.17,.24)
+    window(k,'y',.27,2.46,1.42,.16,.2)
+    # tower with the star platform
+    x,y=.66,2.3; lathe(k,x,y,[(0,.52),(.35,.48)],'stone',8,.5)
+    for i in range(12): z=.35+i*.11; lathe(k,x,y,[(z,.42),(z+.02,.45),(z+.09,.45),(z+.11,.42)],'log',8,.5)
+    lathe(k,x,y,[(1.6,.45),(1.72,.62),(1.78,.62)],'plank',8,.5)
+    for i in range(8):
+        t=math.pi/4*(i+.5); u=math.pi/4*(i+1.5); A=(x+.56*math.cos(t),y+.56*math.sin(t)); D=(x+.56*math.cos(u),y+.56*math.sin(u)); k.post(*A,2.06,'carved',.035,1.78); beam(k,(*A,2.04),(*D,2.04),.025,'carved'); beam(k,(*A,1.9),(*D,1.9),.015,'carved')
+    armillary(k,x,y,1.78,.33,'timber',.28); window(k,'y',1.91,.66,.95,.14,.22); door(k,'x',.24,2.3,.24,.42,.02)
+    # court
+    for p in ((.6,1.2),(1.05,1.25),(.75,.7)): lectern(k,*p,c='carved')
+    for p in ((1.3,.5),): k.box(p[0],p[1],.15,p[0]+.12,p[1]+.55,.19,'plank'); [k.box(p[0]+.02,p[1]+e,0,p[0]+.1,p[1]+e+.05,.15,'wood') for e in (.04,.46)]
+    k.fence((.1,.1),(.1,1.7),.28); k.fence((.1,.1),(.75,.1),.28); k.fence((1.35,.1),(2.1,.1),.28)
+    for u in (.8,1.3): k.post(u,.1,.66,'carved',.045)
+    k.gable(.8,-.02,1.3,.22,.66,.24,'x','shake',None,.1,.05); flag(k,1.5,.3,1.35); banner(k,'x',.25,2.3,.72,1.45,.24)
+SHEETS['north_university']=[("north_university",university,3,"town school and library of carved logs, a place of learning and not a church: two long two-storey log ranges at a right angle under steep silver-grey shingle roofs, carved pale oak galleries on posts along the upper floors, carved window frames, at the left end a stout eight-sided log tower on a boulder foot with an open railed platform on top that carries a large armillary sphere of bronze rings; wooden reading desks with open books and a bench in the court, rail fence with a small roofed gate; no cupola, no bell, no crosses; the court is open and transparent")]
+# --- wonder -------------------------------------------------------------------------------------------------------------
+def cupola(k,x,y,z,r):                                  # slim neck and a pointed shingled bulb
+    lathe(k,x,y,[(z-.05,r*.62),(z+r*.9,r*.55),(z+r*.92,r*.8),(z+r*1.0,r*.8)],'carved',12); z+=r; lathe(k,x,y,[(z,r*.6),(z+r*.35,r*1.0),(z+r*.75,r*1.06),(z+r*1.2,r*.8),(z+r*1.7,r*.34),(z+r*2.2,r*.1),(z+r*2.5,.01)],'shake',16); lathe(k,x,y,[(z+r*2.35,.012),(z+r*2.45,.035),(z+r*2.75,.005)],'carved',8)
+def octagon(k,x,y,z0,z1,r):                             # eight-sided log tower
+    n=max(2,round((z1-z0)/.13)); d=(z1-z0)/n
+    for i in range(n): z=z0+d*i; lathe(k,x,y,[(z,r*.95),(z+d*.2,r),(z+d*.8,r),(z+d,r*.95)],'log',8,.5)
+def wonder(k):                                          # many-towered hall of logs: thirteen roofs climbing to one great tent
+    frame_=lambda x,y,r,z,a=.14:[k.box(*((x-r-.06,y-a/2,z,x-r+.05,y+a/2,z+a*1.5) if f else (x-a/2,y-r-.06,z,x+a/2,y-r+.05,z+a*1.5)),'dark') for f in (0,1)]
+    k.box(.2,.2,0,4.8,4.8,.3,'stone'); k.box(.3,.3,.3,4.7,4.7,.34,'plank')
+    # covered gallery all round on carved posts
+    logs_wall(k,1.0,1.0,4.2,4.2,.34,1.0)
+    for i in range(9):
+        u=.5+i*.5; [k.post(a,b,.86,'carved',.045,.34) for a,b in ((u,.5),(.5,u))]
+    for z in (.52,.8): k.box(.47,.47,z,4.53,.53,z+.05,'carved'); k.box(.47,.53,z,.53,4.53,z+.05,'carved')
+    k.mesh([(x,y,z) for z,a in ((.84,.36),(.9,.36),(1.22,1.1)) for x,y in ((a,a),(5-a,a),(5-a,5-a),(a,5-a))],[(3,2,1,0)]+[(j+i,j+(i+1)%4,j+4+(i+1)%4,j+4+i) for j in (0,4) for i in range(4)]+[(8,9,10,11)],'shake')
+    # arms with crossed gables, each under a cupola
+    for x0,y0,x1,y1,ax in ((.95,1.95,2.0,3.05,'x'),(3.0,1.95,4.05,3.05,'x'),(1.95,.95,3.05,2.0,'y'),(1.95,3.0,3.05,4.05,'y')):
+        logs_wall(k,x0,y0,x1,y1,1.0,1.85); roof(k,x0,y0,x1,y1,1.85,.62,ax,o=.14,cross=.22); cupola(k,(x0+x1)/2-(.12 if ax=='x' else 0),(y0+y1)/2-(.12 if ax=='y' else 0),2.44,.17)
+    for a in ('x','y'): window(k,a,.9,2.5,1.25,.24,.3); window(k,a,.9,2.2,1.25,.14,.24); window(k,a,.9,2.8,1.25,.14,.24)
+    # four corner towers under tents
+    for x,y in ((1.25,3.75),(3.75,3.75),(3.75,1.25),(1.25,1.25)):
+        h=1.95 if (x,y)!=(1.25,1.25) else 1.6; octagon(k,x,y,1.0,h,.44); frame_(x,y,.41,h-.42); tent(k,x,y,.42,h,.78); cupola(k,x,y,h+.68,.13)
+    # the great middle tower
+    logs_wall(k,1.75,1.75,3.25,3.25,1.2,2.35); k.mesh([(x,y,z) for z,a in ((2.3,1.62),(2.36,1.62),(2.56,1.95)) for x,y in ((a,a),(5-a,a),(5-a,5-a),(a,5-a))],[(3,2,1,0)]+[(j+i,j+(i+1)%4,j+4+(i+1)%4,j+4+i) for j in (0,4) for i in range(4)]+[(8,9,10,11)],'shake')
+    octagon(k,2.5,2.5,2.45,3.1,.66); frame_(2.5,2.5,.61,2.72,.18); tent(k,2.5,2.5,.64,3.1,1.25); cupola(k,2.5,2.5,4.2,.19)
+    # roofed stairs on both fronts
+    for a in ('x','y'):
+        B=lambda u0,u1,o0,o1,z0,z1,c:k.box(*((o0,u0,z0,o1,u1,z1) if a=='x' else (u0,o0,z0,u1,o1,z1)),c)
+        for i in range(4): B(2.1,2.9,.02+.08*i,.5,0,.335*(i+1)/4,'plank')
+        for u in (2.1,2.9):
+            for o in (.1,.62): k.post(*((o,u) if a=='x' else (u,o)),1.12,'carved',.055,.0)
+        if a=='x': roof(k,.1,2.1,1.1,2.9,1.12,.5,'x',o=.12,wall=None,cross=.2)
+        else: roof(k,2.1,.1,2.9,1.1,1.12,.5,'y',o=.12,wall=None,cross=.2)
+        door(k,a,.93,2.5,.34,.52,.36)
+    for f in ('x','y'): [banner(k,f,.88,u,1.12,1.75,.2) for u in (2.02,2.98)]; banner(k,f,.8,1.25,1.0+.02,1.42,.2); banner(k,f,.8,3.75,1.05,1.72,.26)
+SHEETS['north_wonder']=[("north_wonder",wonder,5,"the greatest building of the realm, a colossal many-towered hall of honey-brown logs: broad field stone terrace, covered gallery on carved pale posts all round, and behind its posts everywhere a solid wall of dark brown logs in deep shadow (the openings are filled with dark logs, never see-through, never background), four arms with steep crossed carved gables, four eight-sided corner towers under tall pointed shingle tents, in the middle a huge stepped tower under one very tall eight-sided tent roof, and on every roof a slim pointed bulb cupola covered with tiny silver-grey shingles, roofed stairs on both fronts; rich carved window frames and gable boards, all roofs of silver-grey wooden shingles; no crosses, no painted domes, no gold, no clay tiles")]

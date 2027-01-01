@@ -60,9 +60,15 @@ impl World {
 
     pub fn pace(&self, e: &Ent) -> i32 {
         let s = self.stat(e);
-        let more = self.guest(e.owner, e.x, e.y).map_or(0, |h| h.guest_speed) + if s.pack > 0 && self.company(e) { s.pack } else { 0 };
+        let more = self.guest(e.owner, e.x, e.y).map_or(0, |h| h.guest_speed) + if s.pack > 0 && self.company(e) { s.pack } else { 0 }
+            + if e.kind == Kind::TradeCart && self.depot_near(e.owner, Kind::Caravanserai, e.x, e.y, ROAD_REACH) { 25 } else { 0 };
         let v = s.speed * (100 + more) / 100;
         (if e.captive > 0 { v * 7 / 10 } else { v }) * FP / 1000 / GSEC
+    }
+
+    /// Whether one of a player's stores or inns of this kind stands within `reach`.
+    fn depot_near(&self, p: u8, k: Kind, x: i32, y: i32, reach: i32) -> bool {
+        self.depots[p as usize].iter().filter_map(|&i| self.get(i)).any(|b| b.kind == k && dist(b.x - x, b.y - y) <= reach)
     }
 
     pub(crate) fn travel(&mut self, e: &mut Ent, goal: Goal, stop: i32, cap: i32) -> Trip {
@@ -227,30 +233,37 @@ impl World {
         let s = *self.stat(e);
         if s.regen > 0 && e.hp < s.hp && self.tick % (10 * GSEC / s.regen) as u32 == 0 { e.hp += 1 }
         if self.tick % (5 * GSEC as u32) == 0 && s.class & (class::SIEGE | class::SHIP) == 0 { if let Some(h) = self.guest(e.owner, e.x, e.y) { e.hp = (e.hp + h.guest_heal).min(s.hp.max(e.hp)) } }
-        if e.inside != 0 { self.rest(e); return true }
+        if e.inside != 0 {
+            if let Some(s) = self.get(e.inside).filter(|s| s.kind.is_ship()) { (e.x, e.y) = (s.x, s.y) } else { self.rest(e) }
+            return true;
+        }
         let at = (e.x, e.y);
         if e.carcass() { return self.rot(e) }
         if e.dazed > self.tick { return true }
         if e.kind.is_livestock() { self.graze(e) }
         match e.order {
             Order::Idle => {
-                if e.kind == Kind::Monk { self.pray(e) } else if s.atk > 0 && e.kind != Kind::Villager { self.watch(e, e.kind == Kind::Ram); }
+                if e.kind == Kind::Monk { if !self.carries(e.id) { self.pray(e) } } else if s.atk > 0 && !matches!(e.kind, Kind::Villager | Kind::Petard) { self.watch(e, e.kind == Kind::Ram); }
             }
             Order::Go { x, y, gx, gy, face, cap, attack } => {
-                if attack && s.atk > 0 && self.watch(e, true) { return e.hp > 0 }
+                // A charge goes off only where it is told to, or where the way is barred.
+                if attack && s.atk > 0 && e.kind != Kind::Petard && self.watch(e, true) { return e.hp > 0 }
+                // On the way up to a target nobody can stand at: as soon as it is in reach.
+                if cap < 0 && matches!(e.queue.front(), Some(&Order::Attack(id)) if self.get(id).is_some_and(|t| self.gap(e.x, e.y, t) <= self.reach(e, t) * 9 / 10)) { e.next(); return e.hp > 0 }
                 match self.travel(e, Goal::Pt { x, y, gx, gy }, FP / 12, cap) {
                     Trip::There => { if face != (0, 0) { e.face = face } e.next() }
-                    Trip::Lost => self.detour(e, x, y, cap, attack),
+                    Trip::Lost => self.detour(e, x, y, cap, attack && s.atk > 0),
                     Trip::Going => {}
                 }
             }
             Order::Attack(id) => {
                 // Nobody at work goes after a beast that has had enough.
-                let ok = self.get(id).is_some_and(|t| t.hp > 0 && self.hostile(e.owner, t.owner) && (self.sees(e.owner, t) || t.kind.is_building()) && (e.kind != Kind::Villager || t.owner != NOBODY || t.target != 0 || e.queue.is_empty()));
-                if !ok { e.next() } else if e.kind == Kind::Monk { self.convert(e, id) } else if !self.strike(e, id) {
+                let ok = self.get(id).is_some_and(|t| t.hp > 0 && self.hostile(e.owner, t.owner) && !self.peace(e.owner, t.owner) && !(e.kind == Kind::Monk && self.carries(e.id)) && (self.sees(e.owner, t) || t.kind.is_building()) && (e.kind != Kind::Villager || t.owner != NOBODY || t.target != 0 || e.queue.is_empty()));
+                if !ok { e.next() } else if e.kind == Kind::Monk { self.convert(e, id) } else if e.kind == Kind::SiegeTower { self.scale(e, id) } else if !self.strike(e, id) {
                     let stop = self.get(id).map_or(0, |t| self.reach(e, t)) * 9 / 10;
                     if self.travel(e, Goal::Ent(id), stop, 0) == Trip::Lost {
-                        let wall = self.breach(e);
+                        // Nothing that a ship could break down opens its way to what stands on land.
+                        let wall = if e.kind.is_ship() { 0 } else { self.breach(e) };
                         if wall != 0 && wall != id { let o = e.order; e.queue.push_front(o); e.order = Order::Attack(wall); e.stuck = 0 } else if wall != 0 || !self.near_up(e, id) { e.next() }
                     }
                 }
@@ -260,14 +273,17 @@ impl World {
             Order::Farm(id) => self.farm(e, id),
             Order::Butcher(id) => self.butcher(e, id),
             Order::Build(id) => self.build(e, id),
+            Order::Fetch(i) => self.fetch(e, i as usize),
+            Order::Enter(id) if self.carries(e.id) => self.stow(e, id),
             Order::Enter(id) => {
-                let trip = if self.get(id).is_some_and(|b| b.welcomes(e)) { self.travel(e, Goal::Ent(id), TOUCH, 0) } else { Trip::Lost };
+                let trip = match self.get(id).filter(|b| self.welcomes(b, e)) { Some(b) if b.kind.is_ship() => self.board(e, id), Some(b) => { let reach = if b.kind.is_building() { TOUCH } else { FP * 5 / 4 }; self.travel(e, Goal::Ent(id), reach, 0) }, None => Trip::Lost };
                 match trip {
                     Trip::There => e.shelter(self.get_mut(id).unwrap()),
                     Trip::Lost => e.resume(),
                     Trip::Going => {}
                 }
             }
+            Order::Land { x, y } => if self.travel(e, Goal::Pt { x, y, gx: x, gy: y }, FP / 3, 0) != Trip::Going { self.disembark(e, 0); e.next() },
             Order::DropOff(id) => match self.travel(e, Goal::Ent(id), TOUCH, 0) {
                 Trip::There => { self.deposit(e); let job = e.job; if let (true, Some(j)) = (e.queue.is_empty(), job) { e.start(j) } else { e.next() } }
                 Trip::Lost => e.next(),
@@ -275,7 +291,33 @@ impl World {
             },
         }
         if (e.x, e.y) == at { e.still += 1; e.run = 0 } else { e.still = 0 }
+        // Those on board come along, and would step out here.
+        for &g in &e.guests { if let Some(g) = self.get_mut(g) { (g.x, g.y, g.home) = (e.x, e.y, (e.x, e.y)) } }
         e.hp > 0
+    }
+
+    /// A siege tower at a wall: those in it climb over, one after the other.
+    fn scale(&mut self, e: &mut Ent, id: u32) {
+        match self.travel(e, Goal::Ent(id), FP / 2, 0) { Trip::Going => return, Trip::Lost => return e.next(), Trip::There => {} }
+        if e.cooldown > 0 { return }
+        let (Some(to), false) = (self.beyond(e, id), e.guests.is_empty()) else { return e.next() };
+        e.cooldown = GSEC / 2;
+        let who = e.guests.remove(0);
+        if let Some(g) = self.get_mut(who) { g.home = to }
+        self.emerge(who, 0, None);
+    }
+
+    /// The first open ground straight across a wall from `e`, with nothing but wall in between.
+    fn beyond(&self, e: &Ent, id: u32) -> Option<(i32, i32)> {
+        let (d, x, y) = self.footprint(self.get(id)?).into_iter().map(|t| { let (x, y) = self.map.xy(t); let (x, y) = (x * FP + FP / 2, y * FP + FP / 2); (dist(x - e.x, y - e.y), x, y) }).min()?;
+        for i in 0..24 {
+            let (x, y) = (x + (x - e.x) * i / 4 * FP / d.max(1), y + (y - e.y) * i / 4 * FP / d.max(1));
+            if !self.map.inside(x / FP, y / FP) { return None }
+            let t = self.map.tile_at(x, y);
+            if self.map.open(t, self.dom(e)) { return Some((x / FP * FP + FP / 2, y / FP * FP + FP / 2)) }
+            if !self.get(self.map.occ[t]).is_some_and(|b| b.kind.is_wall()) { return None }
+        }
+        None
     }
 
     /// No way to a target and nothing in sight that bars it, as with a slow engine far from a wall: goes as near as possible to
@@ -289,7 +331,7 @@ impl World {
         let order = e.order;
         e.queue.push_front(order);
         // Without a glance aside: an engine would take the whole wall down piece by piece.
-        e.order = Order::Go { x, y, gx: x, gy: y, face: (0, 0), cap: 0, attack: false };
+        e.order = Order::Go { x, y, gx: x, gy: y, face: (0, 0), cap: -1, attack: false };
         e.stuck = 0;
         true
     }
@@ -375,7 +417,7 @@ impl World {
     /// Chants at an enemy unit until it changes sides for good, ships included.
     fn convert(&mut self, e: &mut Ent, id: u32) {
         let Some(t) = self.get(id) else { return };
-        if t.kind.is_building() { return e.next() }
+        if !self.converts(e.owner, t) { return e.next() }
         let (kind, from, x, y) = (t.kind, t.owner, t.x, t.y);
         if self.gap(e.x, e.y, t) > self.reach(e, t) {
             e.prog = 0;
@@ -388,25 +430,31 @@ impl World {
         e.anim = Anim::Fight;
         if e.prog % 24 == 0 { self.events.push(Event::Chant { x: e.x, y: e.y }) }
         e.prog += 1;
-        let heavy = BASE[kind as usize].class & (class::SHIP | class::SIEGE) != 0;
-        if e.prog >= if heavy { CONVERT * 3 / 2 } else { CONVERT } {
+        let heavy = if kind.is_building() { 200 } else if BASE[kind as usize].class & (class::SHIP | class::SIEGE) != 0 { 150 } else { 100 };
+        if e.prog >= CONVERT * heavy / 100 * (100 + self.players[from as usize].eco.resist) / 100 {
+            let eco = &self.players[e.owner as usize].eco;
+            let (rest, pious) = (FAITH * (100 - eco.rested) / 100, eco.pious > 0);
             e.prog = 0;
-            e.cooldown = FAITH;
-            self.transfer(id, e.owner);
-            self.get_mut(id).unwrap().captive = 0;
+            e.cooldown = rest;
+            // Everybody who sang along is as tired.
+            if !pious { for o in self.ents.iter_mut().flatten().filter(|o| o.kind == Kind::Monk && o.owner == e.owner && o.prog > 0 && (o.target == id || o.order == Order::Attack(id))) { (o.prog, o.cooldown) = (0, rest) } }
+            if self.players[from as usize].eco.heresy > 0 && !kind.is_building() { self.kill(id, NOBODY) } else {
+                self.transfer(id, e.owner);
+                self.get_mut(id).unwrap().captive = 0;
+            }
             self.events.push(Event::Converted { kind, owner: e.owner, from, x, y });
             e.target = 0;
             e.next();
         }
     }
 
-    /// Unguarded livestock follows whoever finds it.
+    /// Unguarded livestock follows whoever finds it: strays as soon as somebody sees them from near, a rival's when he walks up to them.
     pub(crate) fn graze(&mut self, e: &mut Ent) {
         if (self.tick + (e.id & 0xffff)) % 10 != 0 { return }
         let (cx, cy) = (e.x / FP, e.y / FP);
-        let mut thief = None;
-        for y in (cy - 3).max(0)..=(cy + 3).min(self.map.n - 1) {
-            for x in (cx - 3).max(0)..=(cx + 3).min(self.map.n - 1) {
+        let (mut thief, r) = (None, if e.owner == NOBODY { 5 } else { 3 });
+        for y in (cy - r).max(0)..=(cy + r).min(self.map.n - 1) {
+            for x in (cx - r).max(0)..=(cx + r).min(self.map.n - 1) {
                 let mut i = self.first[self.map.idx(x, y)];
                 while i != 0 {
                     let slot = i as usize - 1;
@@ -581,7 +629,9 @@ impl World {
         }
         e.anim = Anim::Work;
         e.carry_res = R_NONE;
-        let mut n = 268 * self.players[e.owner as usize].eco.farm / 100;
+        let eco = &self.players[e.owner as usize].eco;
+        let manor = if eco.manor > 0 && self.depot_near(e.owner, Kind::Mill, e.x, e.y, MANOR_REACH) { eco.manor } else { 0 };
+        let mut n = 268 * (eco.farm + manor) / 100;
         if e.captive > 0 { n = n * 7 / 10 }
         let n = n.min(food);
         e.carry += n;
@@ -626,12 +676,21 @@ impl World {
             if !self.strike(e, id) && self.travel(e, Goal::Ent(id), THROW * 9 / 10, 0) == Trip::Lost { e.job = None; e.next() }
             return;
         }
-        match self.travel(e, Goal::Ent(id), TOUCH, 0) {
+        // Each has a side of his own; a side that is built over does not keep him from it.
+        const SIDES: [(i32, i32); 7] = [(-7, 7), (7, -7), (-10, 0), (0, -10), (10, 2), (2, 10), (-7, -7)];
+        let (ax, ay, side) = (a.x, a.y, SIDES[(e.id % 7) as usize]);
+        let (x, y) = (ax + side.0 * FP / 16, ay + side.1 * FP / 16);
+        let goal = if self.map.open(self.map.tile_at(x, y), self.dom(e)) { Goal::Pt { x, y, gx: x, gy: y } } else { Goal::Ent(id) };
+        let trip = self.travel(e, goal, if matches!(goal, Goal::Ent(_)) { TOUCH } else { FP / 5 }, 0);
+        match trip {
             Trip::Going => {}
             Trip::Lost => e.next(),
             Trip::There => {
+                let l = dist(ax - e.x, ay - e.y).max(1);
+                e.face = ((ax - e.x) * 1024 / l, (ay - e.y) * 1024 / l);
                 e.anim = Anim::Work;
-                let skill = if game { self.players[e.owner as usize].eco.gather[FOOD] } else { 100 };
+                let eco = &self.players[e.owner as usize].eco;
+                let (skill, fat, hides) = if game { (eco.gather[FOOD], 0, 0) } else { (100 + eco.meat, eco.fat, eco.hides) };
                 let rate = beast.rate * skill / 100 * if e.captive > 0 { 7 } else { 10 } / 10;
                 let now = self.tick;
                 let a = self.get_mut(id).unwrap();
@@ -641,8 +700,11 @@ impl World {
                 let n = rate.min(a.food);
                 a.food -= n;
                 let empty = a.food <= 0;
-                e.carry += n;
-                if empty { self.kill(id, NOBODY) }
+                e.carry += n * (100 + fat) / 100;
+                if empty {
+                    self.kill(id, NOBODY);
+                    self.earn(e.owner, beast.food * hides / 100, (e.x, e.y));
+                }
                 if e.carry >= self.capacity(e, e.carry_res) { e.returning = true; e.worker = 0; e.wp_until = 0 }
             }
         }
@@ -716,7 +778,7 @@ impl World {
 
     /// Whether `run_building` would change nothing.
     pub(crate) fn dormant(&self, e: &Ent) -> bool {
-        e.done && e.hp > 0 && e.cooldown == 0 && e.prod.is_empty() && e.kind.is_building() && !e.kind.is_gate() && e.kind != Kind::Pasture && self.stat(e).atk == 0
+        e.done && e.hp > 0 && e.cooldown == 0 && e.prod.is_empty() && e.kind.is_building() && !e.kind.is_gate() && !matches!(e.kind, Kind::Pasture | Kind::TradingPost | Kind::Caravanserai) && self.stat(e).atk == 0
     }
 
     pub(crate) fn run_building(&mut self, e: &mut Ent) -> bool {
@@ -738,6 +800,17 @@ impl World {
             }
             return true;
         }
+        let second = (self.tick + (e.id & 0xffff)) / GSEC as u32;
+        if (self.tick + (e.id & 0xffff)) % GSEC as u32 == 0 {
+            if e.kind == Kind::TradingPost {
+                let pl = &mut self.players[p as usize];
+                for r in 0..4 { let n = (second % 3 == 0) as i32 ^ (r != STONE) as i32; pl.res[r] += n; pl.gathered[r] += n }
+            }
+            if e.kind == Kind::Caravanserai && second % 2 == 0 {
+                let near: Vec<u32> = self.ents.iter().flatten().filter(|u| !u.kind.is_building() && u.hp > 0 && u.owner != NOBODY && !self.hostile(p, u.owner) && dist(u.x - e.x, u.y - e.y) <= INN_REACH && u.hp < self.stat(u).hp).map(|u| u.id).collect();
+                for id in near { self.get_mut(id).unwrap().hp += 1 }
+            }
+        }
         e.cooldown = (e.cooldown - 1).max(0);
         if s.atk > 0 {
             if (self.tick + (e.id & 0xffff)) % 6 == 0 { e.target = self.spot(e, s.range / 10 + s.size / 2 + 1, false) }
@@ -747,7 +820,7 @@ impl World {
             let herd = ALL.iter().filter(|k| k.is_livestock()).map(|&k| self.count(p, k)).sum::<i32>();
             let kind = self.fauna.herd[(e.food == 1 && self.players[p as usize].age >= 2) as usize];
             let cost = self.players[p as usize].stats[kind as usize].cost;
-            if herd < HERD * self.count(p, Kind::Pasture) && self.players[p as usize].res[FOOD] >= cost[FOOD] && self.pay(p, cost) { e.prod.push_back(Item::Unit(kind)) }
+            if herd < (HERD + self.players[p as usize].eco.herd) * self.count(p, Kind::Pasture) && self.players[p as usize].res[FOOD] >= cost[FOOD] && self.pay(p, cost) { e.prod.push_back(Item::Unit(kind)) }
         }
         let Some(&item) = e.prod.front() else { return true };
         if let Item::Unit(k) = item {
@@ -787,7 +860,7 @@ impl World {
                         let t = self.map.idx(x, y);
                         if matches!(self.map.res[t], R_GOLD | R_STONE) && !self.map.deep[t] {
                             self.map.deep[t] = true;
-                            self.map.amount[t] += 2 * full_amount(self.map.res[t]);
+                            self.map.amount[t] += (2 + self.players[p as usize].eco.drain) * full_amount(self.map.res[t]);
                             seams += 1;
                         }
                     }
@@ -819,7 +892,7 @@ impl World {
         // The flag is on this very building: gather inside.
         let slot = (id & 0xffff) as usize;
         let mut u = self.ents[slot].take().unwrap();
-        if e.welcomes(&u) { u.shelter(e) }
+        if self.welcomes(e, &u) { u.shelter(e) }
         self.ents[slot] = Some(u);
     }
 
@@ -832,7 +905,7 @@ impl World {
         if works && self.map.res[t] != r { t = self.find_res(t, r, 12, dom, 0).unwrap_or(t) }
         // A new building there wants hands, an animal wants eating.
         let house = self.get(self.map.occ[t]).filter(|b| b.owner == e.owner).map(|b| (b.id, b.kind, b.done));
-        let shelter = self.get(self.map.occ[t]).filter(|b| b.welcomes(e)).map(|b| b.id);
+        let shelter = self.get(self.map.occ[t]).filter(|b| self.welcomes(b, e)).map(|b| b.id);
         // Game strays while the flag stays, but a flag beside something dangerous is no order to fight it.
         let animal = self.iter().filter(|a| self.edible(e.owner, a) && (a.owner != NOBODY || self.sees(e.owner, a) && (a.carcass() || a.kind.beast().unwrap().way == Way::Flees)))
             .map(|a| (dist(a.x - x, a.y - y), a.id, a.owner)).filter(|a| a.0 < if a.2 == NOBODY { 4 * FP } else { FP * 3 / 2 }).min();

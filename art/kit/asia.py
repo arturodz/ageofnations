@@ -336,3 +336,71 @@ def embassy(k):                                         # two-storey guest pavil
     door(k,'l',.78,1.28,.36,.28,.44); opening(k,'r',.78,1.05,.24,.42,.24); opening(k,'r',.78,1.5,.24,.42,.24); steps(k,'l',.45,1.28,.5,.26,4)
     envoy(k,((.16,1.82,'x'),(1.8,.18,'y')),1.6,'dtimber'); chest(k,.28,.4,0,.24,.14); chest(k,.65,.24,0,.16,.24)
 SHEETS['asia_embassy']=[("asia_embassy",embassy,2,"elegant two-storey guest pavilion on a high podium of cut stone with a flight of steps, open veranda of dark timber posts on both visible sides, sweeping lower roof and a smaller upper storey with latticed paper windows under a second curved charcoal-grey tile roof; on each side of the front a tall pole with one long narrow flat magenta banner, two closed gift chests in the forecourt; a dignified guest house for foreign envoys, no religious signs, no chimney, no workshop clutter")]
+def gun_tower(k):                                       # broad leaning stone base, guns under a wide low roof
+    shell(k,[(.02,.02,.98,.98,0,0),(.08,.08,.92,.92,.4,0),(.12,.12,.88,.88,.86,0)],'stone',.01); k.box(.13,.13,.6,.87,.87,.85,'stone'); k.box(.06,.06,.85,.94,.94,.93,'dtimber')
+    for a,b in ((.1,.36),(.64,.9)):                     # breastwork, open in the middle of each side
+        for v in (.08,.86): k.box(a,v,.93,b,v+.06,1.13,'plank'); k.box(v,a+.002,.93,v+.06,b-.002,1.13,'plank')
+    for x in (.12,.88):
+        for y in (.12,.88): k.post(x,y,1.42,'dtimber',.045,.93)
+    roof(k,.1,.1,.9,.9,1.42,.36,o=.17,g=1,lift=.1,th=.05)
+    for a in ('x','y'): gun(k,a,.06,.5,1.06,.08,.15,.5); port(k,a,.085,.5,.5)
+    k.box(.66,.045,.3,.86,.06,.84,'cloth'); k.box(.045,.66,.3,.06,.86,.84,'cloth')
+def keep(k):                                            # the watch tower grown up: two plastered storeys under two roofs
+    shell(k,[(.02,.02,.98,.98,0,0),(.09,.09,.91,.91,.6,0),(.13,.13,.87,.87,1.3,0)],'stone',.01); k.box(.14,.14,1.0,.86,.86,1.29,'stone'); k.box(.08,.08,1.29,.92,.92,1.37,'dtimber'); framed(k,.14,.14,.86,.86,1.37,1.8,3,3)
+    skirt(k,(-.04,-.04,1.04,1.04),(.2,.2,.8,.8),1.76,.22); framed(k,.2,.2,.8,.8,1.92,2.34,2,2); roof(k,.2,.2,.8,.8,2.34,.5,o=.2,g=1,lift=.11,th=.05)
+    for s in ('l','r'):
+        opening(k,s,.14,.5,.13,1.47,.18,d=.04); opening(k,s,.2,.5,.12,2.06,.15,d=.04); opening(k,s,.1,.3,.07,.75,.24,d=.02)
+    door(k,'l',.05,.5,.2,0,.38); k.box(.5,.06,.5,.76,.075,1.26,'cloth'); k.box(.06,.58,.5,.075,.8,1.26,'cloth')
+SHEETS['asia_towers']=[("asia_bombard_tower",gun_tower,1,f"squat broad gun tower: very thick sloping base of rough fitted grey stone, open timber gun platform on top with a low plank breastwork under a wide low {T}, two short thick dark iron bombards looking out through the gaps, one to the lower left and one to the lower right, one round black gun port in a stone ring in each stone face, two clean magenta banners"),
+    ("asia_keep",keep,1,f"strong tall tower keep: high sloping base of rough fitted grey stone with a small timber door and narrow arrow slits, above it two storeys of stained off-white plaster between dark timber posts with small dark windows, a lower skirt of dull charcoal-grey tiles between them and a {T} on top, two long clean magenta banners")]
+# --- places of learning -----------------------------------------------------------------------------------------------------
+def university(k):                                      # academy: star terrace of brick with a bronze sphere, library, open lecture hall
+    shell(k,[(.12,1.55,1.42,2.88,0,0),(.24,1.67,1.3,2.76,1.15,0)],'brick',.01); k.box(.25,1.68,1.0,1.29,2.75,1.15,'stone'); k.box(.2,1.63,1.15,1.34,2.8,1.22,'stone')
+    for a in ((.2,1.63,1.34,1.69),(.2,1.69,.26,2.8),(1.28,1.69,1.34,2.8),(.26,2.74,1.28,2.8)): k.box(*a[:2],1.22,*a[2:],1.36,'stone')
+    armillary(k,.77,2.2,1.22,.37,'stone',.28)
+    for i in range(9): y=1.62-.1*i; k.box(.5,y-.1,0,1.0,y,1.14-.125*i,'stone')        # stair up the shaded side
+    for x in (.42,1.0): k.mesh([(u,v,z) for u in (x,x+.08) for v,z in ((1.66,0),(.68,0),(.68,.16),(1.66,1.34))],[(0,1,2,3),(7,6,5,4),(0,4,5,1),(1,5,6,2),(2,6,7,3),(3,7,4,0)],'brick')
+    # library of two storeys
+    k.box(1.55,1.7,0,2.9,2.9,.18,'stone'); framed(k,1.72,1.9,2.78,2.8,.18,.82,4,3); skirt(k,(1.5,1.68,2.98,2.98),(1.9,2.06,2.62,2.66),.76,.3,lift=.1)
+    framed(k,1.88,2.04,2.64,2.68,1.02,1.5,3,2); [opening(k,'r',2.04,p,.17,1.12,.24) for p in (2.0,2.26,2.52)]; [opening(k,'l',1.88,p,.17,1.12,.24) for p in (2.2,2.5)]; roof(k,1.88,2.04,2.64,2.68,1.5,.62,o=.24,g=.45,lift=.12,ax='x')
+    door(k,'r',1.9,2.25,.34,.18,.44); [opening(k,'r',1.9,p,.2,.34,.24) for p in (1.88,2.62)]; steps(k,'r',1.7,2.25,.5,.18)
+    # open lecture hall on the right
+    k.box(1.75,.2,0,2.88,1.25,.14,'stone'); [k.post(x,y,.72,'dtimber',.045,.14) for x in (1.88,2.32,2.75) for y in (.33,1.12)]; k.box(2.68,.36,.14,2.74,1.1,.7,'plaster'); roof(k,1.82,.28,2.82,1.18,.72,.6,o=.16,g=.45,lift=.1,ax='x')
+    for x,y in ((2.1,.45),(2.5,.45)): lectern(k,x,y,'y',.14,'dtimber')
+    for x,y in ((1.35,.95),(1.35,.5)): lectern(k,x,y,c='dtimber')
+    lowwall(k,.12,.12,.22,1.35,.36); lowwall(k,.22,.12,.55,.22,.36); lowwall(k,1.15,.12,1.7,.22,.36); [k.post(p,.17,.64,'dtimber',.05) for p in (.62,1.08)]; roof(k,.6,.1,1.1,.24,.64,.22,o=.12,g=0,lift=.05,ax='x')
+    flag(k,1.5,1.45,1.35,'r'); k.box(.155,2.02,.32,.17,2.4,.95,'cloth')
+SHEETS['asia_university']=[("asia_university",university,3,"academy with a star terrace, a place of learning and not a temple: massive square observation terrace of dark grey brick with leaning sides, a stone parapet and a long straight stair, on its flat top one very large armillary sphere of bronze rings, two-storey library with latticed paper windows under sweeping dull charcoal-grey tile roofs, small open lecture hall on dark timber posts, low reading desks with open books and scrolls, plastered yard wall with a tile cap and a small roofed gate; no pagoda, no stone lantern; the court is open and transparent")]
+# --- wonder -------------------------------------------------------------------------------------------------------------
+def wonder(k):                                          # triple-roofed great hall on two white terraces between twin pagodas
+    kit.COL.update(pave=(.50,.48,.43))
+    for a,z0,z1 in ((.15,0,.3),(.62,.3,.62)):
+        k.box(a,a,z0,5-a,5-a,z1-.05,'pave'); k.box(a-.05,a-.05,z1-.06,5-a+.05,5-a+.05,z1,'stone'); n=14 if a<.5 else 11
+        for i in range(n+1):
+            u=a+.04+(5-2*a-.08)*i/n
+            if 1.9<u<3.1: continue
+            k.post(u,a+.03,z1+.2,'pave',.035,z1); i and k.post(a+.03,u,z1+.2,'pave',.035,z1)
+        for p,q in ((a,1.95),(3.05,5-a)): k.box(p,a+.01,z1+.08,q,a+.05,z1+.15,'pave'); k.box(a+.01,p,z1+.08,a+.05,q,z1+.15,'pave')
+    for s in 'lr':
+        for x,z0,h in ((.17,0,.3),(.64,.3,.32)):
+            for i in range(4): o=x-.09*(i+1)+.02; z=z0+h*(4-i)/5; k.box(*((o,2.05,z0,x,2.95,z) if s=='l' else (2.05,o,z0,2.95,x,z)),'stone')
+    # the hall
+    Z=.62; framed(k,1.35,1.35,3.95,3.95,Z,1.45,7,7); [k.post(u,1.05,1.42,'red',.06,Z) for u in (1.05,1.52,2.0,2.95,3.42,3.95)]; [k.post(1.05,u,1.42,'red',.06,Z) for u in (1.52,2.0,2.95,3.42,3.95)]
+    k.box(1.0,1.0,1.33,4.0,1.1,1.44,'dtimber'); k.box(1.0,1.1,1.33,1.1,4.0,1.44,'dtimber'); skirt(k,(.78,.78,4.25,4.25),(1.7,1.7,3.6,3.6),1.38,.62,lift=.16,th=.08)
+    for s in 'lr': door(k,s,1.35,2.48,.5,Z,.6); [opening(k,s,1.35,p,.24,.85,.32) for p in (1.75,3.2,3.6)]
+    framed(k,1.75,1.75,3.55,3.55,1.95,2.5,5,5); skirt(k,(1.38,1.38,3.92,3.92),(2.1,2.1,3.2,3.2),2.4,.52,lift=.15,th=.07)
+    framed(k,2.12,2.12,3.18,3.18,2.88,3.35,3,3); roof(k,2.12,2.12,3.18,3.18,3.35,1.0,o=.36,g=.45,lift=.18,ax='x')
+    for s in 'lr': [opening(k,s,1.75,p,.2,2.1,.24) for p in (1.95,3.3)]; [opening(k,s,2.12,p,.2,3.0,.2) for p in (2.3,2.65,3.0)]
+    # twin pagodas
+    for x,y in ((.98,4.12),(4.12,.98)):
+        z=Z
+        for i in range(5):
+            r=.36-.035*i; w=.34-.02*i; framed(k,x-r,y-r,x+r,y+r,z,z+w,2,2); opening(k,'l',x-r,y,.15,z+.06,.18); opening(k,'r',y-r,x,.15,z+.06,.18); q=r+.23; p=r-.07
+            if i<4: skirt(k,(x-q,y-q,x+q,y+q),(x-p,y-p,x+p,y+p),z+w-.05,.18,lift=.09,th=.045); z+=w+.08
+            else: zt=roof(k,x-r,y-r,x+r,y+r,z+w,.38,o=.22,g=1,lift=.1,th=.05); rod(k,(x,y,zt),(x,y,zt+.45),.03,'bronze',.008); [rod(k,(x,y,zt+e),(x,y,zt+e+.03),.07-.01*j,'bronze') for j,e in enumerate((.12,.2,.28))]
+    # great bronze urns at the stairs, long banners
+    for x,y in ((.4,1.6),(.4,3.4),(1.6,.4),(3.4,.4)): rod(k,(x,y,.3),(x,y,.42),.07,'bronze',.13,12); rod(k,(x,y,.42),(x,y,.54),.13,'bronze',.1,12)
+    for p in (1.78,3.2):
+        k.box(1.0-.04,p-.14,.72,.99,p+.14,1.34,'cloth'); k.box(p-.14,1.0-.04,.72,p+.14,.99,1.34,'cloth')
+    for s in (0,1): k.box(*((1.69,2.5,1.98,1.71,2.84,2.42) if s else (2.5,1.69,1.98,2.84,1.71,2.42)),'cloth')
+SHEETS['asia_wonder']=[("asia_wonder",wonder,5,"the greatest building of the empire, a colossal hall of state: two broad square terraces of pale weathered marble with low balustrades and wide stairs on both fronts, an immense timber hall with a colonnade of dull dark red columns and three great sweeping roofs one above the other with strongly upturned corners, the topmost with a high curved ridge, and on the left and right corners two slender five-tier pagodas with bronze ringed finials, large bronze urns beside the stairs; dark timber, off-white plaster, latticed windows, all roofs of charcoal-grey glazed tiles with a dull sheen; noble and well kept; no dragons, no bright gold, no writing")]

@@ -6,7 +6,7 @@ const CIV: usize = 11;
 
 /// Thousandths of their value the first side has left less what the second has, both handled by a good player.
 fn fight(army: [&[(Kind, i32)]; 2], stats: &[Stats; KINDS], age: u8, seed: u64, swap: bool) -> i32 {
-    let mut w = World::new(&Setup { map: crate::MapKind::Plains, size: Default::default(), seed, pop: 200, seats: (0..2).map(|i| Seat { civ: CIV as u8, team: i, ai: 0, boost: 0 }).collect() });
+    let mut w = World::new(&Setup { map: crate::MapKind::Plains, size: Default::default(), rules: Default::default(), seed, pop: 200, seats: (0..2).map(|i| Seat { civ: CIV as u8, team: i, ai: 0, boost: 0 }).collect() });
     for p in 0..2 { w.players[p].age = age; w.players[p].stats = *stats }
     let c = w.map.n / 2;
     for y in c - 20..c + 20 { for x in c - 20..c + 20 { let t = w.map.idx(x, y); w.map.res[t] = R_NONE; w.map.terrain[t] = GRASS; w.map.height[t] = 0; } }
@@ -48,7 +48,7 @@ fn fight(army: [&[(Kind, i32)]; 2], stats: &[Stats; KINDS], age: u8, seed: u64, 
 fn judge() {
     let kinds: Vec<Kind> = ALL[..TOWN].iter().copied().filter(|&k| k.is_military() && !k.is_ship() && k != Kind::Monk && k != Kind::Ram && k != Kind::Trebuchet).collect();
     let mut jobs: Vec<(u8, [Vec<(Kind, i32)>; 2], bool)> = vec![];
-    let known = |age: u8| TECHS.iter().enumerate().filter(|(_, t)| t.age <= age && t.at != Kind::Castle && !t.fx.is_empty()).fold(0u128, |d, (i, _)| d | 1 << i);
+    let known = |age: u8| TECHS.iter().enumerate().filter(|(_, t)| t.age <= age && t.at != Kind::Castle && !t.fx.is_empty()).map(|t| t.0).collect::<TechSet>();
     let stats: Vec<Box<[Stats; KINDS]>> = (0..4).map(|a| Box::new(derive(CIV, a, known(a), 0).0)).collect();
     for age in 1..4u8 {
         let of = |k: Kind, v: i32| (k, v * 100 / value(&stats[age as usize][k as usize].cost));
@@ -96,7 +96,7 @@ fn core() {
     use Kind::*;
     let kinds = [Militia, Spearman, Archer, Skirmisher, Scout, Knight, Camel, HorseArcher];
     for (age, gold) in [(1u8, 125), (2, 150), (3, 200)] {
-        let known = TECHS.iter().enumerate().filter(|(_, t)| t.age <= age && t.at != Castle && !t.fx.is_empty()).fold(0u128, |d, (i, _)| d | 1 << i);
+        let known = TECHS.iter().enumerate().filter(|(_, t)| t.age <= age && t.at != Castle && !t.fx.is_empty()).map(|t| t.0).collect::<TechSet>();
         let st = derive(CIV, age, known, 0).0;
         let n = |k: Kind| { let c = st[k as usize].cost; 240_000 / (c[0] + c[1] + c[2] * gold / 100) };
         println!("age {age}   {}", kinds.map(|k| format!("{:>12}", format!("{k:?}"))).concat());

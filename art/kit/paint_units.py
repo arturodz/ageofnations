@@ -44,6 +44,14 @@ WHO=dict(villager_m="peasant man, short brown hair and short beard, natural face
  ballista_elephant="Khmer war elephant, grey-brown wrinkled hide, long ivory tusks, forehead cloth and large saddlecloth in the team colour with ochre borders, leather girths, a wooden platform on the back with a large double-bow ballista, a bare-armed crewman behind it, a driver in a turban on the neck",
  war_wagon="Hussite war wagon, a wagon walled with thick weathered oak planks, iron-shod wheels, loopholes with cloths in the team colour, three crossbowmen in kettle hats and padded coats in the team colour standing inside, two draught horses, one brown and one dark, pennant in the team colour",
  hwacha="Korean hwacha rocket cart, two large iron-shod wooden wheels, a tilted dark wooden box with a grid of rocket arrows in front, side panels, lid cloth and small pennant in the team colour",
+ scorpion="ancient wheeled torsion bolt thrower and its crew: a weathered oak carriage on two iron-shod spoked wheels, on it a stout wooden frame with two upright bundles of twisted pale rope between bronze washers, a wooden arm in each, a bowstring, a long wooden stock with a large iron-headed bolt, a winch at the back, a cloth and a small pennant in the team colour; two men in linen coifs, linen sleeves and tunics in the team colour stand behind it and push it or wind the winch",
+ bombard_cannon="wheeled cannon of about 1450 and its crew: a heavy dark wrought-iron barrel built of staves and thick hoops, bedded in a weathered oak carriage on two iron-shod spoked wheels, grey stone balls behind the breech, a cloth on each side and a small pennant in the team colour; a gunner in a steel kettle hat and padded coat in the team colour with a burning slow match on a pole, and a helper in a linen coif and tunic in the team colour; no smoke, no fire, no sparks",
+ hand_cannoneer="hand gunner of about 1420 on foot, steel kettle hat over a linen coif, short beard, thick quilted coat in the team colour with vertical stitched padding, sleeves of undyed quilted linen, leather powder bag on a strap, pale hose, brown boots, a hand cannon: a short thick dark iron barrel on the end of a long straight wooden pole; no smoke, no fire",
+ eagle_warrior="Aztec eagle warrior, brown skin, close-fitting suit of white and dark brown eagle feathers, his face looks out of the open yellow beak of a white eagle head helmet with a crest of feathers, short cape of white feathers with dark brown bands, loincloth and sash in the team colour, bare brown legs, round shield quartered in the team colour and cream with a fringe of hanging feathers, short spear with a broad flat wooden blade edged with black obsidian",
+ steppe_lancer="light steppe horseman on a dun horse with black mane and tail, tall pointed felt cap in the team colour with a thick brown fur brim, drooping black moustache, grey iron scale vest, long coat and sleeves and saddlecloth in the team colour, an extremely long thin lance held in both hands with a horsehair tuft in the team colour under its head",
+ camel_archer="Arab archer on a brown dromedary, turban, sash and neck cloth in the team colour, dark beard, wide flowing off-white robe, quiver on the back, short curved bow, saddlecloth in the team colour with a pale border",
+ battle_elephant="Indian battle elephant, grey wrinkled hide, long ivory tusks, plain grey iron scale armour over back, flanks and breast, a saddlecloth and a forehead cloth in the team colour, leather girths; a driver in a turban sits on the neck, behind him a warrior in a steel cap, brown leather scale vest and sleeves in the team colour sits astride a thick leather cushion and holds a spear; no tower",
+ elephant_archer="Indian elephant with archers, grey wrinkled hide, ivory tusks, forehead cloth and large saddlecloth in the team colour with broad pale borders, leather girths, on the back a low open box of oak posts with walls of cloth in the team colour; two bare-armed archers in white turbans and ochre linen vests stand in it with bamboo bows, a driver in a turban in the team colour sits on the neck",
  trade_cart="medieval trader's two-wheeled wooden cart drawn by a brown mule with long ears, saddlecloth in the team colour, led by a bearded driver in a straw hat and a tunic in the team colour, the cart is EMPTY: bare planks and nothing on them but one small folded blanket in the team colour, no sacks, no barrels, no goods")
 WHO.update(     # art/blender/upgrades.py
  man_at_arms="medieval man-at-arms, broad-brimmed steel kettle hat over a mail coif, mail sleeves and leggings, long surcoat in the team colour, heater shield in the team colour with one pale upright bar, sword",
@@ -61,7 +69,11 @@ WHO.update(     # art/blender/upgrades.py
  paladin="paladin in polished plate with large gilded shoulder plates, steel great helm with a gilt crown and a tall white plume, long cloak in the team colour, white gilt-rimmed shield with a cross in the team colour, white warhorse in bright steel scale armour with a gilt chest plate over a caparison in the team colour, long sword",
  heavy_camel="heavy camel rider, gilded spiked helmet wrapped in a turban in the team colour, bright scale armour, white cloak, round shield in the team colour and gold, dromedary with steel scale armour on neck and back over a cloth in the team colour, curved sword",
  covered_ram="wheeled battering ram under a heavy roof of riveted dark iron plates with two broad strips of cloth in the team colour, plank sides, thick log with a large iron head and a gilt tip, small pennant in the team colour",
- heavy_mangonel="heavy wheeled mangonel of worn oak beams with dark riveted iron bands and plates on every joint, a plank shield in front with stripes in the team colour, two small pennants in the team colour",)
+ heavy_mangonel="heavy wheeled mangonel of worn oak beams with dark riveted iron bands and plates on every joint, a plank shield in front with stripes in the team colour, two small pennants in the team colour",
+ siege_ram="huge wheeled battering ram under a roof of riveted dark iron plates with broad strips of cloth in the team colour, round shields in the team colour and cream with gilt rims on the roof, iron spikes along the ridge, hanging iron skirts, the log ends in a bronze ram's head with large curled gilt horns, two pennants in the team colour",
+ siege_onager="huge wheeled onager of heavy worn oak beams with dark riveted iron bands on every joint, plank walls, a spoked hand wheel on each side of the winch, tall uprights with gilt caps and a banner in the team colour between them, a spiked plank shield in front with stripes in the team colour, iron bucket with a large round stone, pennants in the team colour",
+ heavy_scorpion="heavy wheeled torsion bolt thrower and its crew: oak carriage on two iron-shod spoked wheels, a frame plated with dark riveted iron with gilt caps on two upright bundles of twisted rope, a wooden arm with iron bands in each, bowstring, long stock with a large iron-headed bolt, a plank shield in front with stripes in the team colour, two pennants in the team colour; two men in steel kettle hats, mail sleeves, steel breastplates and tunics in the team colour behind it",
+ heavy_camel_archer="heavy camel archer, gilded pointed helmet with a plume wrapped in a turban in the team colour, bright scale armour, gilt shoulder guards, cloak and coat in the team colour, curved red bow, brown dromedary with gilded scale on the neck and steel scale on the back over a cloth in the team colour with a gilt hem",)
 WHO.update({"elite_"+k:"veteran of this kind: "+v for k,v in dict(
  longbowman="pointed open steel helmet with a plume in the team colour, steel breastplate and shoulder plates over the livery coat in the team colour, very tall longbow",
  axe_thrower="gilded helmet with a plume in the team colour and a mail neck guard, steel scale vest, thick brown fur cape",
@@ -90,14 +102,35 @@ WHO.update({"elite_"+k:"veteran of this kind: "+v for k,v in dict(
  sowar="turban in the team colour with upright gold and white feathers, gilded breastplate, bright scale sleeves, cloak in the team colour, white horse in steel scale armour with a cloth in the team colour and gilded neck armour, curved talwar",
  war_elephant="grey elephant with gilded scale on the brow, steel scale on the breast, iron-shod tusks and a plume in the team colour, large saddlecloth in the team colour, wooden tower, a spearman with gilded helmet, plume and cloak in the team colour, a driver in gilded scale",
  ballista_elephant="grey-brown elephant with gilded scale on the brow, steel scale on the breast, iron-shod tusks and a plume in the team colour, saddlecloth in the team colour, platform with a large double-bow ballista, crewman in scale vest and gilded helmet",
+ eagle_warrior="white eagle head helmet with open yellow beak and a great fan of long feathers in the team colour and white behind it, suit of white and brown eagle feathers, gold collar and gold disc on the breast, long feather cloak of white, the team colour and gold, round shield in the team colour and gold with a fringe of feathers, short spear with a broad wooden blade edged with black obsidian",
+ steppe_lancer="steppe horseman in bright steel scale armour with gilt shoulder guards, gilded pointed helmet with a fur rim and a plume in the team colour, cloak in the team colour, black horse in bright steel scale armour with a saddlecloth in the team colour and a gilt chest plate, an extremely long thin lance held in both hands with a horsehair tuft in the team colour",
+ battle_elephant="grey elephant with gilded scale on the brow, steel scale on the breast, iron-shod tusks and a plume in the team colour, a long saddlecloth in the team colour with a broad gold hem, a driver in gilded scale on the neck, behind him a warrior in a gilded helmet with a plume sits astride a leather cushion with a spear, a square flag in the team colour on a pole behind him, no tower",
+ elephant_archer="grey elephant with gilded scale on the brow, steel scale on the breast, iron-shod tusks and a plume in the team colour, large saddlecloth in the team colour with pale borders, a box with walls of cloth in the team colour hung with small round red and cream shields, gilt knobs and two pennants in the team colour, two archers in bright scale vests and gilded helmets with bamboo bows, a driver in gilded scale",
  war_wagon="war wagon walled with dark riveted iron plates, loopholes with cloths in the team colour, three crossbowmen in pointed steel helmets with plumes in the team colour, two draught horses, two long pennants in the team colour",
  hwacha="rocket cart with dark red lacquered beams, tilted wooden box with a grid of rocket arrows, side panels and lid cloth in the team colour, two long pennants in the team colour",
 ).items()})
+# Movements added to figures painted before, art/blender/butcher.py: what they show, beside who it is.
+ADDED=dict(carve="The person KNEELS on both knees on the ground and cuts up an animal that is NOT shown: a short knife with a wooden grip in the right hand; on the ground beside the knees a small round wicker basket with cuts of raw meat in it (muted dark red with pale fat, not apples or tomatoes); in some frames the left hand lifts a piece of raw meat",
+ carcass="ONLY the dead animal, NO people, no hands and no tools anywhere: it lies on its side, partly butchered, in the sober manner of a classic strategy game: hide laid open, muted brownish brick-red meat (never pink, purple or magenta) with pale fat, bone-coloured ribs and spine. From the first to the last of every four frames there is less meat, until only ribs, spine, legs, head and the flat empty hide are left. No blood, no entrails, nothing on the ground")
+WHO.update(goat="shaggy farm goat, long cream and brown hair, curved horns, collar in the team colour", pig="pink farm pig with dark patches, collar in the team colour", turkey="dark bronze turkey, bare red head, band in the team colour round the neck", llama="woolly cream llama, collar in the team colour",
+ buffalo="dark grey water buffalo, long swept-back horns, collar in the team colour", deer="red deer stag, brown coat, antlers", ibex="grey-brown ibex, very long ridged curved horns", zebra="black and white striped zebra", ostrich="ostrich, black and white feathers, long bare neck and legs", boar="wild boar, dark bristly hair, short tusks", elephant="wild elephant, wrinkled grey-brown hide, tusks", bear="brown bear, thick dark brown fur")
+WHO.update(     # art/blender/later.py
+ king="medieval king on foot, golden crown with a dark red velvet lining, grey beard, long ivory damask robe down to the ground with gold borders, short white ermine collar with black tails, gold chain, very long plain cloak in the team colour, golden sceptre",
+ petard="medieval sapper, brown leather coif, short beard, tunic in the team colour over linen sleeves, leather belt, brown hose and boots, carries in both arms before the chest a heavy oak powder keg with dark iron hoops and a short burning fuse",
+ siege_tower="tall wheeled wooden siege tower, weathered grey-brown oak planks, heavy beams at the corners, four iron-shod wheels, raw brown hides hung over the planks, one broad cloth in the team colour on the back and on both sides, a notched parapet, two small pennants in the team colour, a plank drawbridge in front held by two ropes; the last frames show it broken down",)
 LADEN='goods on the cart: linen sacks, an oak barrel, a chest, rolled cloth in the team colour'
 ORDER=[n for n in WHO if os.path.exists(f'{SRC}/{n}.txt')]
 def load(n):
     t=open(f'{SRC}/{n}.txt').read().split('\n'); w,h,_=map(int,t[1].split()[1:]) if t[1].startswith('cell') else [int(v) for l in t if l.startswith('cell') for v in l.split()[1:]]
     im=Image.open(f'{SRC}/{n}.png').convert('RGBA'); clips=[(l.split()[1],int(l.split()[2])) for l in t if l.startswith('clip')]; assert im.size==(w*sum(c for _,c in clips),h*8),(n,im.size); return im,w,h,clips
+def added(n): return [l.split()[1] for l in open(f'{SRC}/{n}.txt') if l.startswith('clip') and l.split()[1] in ADDED]
+def known(n):
+    """An added movement is painted after the figure's finished sheet."""
+    old=next((f for d in ('units','special') if os.path.exists(f:=f'{H}/../raw/{d}/{n}.png')),None) if added(n) else None
+    if not old: return None
+    w,h=load(n)[1:3]; s=Image.open(old); r=Image.new('RGBA',(w*4,h),SKY+(255,)); os.makedirs(f'{WORK}/{n}',exist_ok=True); f=f'{WORK}/{n}/known.png'
+    for i,d in enumerate((1,2,7,4)): r.alpha_composite(s.crop((0,d*h,w,d*h+h)).convert('RGBA'),(i*w,0))
+    r.convert('RGB').resize((w*12,h*3),Image.LANCZOS).save(f); return f
 def pictures(im,w,h,cells):
     """Every picture has a crop of its own, so that a long lance costs only the directions it shows in."""
     A=np.asarray(im)[...,3]>20; out=[]
@@ -126,9 +159,10 @@ def paint(n,k,im,w,h,g,ref,tries=3):
     if AGAIN and os.path.exists(f'{D}/log'): return None     # it had its tries: its figures go into other company
     G=Image.new('RGBA',(PW,PH),SKY+(255,))
     for i in range(len(g[3])): x,y,W,H_=place(g,i); c=cut(im,w,h,g,i).resize((W,H_),Image.LANCZOS); G.alpha_composite(c,(x,y))
-    G.convert('RGB').save(f'{D}/guide.png'); args=['-i','guide.png']
-    if ref: shutil.copy(ref,f'{D}/reference.png'); args=['-i','guide.png','-i','reference.png']
+    G.convert('RGB').save(f'{D}/guide.png'); args=['-i',f'{D}/guide.png']
+    if ref: shutil.copy(ref,f'{D}/reference.png'); args=['-i',f'{D}/guide.png','-i',f'{D}/reference.png']
     who=WHO[n].split('the cart is EMPTY')[0]+LADEN if n=='trade_cart' and 12<=g[3][0][0]<20 else WHO[n]     # the clip of the full cart
+    who+=''.join('. '+ADDED[c] for c in added(n))
     m=len(g[3]); ask=f"""Use the built-in image_gen tool exactly once, with the attached picture{'s as its input images' if ref else ' as its input image'}, then copy the generated file to ./paint.png. If you cannot see the attached picture{'s' if ref else ''}, open ./guide.png{' and ./reference.png' if ref else ''} with your view_image tool first. Do not write code, do not post-process, do nothing else. Image prompt: {LOOK} THE FIRST ATTACHED PICTURE IS THE EXACT GEOMETRY: {m} separate frames of the same subject in a grid of {g[0]} columns and {g[1]} rows{'' if m==g[0]*g[1] else ' (the last cells are empty and stay empty)'}. Paint a finished, detailed figure over each one in place: same position, same size, same outline, same limb positions, same turn of head and body, same tools and weapons, for every single figure. Do not move, straighten, enlarge, swap or repeat any figure; figures that lie fallen stay fallen. Many figures fill only a part of their cell: keep all the empty room around them, never enlarge or centre them. {'THE SECOND PICTURE shows the finished look of the very same subject: same face, clothes, colours and materials, but take no pose from it. ' if ref else ''}Subject: {who}. Real adult proportions, natural skin, hair, fur, wool, leather, wood and metal with fine folds and wear, muted natural colours. Everything that is magenta in the guide is the team colour: clean pure magenta (#FF00FF), never crimson, shaded only by folds and light; no magenta anywhere else. The plain light blue backdrop becomes fully transparent; no ground, no shadow on the ground, no text. Landscape 1536x1024."""
     for t in range(tries):
         p=f'{D}/paint.png'
@@ -162,7 +196,7 @@ def figures(a,im,w,h,g):
     A=alpha(a)>.5; r=[]; C=np.asarray(a).astype(int); pink=lambda q:(np.minimum(q[...,0],q[...,2])-q[...,1]>.12*q[...,:3].max(-1))&(q[...,3]>128)&(q[...,0]>40)
     for i in range(len(g[3])):
         x,y,W,H_=place(g,i); q=np.asarray(cut(im,w,h,g,i).resize((W,H_),Image.LANCZOS)).astype(int); G=q[...,3]>128; P=A[y:y+H_,x:x+W]
-        if pink(C[y:y+H_,x:x+W]).sum()<.2*pink(q).sum(): r.append(0); continue      # clothes in another colour than the team's
+        if pink(q).sum()>.04*G.sum() and pink(C[y:y+H_,x:x+W]).sum()<.2*pink(q).sum(): r.append(0); continue      # clothes in another colour than the team's
         r.append(1-((G&(grow(P,7)==0)).sum()+(P&(grow(G,7)==0)).sum())/max(1,G.sum()))   # three pixels of outline are allowed
     return r
 def grow(m,k): return np.asarray(Image.fromarray((m*255).astype('uint8')).filter(ImageFilter.MaxFilter(k)))/255.
@@ -180,7 +214,7 @@ def finish(n,im,w,h,P,files):
                     if v>best[0]+1e-4: best=(v,p)
             p=np.asarray(best[1]).astype(float); pa=alpha(best[1])*np.clip(grow(ga>.4,5),0,1); c=p[...,:3]
             fill=(ga>.5)&(np.asarray(Image.fromarray(((pa>.4)*255).astype('uint8')).filter(ImageFilter.MaxFilter(3)))==0); c=np.where(fill[...,None],G[...,:3],c); pa=np.where(fill,ga,pa)   # thin spears the painter lost
-            pink=lambda q:np.clip(((np.minimum(q[...,0],q[...,2])-q[...,1])/np.maximum(q[...,:3].max(-1),1)-.04)/.14,0,1); team=grow(pink(G)*(ga>.4)>.5,5); m=(pink(c)*team)[...,None]; stray=(pink(c)*(1-team))[...,None]
+            pink=lambda q:np.clip(((np.minimum(q[...,0],q[...,2])-q[...,1])/np.maximum(q[...,:3].max(-1),1)-.04)/.14,0,1); team=grow(pink(G)*(ga>.4)>.5,5); cloth=np.asarray(Image.fromarray(((pink(G)*(ga>.9)>.8)*255).astype("uint8")).filter(ImageFilter.MinFilter(3)))/255; m=np.maximum(pink(c)*team,cloth)[...,None]; stray=(pink(c)*(1-team))[...,None]
             v=c.max(-1,keepdims=True); c=c*(1-m)+v*np.array((1,.06,1))*m; l=c.mean(-1,keepdims=True)*np.array((1.02,1,.95)); c=c*(1-stray)+l*stray
             q=np.dstack([c,pa*255]).clip(0,255).astype('uint8'); q=np.asarray(Image.fromarray(q,'RGBA').resize((b[2]-b[0],b[3]-b[1]),Image.BOX if W>(b[2]-b[0])*1.9 else Image.LANCZOS)).astype(float)   # Pillow weighs colours by their alpha itself
             cell=out[d*h+b[1]:d*h+b[3],cx*w+b[0]:cx*w+b[2]]; cell[:]=q.clip(0,255)
@@ -192,7 +226,7 @@ def show(n,g,f):
     for q in c: r.alpha_composite(q,(x,0)); x+=q.width+5
     r.convert('RGB').resize((r.width*2,r.height*2),Image.LANCZOS).save(ref); return ref
 def unit(n):
-    im,w,h,P=plan(n); first=paint(n,0,im,w,h,P[0],None); ref=show(n,P[0],first)
+    im,w,h,P=plan(n); old=known(n); first=paint(n,0,im,w,h,P[0],old); ref=show(n,P[0],first) or old
     with ThreadPoolExecutor(16) as e: rest=list(e.map(lambda t:paint(n,t[0],im,w,h,t[1],ref),list(enumerate(P))[1:]))
     ref=ref or next((show(n,g,f) for g,f in zip(P[1:],rest) if f),None)
     F=[first]+rest; left=[c for g,f in zip(P,F) if not f for c in g[3]]

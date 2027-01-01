@@ -162,6 +162,12 @@ def ref(n):
     return m
 def pair(n): L = list(WILDS); i = L.index(n); return L[i // 2 * 2: i // 2 * 2 + 2], i % 2
 
+def worn(n, cards_=PAINT):
+    """The painted card of an animal, laid over its figure."""
+    p, row = pair(n); f = os.path.join(cards_, "+".join(p) + ".png"); r = ref(n)
+    if not os.path.exists(f): print("not painted:", f)
+    return lambda tags: (lambda: {n + "_wild": (stage.load_paint(f), r, row, CARD, WIDE.get(n, 1.0))} if os.path.exists(f) else {})
+
 if __name__ == "__main__":
     cards_, out, *names = sys.argv[sys.argv.index("--") + 1:]; names = names or list(WILDS)
     if cards_ == "cards":
@@ -169,7 +175,4 @@ if __name__ == "__main__":
         for p in sorted({tuple(pair(n)[0]) for n in names}): stage.cards([(ref(n), WIDE.get(n, 1.0)) for n in p], os.path.join(out, "+".join(p) + ".card.png"), CARD)
     else:
         stage.RAW = os.path.abspath(out)
-        for n in names:
-            p, row = pair(n); f = os.path.join(cards_, "+".join(p) + ".png"); r = ref(n)
-            if not os.path.exists(f): print("not painted:", f)
-            render(n, *RECIPES[n], paint=lambda tags: (lambda: {n + "_wild": (stage.load_paint(f), r, row, CARD, WIDE.get(n, 1.0))} if os.path.exists(f) else {}))
+        for n in names: render(n, *RECIPES[n], paint=worn(n, cards_))

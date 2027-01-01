@@ -5,11 +5,13 @@ use sim::*;
 use std::{net::UdpSocket, time::{Duration, Instant}};
 
 fn serve() -> String { serve_with(Duration::from_secs(180)) }
-fn serve_with(longest_pause: Duration) -> String {
+fn serve_with(longest_pause: Duration) -> String { serve_late(longest_pause, 3600) }
+/// Those who watch are `behind` turns late.
+fn serve_late(longest_pause: Duration, behind: u32) -> String {
     let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
     let addr = sock.local_addr().unwrap().to_string();
     let mut s = Server::new(sock, None).unwrap();
-    (s.longest_pause, s.lead_in) = (longest_pause, Duration::ZERO);
+    (s.longest_pause, s.lead_in, s.behind) = (longest_pause, Duration::ZERO, behind);
     std::thread::spawn(|| s.run());
     addr
 }
@@ -70,12 +72,15 @@ fn agree(a: &Peer, b: &Peer, least: usize) {
 }
 
 /// Two players in a match that is under way.
+/// Not those a room begins with.
+const RULES: sim::Rules = sim::Rules { victory: sim::Victory::Conquest, start: sim::Start::Normal };
 fn pair(addr: &str, chaos: Chaos) -> (Peer, Peer) {
     let (mut a, mut b) = (Peer::new(addr, 11, chaos), Peer::new(addr, 22, chaos));
     a.net.ask(LobbyReq::Create { map: MapKind::Plains, pop: 200 });
     until(&mut [&mut a, &mut b], 5, |p| p[0].net.room.is_some());
     b.net.ask(LobbyReq::Join(a.net.room.as_ref().unwrap().code.clone()));
     until(&mut [&mut a, &mut b], 5, |p| p[0].net.room.as_ref().unwrap().seats.len() == 2 && p[1].net.room.is_some());
+    a.net.ask(LobbyReq::Rules { map: MapKind::Plains, size: Default::default(), pop: 200, rules: RULES });
     a.net.ask(LobbyReq::Start);
     until(&mut [&mut a, &mut b], 20, |p| p.iter().all(|p| p.hashes.len() >= 5));
     (a, b)
@@ -178,8 +183,15 @@ fn matchmaking_pairs_players_and_leaving_resigns() {
     let addr = serve();
     let mut a = Peer::new(&addr, 1, Chaos::default());
     let mut b = Peer::new(&addr, 2, Chaos::default());
-    for p in [&mut a, &mut b] { p.net.ask(LobbyReq::Quick { mode: Mode::Duel, civ: 255 }) }
+    // More than three maps struck out, or one that is not on the list, is not a wish but a mistake.
+    for bans in [0b1111, 1 << 9, u16::MAX] {
+        a.net.ask(LobbyReq::Quick { mode: Mode::Duel, civ: 255, bans });
+        until(&mut [&mut a], 5, |p| p[0].net.error.contains("three maps") && p[0].net.waiting == 0);
+    }
+    a.net.ask(LobbyReq::Quick { mode: Mode::Duel, civ: 255, bans: 0b000000111 });
+    b.net.ask(LobbyReq::Quick { mode: Mode::Duel, civ: 255, bans: 0b000111000 });
     until(&mut [&mut a, &mut b], 10, |p| p.iter().all(|p| p.world.is_some()));
+    assert!(POOL[6..].contains(&a.net.room.as_ref().unwrap().map));
     assert!(a.net.room.as_ref().unwrap().ranked);
     b.net.ask(LobbyReq::Leave);
     until(&mut [&mut a, &mut b], 10, |p| p[0].world.as_ref().unwrap().over.is_some());
@@ -309,4 +321,90 @@ fn a_match_waits_for_everybody_to_load() {
     until(&mut [&mut a], 10, |p| p[0].net.turns > 20);
     assert!(t.elapsed() > Duration::from_secs(2));
     until(&mut [&mut a], 5, |p| p[0].net.room.as_ref().unwrap().pause.is_none());
+}
+
+#[test]
+fn who_watches_sees_everything_late_and_changes_nothing() {
+    let addr = serve_late(Duration::from_secs(180), 200);
+    let bad = Chaos { loss_pct: 10, dup_pct: 5, lag_ms: 20, jitter_ms: 30 };
+    let (mut a, mut b) = pair(&addr, bad);
+    let code = a.net.room.as_ref().unwrap().code.clone();
+    let mut c = Peer::new(&addr, 33, bad);
+    c.net.ask(LobbyReq::Watch(code.clone()));
+    until(&mut [&mut a, &mut b, &mut c], 5, |p| p[2].net.error.contains("third minute") && p[2].net.room.is_none());
+    a.net.ask(LobbyReq::Watch(code.clone()));
+    until(&mut [&mut a, &mut b, &mut c], 5, |p| p[0].net.error.contains("playing"));
+    until(&mut [&mut a, &mut b, &mut c], 20, |p| p[0].net.turns > 260);
+    c.net.ask(LobbyReq::Watch(code));
+    until(&mut [&mut a, &mut b, &mut c], 5, |p| p[2].net.room.as_ref().is_some_and(|r| r.watch && r.game.as_ref().is_some_and(|g| g.rules == RULES)));
+    // Peers give orders all the time; this one's reach nobody, nor do its words, its pauses or its idea of the world.
+    c.net.ask(LobbyReq::Chat { text: "behind you".into(), allies: false });
+    c.net.ask(LobbyReq::Pause(true));
+    c.net.command(Command::Resign);
+    (c.net.winner, c.net.hash) = (Some(0), (1, 1));
+    until(&mut [&mut a, &mut b, &mut c], 30, |p| {
+        assert!(p[2].net.turns + 200 <= p[0].net.turns.max(p[1].net.turns) + 20, "{} against {}", p[2].net.turns, p[0].net.turns);
+        assert!(p[2].net.entries.last().is_none_or(|e| e.0 < p[2].net.turns.max(1)), "nothing of a later turn is told");
+        p[2].hashes.len() > 10
+    });
+    agree(&a, &c, 8);
+    assert!(a.net.room.as_ref().unwrap().chat.is_empty() && pause(&a).is_none() && !a.net.desync && a.world.as_ref().unwrap().over.is_none());
+    assert_eq!(a.net.room.as_ref().unwrap().seats.len(), 2);
+    // The program of who watches starts again, and then both players go: the end is still shown, as late as the rest.
+    std::mem::forget(std::mem::replace(&mut c, Peer::new(&addr, 33, bad)));
+    until(&mut [&mut a, &mut b, &mut c], 10, |p| p[2].hashes.len() > 5);
+    a.net.ask(LobbyReq::Leave);
+    until(&mut [&mut a, &mut b, &mut c], 10, |p| p[1].world.as_ref().unwrap().over == Some(1));
+    b.net.ask(LobbyReq::Leave);
+    assert!(c.world.as_ref().unwrap().over.is_none());
+    until(&mut [&mut a, &mut b, &mut c], 20, |p| p[2].world.as_ref().unwrap().over == Some(1));
+    c.net.ask(LobbyReq::Leave);
+    until(&mut [&mut c], 5, |p| p[0].net.room.is_none());
+}
+
+#[test]
+fn a_rematch_takes_everybody_and_keeps_the_lobby() {
+    let addr = serve_late(Duration::from_secs(180), 40);
+    let (mut a, mut b) = pair(&addr, Chaos::default());
+    let code = a.net.room.as_ref().unwrap().code.clone();
+    let mut c = Peer::new(&addr, 33, Chaos::default());
+    c.net.ask(LobbyReq::Watch(code.clone()));
+    until(&mut [&mut a, &mut b, &mut c], 5, |p| p[2].world.is_some());
+    a.net.ask(LobbyReq::Rematch(true));
+    until(&mut [&mut a, &mut b, &mut c], 5, |p| p[0].net.error.contains("not over"));
+    b.net.command(Command::Resign);
+    until(&mut [&mut a, &mut b, &mut c], 10, |p| p[..2].iter().all(|p| p.world.as_ref().unwrap().over.is_some()));
+    for p in [&mut a, &mut b] { p.net.winner = p.world.as_ref().unwrap().over }
+    // The word about the winner may be on its way still.
+    let t = Instant::now();
+    until(&mut [&mut a, &mut b, &mut c], 3, |_| t.elapsed() > Duration::from_millis(300));
+    a.net.ask(LobbyReq::Rematch(true));
+    until(&mut [&mut a, &mut b, &mut c], 5, |p| p[1].net.room.as_ref().is_some_and(|r| r.seats[0].again && !r.seats[1].again));
+    let t = Instant::now();
+    until(&mut [&mut a, &mut b, &mut c], 5, |p| { assert!(p[0].net.in_game(), "one alone cannot begin again"); t.elapsed() > Duration::from_millis(2500) });
+    b.net.ask(LobbyReq::Rematch(true));
+    until(&mut [&mut a, &mut b, &mut c], 5, |p| p[..2].iter().all(|p| p.net.room.as_ref().is_some_and(|r| r.game.is_none() && r.code == code && r.rules == RULES && r.seats.len() == 2 && !r.ranked && r.seats.iter().all(|s| !s.again))));
+    // Who watched the first match goes on with that one, to its end.
+    until(&mut [&mut a, &mut b, &mut c], 10, |p| p[2].world.as_ref().unwrap().over.is_some());
+    assert!(c.net.room.as_ref().unwrap().watch && c.net.room.as_ref().unwrap().code != code);
+    for p in [&mut a, &mut b] { (p.world, p.at) = (None, 0); p.hashes.clear() }
+    a.net.ask(LobbyReq::Start);
+    until(&mut [&mut a, &mut b], 20, |p| p.iter().all(|p| p.hashes.len() >= 5));
+    agree(&a, &b, 4);
+}
+
+#[test]
+fn the_host_picks_how_to_win_from_what_there_is() {
+    let addr = serve();
+    let mut a = Peer::new(&addr, 7, Chaos::default());
+    a.net.ask(LobbyReq::Create { map: MapKind::Lake, pop: 200 });
+    until(&mut [&mut a], 5, |p| p[0].net.room.is_some());
+    let fair = sim::Rules { victory: sim::Victory::Hill, start: sim::Start::Treaty(10) };
+    let ask = |rules| LobbyReq::Rules { map: MapKind::Lake, size: Default::default(), pop: 200, rules };
+    a.net.ask(ask(fair));
+    until(&mut [&mut a], 5, |p| p[0].net.room.as_ref().unwrap().rules == fair);
+    a.net.ask(ask(sim::Rules { victory: sim::Victory::Time(0), ..fair }));
+    for r in [LobbyReq::AddAi { level: 1 }, LobbyReq::Start] { a.net.ask(r) }
+    until(&mut [&mut a], 5, |p| p[0].net.room.as_ref().is_some_and(|r| r.game.is_some()));
+    assert_eq!(a.net.room.as_ref().unwrap().game.as_ref().unwrap().rules, fair);
 }

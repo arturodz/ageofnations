@@ -1,5 +1,5 @@
 //! World state and the tick loop.
-use crate::{ai::AiState, command::Command, data::*, garrison::Work, beasts::{fauna, Fauna}, lands::{MapKind, Size}, map::*, market::Market, nav::Nav};
+use crate::{ai::AiState, command::Command, data::*, garrison::Work, beasts::{fauna, Fauna}, lands::{MapKind, Size}, map::*, market::Market, nav::Nav, victory::*};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -20,6 +20,10 @@ pub enum Order {
     Enter(u32),
     /// Carry goods between a market of one's own and an ally's; `back` on the way home.
     Trade { home: u32, far: u32, back: bool },
+    /// Sail to a place by the shore and let everybody off.
+    Land { x: i32, y: i32 },
+    /// A monk goes to take up the relic of this number.
+    Fetch(u8),
 }
 impl Order {
     /// A walk of one's own, outside any formation.
@@ -68,7 +72,7 @@ pub struct Ent {
     pub shape: Shape,
     /// Orders repeat from the start once they are done.
     pub patrol: bool,
-    /// The building this unit is sheltering in, or 0. `home` is then where it went in.
+    /// The building or ship this unit is in, or 0. `home` is then where it went in.
     pub inside: u32,
     /// What the town bell called a villager away from.
     pub left: Option<Box<Work>>,
@@ -166,8 +170,10 @@ pub struct Player {
     pub alive: bool,
     pub res: Cost,
     pub age: u8,
-    pub done: u128,
-    pub pending: u128,
+    pub done: TechSet,
+    pub pending: TechSet,
+    /// What spies cost: the enemy's villagers counted, and kept while the order runs.
+    pub spy_fee: i32,
     /// The technology that cost nothing, see `Eco::free`.
     pub gift: Option<u8>,
     pub stats: [Stats; KINDS],
@@ -193,6 +199,11 @@ pub struct Player {
     pub held: i32,
     /// Lost its town and moved in with an ally, which happens only once a match.
     pub fled: bool,
+    /// Has had a town center: nomads begin without one.
+    pub settled: bool,
+    /// Allies who host an embassy of this player, one bit each, and what they know.
+    pub hosts: u32,
+    pub taught: TechSet,
 }
 
 impl Player {
@@ -200,7 +211,7 @@ impl Player {
     pub fn price(&self, i: usize) -> Cost {
         if self.eco.free > 0 && TECHS[i].age == 1 && i > 2 && self.gift.is_none_or(|g| g as usize == i) { [0; 4] } else { self.full_price(i) }
     }
-    pub(crate) fn full_price(&self, i: usize) -> Cost { TECHS[i].cost.map(|c| c * self.eco.techs[TECHS[i].at as usize] / 100) }
+    pub(crate) fn full_price(&self, i: usize) -> Cost { if i == SPIES { [0, 0, self.spy_fee, 0] } else { let learn = if self.taught.has(i) { self.eco.learn } else { 0 }; TECHS[i].cost.map(|c| c * self.eco.techs[TECHS[i].at as usize] / 100 * (100 - learn) / 100) } }
 }
 
 /// A projectile in flight.
@@ -224,7 +235,7 @@ pub struct Prof {
     pub pierce: bool,
     /// Percent more attack for standing on friendly ground.
     pub home: i32,
-    pub bonus: [(u16, i32); 3],
+    pub bonus: Bonuses,
     pub splash: i32,
     pub pos: (i32, i32),
     pub charge: bool,
@@ -262,6 +273,12 @@ pub enum Event {
     /// A player without a town moves in with an ally.
     Refuge { player: u8, host: u8, x: i32, y: i32 },
     Defeat { player: u8 },
+    /// A monk took up a relic, or with `kept` brought it into a monastery of `owner`.
+    Relic { owner: u8, kept: bool, x: i32, y: i32 },
+    /// Somebody has begun to build a Wonder.
+    Wonder { owner: u8, x: i32, y: i32 },
+    /// A side is on its way to winning, or no longer.
+    Clock { how: How, team: u8, on: bool },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -278,6 +295,7 @@ pub struct Seat {
 pub struct Setup {
     pub map: MapKind,
     pub size: Size,
+    pub rules: Rules,
     pub seed: u64,
     /// Population limit per player.
     pub pop: u16,
@@ -299,8 +317,17 @@ pub struct World {
     pub(crate) after: Vec<u32>,
     /// Fog per team: 0 unknown, 1 explored, 2 in sight.
     pub vis: Vec<Vec<u8>>,
+    /// The land or sea every tile belongs to, as `map::chart` numbers them.
+    pub isles: Vec<i16>,
     pub events: Vec<Event>,
     pub over: Option<u8>,
+    /// What decided it, once it is over.
+    pub won: How,
+    pub rules: Rules,
+    pub relics: Vec<Relic>,
+    /// The monument in the middle, if the rules have one.
+    pub hill: Option<(i32, i32)>,
+    pub clocks: Vec<Clock>,
     pub pop_limit: i32,
     /// Player index + 1 whose buildings dominate each tile, or 0.
     pub control: Vec<u8>,
@@ -334,31 +361,37 @@ impl World {
             let (stats, eco) = derive_among(civ, &allies, 0, 0, s.boost);
             let base = [350, 250, 100, 200];
             let mut res = [0; 4];
-            for r in 0..4 { res[r] = base[r] + CIVS[civ].start[r] }
+            for r in 0..4 { res[r] = match setup.rules.start { Start::Nomad => base[r] + stats[Kind::TownCenter as usize].cost[r], Start::Rich => [20_000, 20_000, 10_000, 5_000][r], _ => base[r] } + CIVS[civ].start[r] }
             Player {
-                civ, allies, team: s.team, alive: true, res, age: 0, done: 0, pending: 0, gift: None, stats, eco, pop: 0, cap: 0, reseed: true, bell: false,
-                ai: (s.ai > 0).then(|| Box::new(AiState::new(s.ai))), gathered: [0; 4], killed: 0, lost: 0, looted: 0, blows: [0; 4], boost: s.boost, control: 0, held: 0, fled: false,
+                civ, allies, team: s.team, alive: true, res, age: 0, done: 0.into(), pending: 0.into(), spy_fee: 200, gift: None, stats, eco, pop: 0, cap: 0, reseed: true, bell: false,
+                ai: (s.ai > 0).then(|| Box::new(AiState::new(s.ai))), gathered: [0; 4], killed: 0, lost: 0, looted: 0, blows: [0; 4], boost: s.boost, control: 0, held: 0, fled: false, settled: setup.rules.start != Start::Nomad, hosts: 0, taught: 0.into(),
             }
         }).collect::<Vec<_>>();
         let n = players.len();
         let wild = crate::beasts::stock(&map, setup.map, &starts, setup.seed);
         let mut w = World {
-            tick: 0, map, market: Market::new(n as i32), ents: vec![], gens: vec![], free: vec![], shots: vec![], nav: Nav::default(),
-            first: vec![0; nn], after: vec![], vis: vec![vec![0; nn]; teams], events: vec![], over: None, pop_limit: (setup.pop as i32).clamp(50, MAX_POP), control: vec![0; nn], control_history: vec![], counts: vec![[0; KINDS]; n], players, depots: vec![vec![]; n], fauna: fauna(setup.map), game: 0, rng: Rng::new(setup.seed ^ 0xB10_0D),
+            tick: 0, isles: chart(&map), map, market: Market::new(n as i32), ents: vec![], gens: vec![], free: vec![], shots: vec![], nav: Nav::default(),
+            first: vec![0; nn], after: vec![], vis: vec![vec![0; nn]; teams], events: vec![], over: None, won: How::Conquest, rules: setup.rules, relics: vec![], hill: None, clocks: vec![], pop_limit: (setup.pop as i32).clamp(50, MAX_POP), control: vec![0; nn], control_history: vec![], counts: vec![[0; KINDS]; n], players, depots: vec![vec![]; n], fauna: fauna(setup.map), game: 0, rng: Rng::new(setup.seed ^ 0xB10_0D),
         };
         for (slot, &p) in by_team.iter().enumerate() {
             let (x, y) = starts[slot];
-            w.add_building(p as u8, Kind::TownCenter, x, y, true);
+            let nomad = setup.rules.start == Start::Nomad;
+            if !nomad { w.add_building(p as u8, Kind::TownCenter, x, y, true); }
+            let steps = if nomad { crate::beasts::walk(&w.map, (x, y)) } else { vec![] };
             for i in 0..CIVS[w.players[p].civ].villagers + 2 {
-                w.add_unit(p as u8, Kind::Villager, (x + i) * FP, (y + 5) * FP);
+                let (a, b) = if nomad { (0..40).map(|_| (x + w.rng.range(-11, 11), y + w.rng.range(-11, 11))).find(|&(a, b)| w.map.inside(a, b) && steps[w.map.idx(a, b)] < 30).unwrap_or((x + i, y)) } else { (x + i, y + 5) };
+                w.add_unit(p as u8, Kind::Villager, a * FP, b * FP);
             }
-            w.add_unit(p as u8, if civ_has(w.players[p].civ, Kind::Scout) { Kind::Scout } else { Kind::Militia }, (x + 5) * FP, (y + 1) * FP);
+            if setup.rules.victory == Victory::Regicide { w.add_unit(p as u8, Kind::King, (x - 1) * FP, (y + 5) * FP); }
+            if setup.rules.start == Start::Rich { for age in 0..3 { w.grant(p as u8, age) } }
+            if !nomad { w.add_unit(p as u8, if civ_has(w.players[p].civ, Kind::Scout) { Kind::Scout } else if civ_has(w.players[p].civ, Kind::Eagle) { Kind::Eagle } else { Kind::Militia }, (x + 5) * FP, (y + 1) * FP); }
             let breed = w.fauna.herd[0];
             for i in 0..breed.beast().unwrap().group { w.add_unit(p as u8, breed, (x + i) * FP, (y - 1) * FP); }
         }
         for a in wild { w.add_unit(NOBODY, a.kind, a.x * FP + FP / 2, a.y * FP + FP / 2); }
         w.game = w.wild_food();
         if setup.map == MapKind::Arena { w.fortify() }
+        w.set_up(&starts, setup.seed);
         w.census();
         for t in 0..teams { w.look(t as u8) }
         w
@@ -441,6 +474,8 @@ impl World {
             }
         }
         self.map.version += 1;
+        // Nobody buries a relic: it lies beside what was built.
+        for i in 0..self.relics.len() { let r = self.relics[i]; if r.by == 0 { (self.relics[i].x, self.relics[i].y) = self.nearest_open(r.x, r.y, crate::map::BEAST_DOM) } }
     }
 
     pub fn corner(&self, e: &Ent) -> (i32, i32) {
@@ -463,17 +498,23 @@ impl World {
     pub(crate) fn bury(&mut self, e: Ent, by: u8) {
         let i = e.id & 0xffff;
         self.free.push(i);
-        self.events.push(Event::Death { kind: e.kind, owner: e.owner, x: e.x, y: e.y, face: e.face });
+        if e.inside == 0 { self.events.push(Event::Death { kind: e.kind, owner: e.owner, x: e.x, y: e.y, face: e.face }) }
         if e.kind.is_building() {
             for t in self.footprint(&e) {
                 self.map.occ[t] = 0;
                 self.map.gate[t] = 0;
             }
             self.map.version += 1;
-            self.turn_out(&e);
-            for item in &e.prod { if let Item::Tech(t) = *item { self.players[e.owner as usize].pending &= !(1 << t) } }
+            for item in &e.prod { if let Item::Tech(t) = *item { self.players[e.owner as usize].pending.drop(t as usize) } }
         }
+        if e.kind.is_ship() { for &g in &e.guests { self.kill(g, by) } } else { self.turn_out(&e) }
+        self.let_fall(&e);
         if e.inside != 0 { if let Some(b) = self.get_mut(e.inside) { b.guests.retain(|g| *g != e.id) } }
+        let s = *self.stat(&e);
+        if s.blast > 0 && by != NOBODY {
+            let prof = Prof { atk: s.blast, home: 0, pierce: false, bonus: [(0, 0); 5], splash: 15, ..self.prof(&e) };
+            self.splash(&prof, e.x, e.y, 0);
+        }
         if by != NOBODY && e.owner != NOBODY && self.hostile(by, e.owner) {
             let cost = self.players[e.owner as usize].stats[e.kind as usize].cost;
             let v: i32 = cost.iter().sum();
@@ -506,7 +547,7 @@ impl World {
     /// Whose ground this is, if it is friendly to `p`, and how much of that player's home bonus counts for `p` there.
     pub fn home(&self, p: u8, x: i32, y: i32) -> Option<(&Eco, i32)> {
         let o = self.control[self.map.tile_at(x, y)].checked_sub(1)?;
-        if o == p { Some((&self.players[o as usize].eco, 100)) } else if !self.hostile(p, o) { { let h = &self.players[o as usize].eco; Some((h, h.home_share)) } } else { None }
+        if o == p { Some((&self.players[o as usize].eco, 100)) } else if !self.hostile(p, o) { let (h, us) = (&self.players[o as usize].eco, &self.players[p as usize]); Some((h, if us.eco.concord > 0 && us.hosts >> o & 1 == 1 { h.home_share.max(100) } else { h.home_share })) } else { None }
     }
 
     /// The ally whose guest `p` is here.
@@ -526,8 +567,8 @@ impl World {
     /// Applies a finished technology and the health it adds to living units.
     pub fn grant(&mut self, p: u8, tech: usize) {
         let pl = &mut self.players[p as usize];
-        pl.done |= 1 << tech;
-        pl.pending &= !(1 << tech);
+        pl.done.add(tech);
+        pl.pending.drop(tech);
         if tech < 3 { pl.age = pl.age.max(tech as u8 + 1) }
         let old = pl.stats;
         (pl.stats, pl.eco) = derive_among(pl.civ, &pl.allies, pl.age, pl.done, pl.boost);
@@ -537,23 +578,25 @@ impl World {
         }
     }
 
-    pub fn nearest_open(&self, x: i32, y: i32, dom: u8) -> (i32, i32) {
+    pub fn nearest_open(&self, x: i32, y: i32, dom: u8) -> (i32, i32) { self.nearest_within(x, y, dom, self.map.n).unwrap_or((x, y)) }
+    /// The same, looking no farther than some tiles.
+    pub fn nearest_within(&self, x: i32, y: i32, dom: u8, reach: i32) -> Option<(i32, i32)> {
         let t = self.map.tile_at(x, y);
-        if self.map.open(t, dom) { return (x, y) }
+        if self.map.open(t, dom) { return Some((x, y)) }
         let (cx, cy) = self.map.xy(t);
-        for r in 1..self.map.n {
+        (1..=reach).find_map(|r| {
             let mut best = (i32::MAX, 0, 0);
             for ty in cy - r..=cy + r {
-                for tx in cx - r..=cx + r {
-                    if (tx - cx).abs().max((ty - cy).abs()) != r || !self.map.inside(tx, ty) || !self.map.open(self.map.idx(tx, ty), dom) { continue }
+                // Between the first and the last row only the ends belong to the ring.
+                for tx in (cx - r..=cx + r).step_by(if (ty - cy).abs() == r { 1 } else { 2 * r as usize }) {
+                    if !self.map.inside(tx, ty) || !self.map.open(self.map.idx(tx, ty), dom) { continue }
                     let (px, py) = (tx * FP + FP / 2, ty * FP + FP / 2);
                     let d = dist(px - x, py - y);
                     if d < best.0 { best = (d, px, py) }
                 }
             }
-            if best.0 != i32::MAX { return (best.1, best.2) }
-        }
-        (x, y)
+            (best.0 != i32::MAX).then_some((best.1, best.2))
+        })
     }
 
     /// Recounts units, buildings and housing.
@@ -562,18 +605,28 @@ impl World {
         self.depots.iter_mut().for_each(Vec::clear);
         let mut pop = vec![0; self.players.len()];
         let mut cap = vec![0; self.players.len()];
+        let mut hosts = vec![0u32; self.players.len()];
         for e in self.ents.iter().flatten() {
             let p = e.owner as usize;
             if !e.done || e.owner == NOBODY { continue }
             self.counts[p][e.kind as usize] += 1;
-            if matches!(e.kind, Kind::TownCenter | Kind::Mill | Kind::LumberCamp | Kind::MiningCamp | Kind::Dock | Kind::Camp) { self.depots[p].push(e.id) }
+            if matches!(e.kind, Kind::TownCenter | Kind::Mill | Kind::LumberCamp | Kind::MiningCamp | Kind::Dock | Kind::Camp | Kind::Caravanserai) { self.depots[p].push(e.id) }
             if !e.kind.is_building() && !e.kind.is_livestock() && e.lodged <= self.tick { pop[p] += 1 }
+            if e.kind == Kind::TradingPost { pop[p] += POST_POP }
+            if e.kind == Kind::Embassy && e.host > 0 { hosts[p] |= 1 << (e.host - 1) }
             cap[p] += match e.kind { Kind::House => 5, Kind::TownCenter => 10, Kind::Castle => 20, Kind::Camp => self.players[p].eco.refuge, _ => 0 };
             if e.prog > 0 && matches!(e.prod.front(), Some(Item::Unit(k)) if !k.is_livestock()) { pop[p] += 1 }
         }
+        for p in 0..hosts.len() {
+            self.players[p].hosts = hosts[p];
+            self.players[p].taught = (0..TECHS.len()).filter(|&i| self.players[p].eco.learn > 0 && (0..hosts.len()).any(|q| hosts[p] >> q & 1 == 1 && self.players[q].done.has(i))).collect();
+        }
+        let folk: Vec<i32> = (0..self.players.len()).map(|p| (0..self.players.len()).filter(|&q| self.hostile(p as u8, q as u8)).map(|q| self.counts[q][Kind::Villager as usize]).sum()).collect();
         for (i, p) in self.players.iter_mut().enumerate() {
+            if !p.pending.has(SPIES) { p.spy_fee = 200 * folk[i].max(1) }
             p.pop = pop[i];
             p.cap = cap[i].min(self.pop_limit);
+            p.settled |= self.counts[i][Kind::TownCenter as usize] > 0;
             // Guests cannot house an army.
             if p.fled && self.counts[i][Kind::TownCenter as usize] == 0 { p.cap = p.cap.min(p.eco.refuge) }
         }
@@ -601,7 +654,7 @@ impl World {
         self.land_shots();
         let teams = self.vis.len() as u32;
         for t in 0..teams { if self.tick % 6 == t % 6 { self.look(t as u8) } }
-        if self.tick % GSEC as u32 == 0 { self.market_tick(); self.nature() }
+        if self.tick % GSEC as u32 == 0 { self.market_tick(); self.nature(); self.tithe() }
         if self.tick % (2 * GSEC as u32) == 0 { self.survey() }
         if self.tick % 64 == 0 { self.nav.prune(self.tick) }
         if self.tick % 20 == 0 { self.judge() }
@@ -624,9 +677,11 @@ impl World {
         let mut v = std::mem::take(&mut self.vis[team as usize]);
         for c in v.iter_mut() { if *c == 2 { *c = 1 } }
         let n = self.map.n;
+        // Spies lend the eyes of everybody on the other sides.
+        let spy = self.players.iter().any(|p| p.team == team && p.alive && p.eco.spy > 0);
         for e in self.ents.iter().flatten() {
             let Some(pl) = self.players.get(e.owner as usize) else { continue };
-            if pl.team != team || e.inside != 0 { continue }
+            if pl.team != team && !spy || e.inside != 0 { continue }
             let t = self.map.tile_at(e.x, e.y);
             let mut r = if e.done { pl.stats[e.kind as usize].los } else { 1 };
             if self.map.high(t) >= 10 { r += 2 }
@@ -640,6 +695,7 @@ impl World {
         for e in self.ents.iter_mut().flatten() {
             if (e.kind.is_building() || e.owner == NOBODY) && e.seen >> team & 1 == 0 && v[self.map.tile_at(e.x, e.y)] == 2 { e.seen |= 1 << team }
         }
+        for r in self.relics.iter_mut().filter(|r| r.by == 0) { if v[self.map.tile_at(r.x, r.y)] == 2 { r.seen |= 1 << team } }
         self.vis[team as usize] = v;
     }
 
@@ -691,6 +747,7 @@ impl World {
         for e in self.ents.iter().flatten() {
             if !e.kind.is_building() || !e.done { continue }
             let r = influence(e.kind);
+            let r = if r > 2 { r + self.players[e.owner as usize].eco.claim } else { r };
             let (cx, cy) = (e.x / FP, e.y / FP);
             for y in (cy - r).max(0)..=(cy + r).min(n - 1) {
                 for x in (cx - r).max(0)..=(cx + r).min(n - 1) {
@@ -722,9 +779,11 @@ impl World {
         if self.over.is_some() { return }
         for p in 0..self.players.len() as u8 {
             if !self.players[p as usize].alive { continue }
-            let town = self.iter().any(|e| e.owner == p && matches!(e.kind, Kind::TownCenter | Kind::Barracks | Kind::ArcheryRange | Kind::Stable | Kind::SiegeWorkshop | Kind::Castle | Kind::Dock));
-            if town || self.flee(p) { continue }
-            if !self.iter().any(|e| e.owner == p && matches!(e.kind, Kind::Villager | Kind::Camp)) { self.defeat(p) }
+            let town = self.iter().any(|e| e.owner == p && matches!(e.kind, Kind::TownCenter | Kind::Barracks | Kind::ArcheryRange | Kind::Stable | Kind::SiegeWorkshop | Kind::Castle | Kind::Stronghold | Kind::Dock));
+            if self.rules.victory == Victory::Regicide && !self.iter().any(|e| e.owner == p && e.kind == Kind::King) { self.defeat(p); continue }
+            let folk = self.iter().any(|e| e.owner == p && matches!(e.kind, Kind::Villager | Kind::Camp));
+            if town || folk && !self.players[p as usize].settled || self.flee(p) { continue }
+            if !folk { self.defeat(p) }
         }
         // Guests hold out only as long as somebody on their side still has a town.
         for p in 0..self.players.len() as u8 {
@@ -733,7 +792,7 @@ impl World {
         let mut left: Vec<u8> = self.players.iter().filter(|p| p.alive).map(|p| p.team).collect();
         left.sort_unstable();
         left.dedup();
-        if left.len() == 1 && self.vis.len() > 1 { self.over = Some(left[0]) }
+        if left.len() == 1 && self.vis.len() > 1 { (self.over, self.won) = (Some(left[0]), if self.rules.victory == Victory::Regicide { How::Regicide } else { How::Conquest }) } else { self.tally() }
     }
 
     /// Fingerprint for detecting machines that have drifted apart.
@@ -747,6 +806,8 @@ impl World {
         }
         for p in &self.players { p.res.iter().for_each(|r| mix(*r as i64)) }
         self.market.price.iter().for_each(|r| mix(*r as i64));
+        for r in &self.relics { for v in [r.x, r.y, r.by as i32] { mix(v as i64) } }
+        for c in &self.clocks { mix(c.ends as i64) }
         h
     }
 }

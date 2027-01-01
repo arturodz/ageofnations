@@ -1,5 +1,5 @@
 //! Everything a player can ask for, and the checks that make asking safe.
-use crate::{data::*, garrison::admits, map::*, units::body, world::*};
+use crate::{data::*, garrison::admits, map::*, units::body, victory::Victory, world::*};
 use serde::{Deserialize, Serialize};
 
 /// Stockpile index, FOOD..=STONE.
@@ -17,7 +17,7 @@ pub enum Act {
     Stance(Stance),
     /// Melee soldiers take villagers captive instead of killing them.
     Capture(bool),
-    /// Go inside one of the player's own buildings.
+    /// Go inside one of the player's own buildings, or aboard a ship, which comes to the shore for it.
     Enter(u32),
     /// Go back and forth between here and a point, fighting whatever turns up; `side` shifts the whole beat, for one block of a huge army.
     Patrol { x: i32, y: i32, side: i32 },
@@ -25,6 +25,10 @@ pub enum Act {
     Form(Shape),
     /// Everybody runs away from the middle of the group, out from under whatever is coming down on it.
     Scatter,
+    /// Ships sail to the shore nearest to a point and let everybody off there.
+    Unload { x: i32, y: i32 },
+    /// Monks take up the relic of this number and bring it to a monastery.
+    Relic(u8),
 }
 
 /// Strategic guidance for a computer player, issued by the LLM layer. Percent weights; 0 means "decide yourself".
@@ -68,7 +72,7 @@ pub enum Command {
     Gate { ids: Vec<u32>, kind: Kind, dir: u8, x: i32, y: i32, queued: bool },
     /// Keeps gates shut for everyone, or lets them open for friends again.
     Lock { ids: Vec<u32>, on: bool },
-    /// Lets one unit out of a building, or everybody if `who` is 0.
+    /// Lets one unit out of a building or off a ship by the shore, or everybody if `who` is 0.
     Release { at: u32, who: u32 },
     /// Calls villagers into shelter, or sends them back to work.
     Bell(bool),
@@ -98,7 +102,7 @@ impl World {
                 for _ in 0..n.min(15) {
                     let Some(e) = self.own_building(p, at) else { return };
                     let pl = &self.players[p as usize];
-                    if kind.is_building() || !trains(e.kind).contains(&kind) || !self.may_train(p, kind) || pl.stats[kind as usize].age > pl.age || e.prod.len() >= 15 { return }
+                    if kind.is_building() || !trains(e.kind).contains(&kind) || !self.may_train(p, kind) || self.early(p, kind) || e.prod.len() >= 15 { return }
                     let cost = pl.stats[kind as usize].cost;
                     if !self.pay(p, cost) { return }
                     self.get_mut(at).unwrap().prod.push_back(Item::Unit(kind));
@@ -108,7 +112,7 @@ impl World {
                 let Some(e) = self.own_building(p, at) else { return };
                 if (tech as usize) < TECHS.len() && TECHS[tech as usize].at == e.kind && e.prod.len() < 15 && self.can_research(p, tech as usize) && self.pay(p, self.players[p as usize].price(tech as usize)) {
                     if self.players[p as usize].price(tech as usize) == [0; 4] { self.players[p as usize].gift = Some(tech) }
-                    self.players[p as usize].pending |= 1 << tech;
+                    self.players[p as usize].pending.add(tech as usize);
                     self.get_mut(at).unwrap().prod.push_back(Item::Tech(tech));
                 }
             }
@@ -137,6 +141,7 @@ impl World {
             Command::Delete { ids } => {
                 for id in self.mine(p, &ids) {
                     let e = self.get(id).unwrap();
+                    if e.kind == Kind::King { continue }
                     // Unfinished work gives back what has not been built yet.
                     if e.kind.is_building() && !e.done {
                         let (left, all) = (e.need - e.work, e.need.max(1));
@@ -155,6 +160,7 @@ impl World {
                 let n = n.min(self.players[p as usize].res[r]);
                 if n > 0 {
                     self.players[p as usize].res[r] -= n;
+                    let n = n * (100 - self.players[p as usize].eco.toll) / 100;
                     self.players[to].res[r] += n;
                     self.events.push(Event::Tribute { from: p, to: to as u8, res, amount: n });
                 }
@@ -182,7 +188,12 @@ impl World {
                 }
             }
             Command::Lock { ids, on } => { let ids = self.mine(p, &ids); self.lock(&ids, on) }
-            Command::Release { at, who } => if self.own_building(p, at).is_some() { self.release(at, who) },
+            Command::Release { at, who } => if self.get(at).is_some_and(|e| e.owner == p && !e.kind.is_ship()) { self.release(at, who) } else if self.get(at).is_some_and(|e| e.owner == p) {
+                let slot = (at & 0xffff) as usize;
+                let mut ship = self.ents[slot].take().unwrap();
+                self.disembark(&mut ship, who);
+                self.ents[slot] = Some(ship);
+            },
             Command::Bell(on) => self.ring(p, on),
         }
     }
@@ -202,9 +213,8 @@ impl World {
 
     pub fn can_research(&self, p: u8, i: usize) -> bool {
         let (pl, t) = (&self.players[p as usize], &TECHS[i]);
-        let taken = pl.done | pl.pending;
-        if taken >> i & 1 == 1 || !civ_tech(pl.civ, i) { return false }
-        if t.req.is_some_and(|r| pl.done >> r & 1 == 0) { return false }
+        if pl.done.has(i) || pl.pending.has(i) || !civ_tech(pl.civ, i) { return false }
+        if t.req.is_some_and(|r| !pl.done.has(r as usize)) { return false }
         if i < 3 { return pl.age as usize == i && self.age_buildings(p) >= 2 }
         pl.age >= t.age
     }
@@ -235,7 +245,7 @@ impl World {
     }
     pub fn can_deep_mine(&self, p: u8, at: u32) -> bool {
         self.own_building(p, at).is_some_and(|e| e.kind == Kind::MiningCamp && !e.prod.contains(&Item::DeepMine))
-            && self.players[p as usize].done >> DEEP_MINING & 1 == 1
+            && self.players[p as usize].done.has(DEEP_MINING)
             && !self.deep_seams(at).is_empty()
     }
 
@@ -254,7 +264,7 @@ impl World {
             Item::Unit(k) => self.players[p as usize].stats[k as usize].cost,
             Item::Tech(t) => {
                 let pl = &mut self.players[p as usize];
-                pl.pending &= !(1 << t);
+                pl.pending.drop(t as usize);
                 if pl.gift == Some(t) { pl.gift = None; [0; 4] } else { pl.full_price(t as usize) }
             }
             Item::DeepMine => DEEP_COST,
@@ -262,10 +272,10 @@ impl World {
         for r in 0..4 { self.players[p as usize].res[r] += cost[r] }
     }
 
-    /// Whether a player has to reach a later age for this. Whoever has lost the last town center may found a new one at any time.
+    /// Whether a player has to reach a later age or learn something first for this. Whoever has lost the last town center may found a new one at any time.
     pub fn early(&self, p: u8, k: Kind) -> bool {
         let pl = &self.players[p as usize];
-        pl.stats[k as usize].age > pl.age && !(k == Kind::TownCenter && self.count(p, k) == 0)
+        k == Kind::Wonder && self.rules.victory != Victory::Standard || (pl.stats[k as usize].age > pl.age || key(k).is_some_and(|t| !pl.done.has(t))) && !(k == Kind::TownCenter && self.count(p, k) == 0)
     }
 
     /// Whether a building fits with its top corner at tile (x, y).
@@ -277,6 +287,10 @@ impl World {
         // Before adding the size: an order from the network may hold any number.
         if x.max(y) >= self.map.n { return false }
         if kind == Kind::Embassy && self.host(p, x, y).is_none() { return false }
+        // No fort at somebody's door to open fire the moment the truce ends.
+        if self.map.inside(x, y) && self.control[self.map.idx(x, y)].checked_sub(1).is_some_and(|o| self.peace(p, o)) { return false }
+        // Its people need room like everybody else, under the limit as well.
+        if kind == Kind::TradingPost && pl.pop + POST_POP > self.pop_limit { return false }
         let (mut water, mut land) = (0, 0);
         for ty in y..y + size {
             for tx in x..x + size {
@@ -297,6 +311,7 @@ impl World {
         let host = if kind == Kind::Embassy { self.host(p, x, y) } else { None };
         let id = self.add_building(p, kind, x, y, false);
         self.get_mut(id).unwrap().host = host.map_or(0, |q| q + 1);
+        if kind == Kind::Wonder { let (x, y) = (self.get(id).unwrap().x, self.get(id).unwrap().y); self.events.push(Event::Wonder { owner: p, x, y }) }
         Some(id)
     }
 
@@ -332,10 +347,23 @@ impl World {
                 }
             }
             Act::Enter(b) => {
-                let Some(kind) = self.own_building(p, b).map(|b| b.kind) else { return };
+                let Some(kind) = self.get(b).filter(|e| e.owner == p && e.done).map(|b| b.kind) else { return };
+                if kind.is_ship() { return self.embark(&units, b, queued) }
                 for id in units {
                     let e = self.get(id).unwrap();
-                    if admits(kind, e.kind) && e.captive == 0 { self.give(id, Order::Enter(b), queued) }
+                    // A monk with a relic has no business anywhere but in a monastery.
+                    if if self.carries(id) { kind == Kind::Monastery } else { admits(kind, e.kind) && e.captive == 0 } { self.give(id, Order::Enter(b), queued) }
+                }
+            }
+            Act::Unload { x, y } => {
+                let lim = self.map.n * FP - 1;
+                let mut taken = vec![];
+                for id in units {
+                    let e = self.get(id).unwrap();
+                    if !e.kind.is_ship() || self.room(e) == 0 { continue }
+                    let Some((x, y)) = self.berth((e.x, e.y), self.players[p as usize].team, (x.clamp(0, lim), y.clamp(0, lim)), 8, &taken) else { continue };
+                    taken.push((x, y));
+                    self.give(id, Order::Land { x, y }, queued);
                 }
             }
             Act::Patrol { x, y, side } => {
@@ -388,19 +416,29 @@ impl World {
                     if !queued { self.get_mut(id).unwrap().post = post as u32 }
                 }
             }
+            Act::Relic(i) => {
+                let Some(r) = self.relics.get(i as usize).copied().filter(|r| r.by == 0 && r.seen >> self.players[p as usize].team & 1 == 1) else { return };
+                let (monks, escorts): (Vec<u32>, Vec<u32>) = units.into_iter().partition(|&u| self.get(u).unwrap().kind == Kind::Monk);
+                for u in monks { self.give(u, Order::Fetch(i), queued) }
+                self.march(&escorts, r.x, r.y, 0, 0, false, 0, queued);
+            }
             Act::Target(id) => {
                 let Some(t) = self.get(id) else { return };
                 let (owner, kind, done, tx, ty) = (t.owner, t.kind, t.done, t.x, t.y);
                 let (food, dead) = (self.edible(p, t), t.hp <= 0);
-                let hostile = self.hostile(p, owner);
+                let (hostile, keeps) = (self.hostile(p, owner) && !self.peace(p, owner), self.keeps(p, t));
                 let mut escorts = vec![];
                 for u in units {
                     let k = self.get(u).unwrap().kind;
                     if food && k == Kind::Villager {
                         self.give(u, Order::Butcher(id), queued);
+                    } else if keeps && self.carries(u) {
+                        self.give(u, Order::Enter(id), queued);
                     } else if hostile && !dead {
-                        if k == Kind::Monk && owner == NOBODY { continue }
-                        if self.players[p as usize].stats[k as usize].atk > 0 || k == Kind::Monk { self.give(u, Order::Attack(id), queued) }
+                        if k == Kind::Monk && !self.converts(p, self.get(id).unwrap()) { continue }
+                        if self.players[p as usize].stats[k as usize].atk > 0 || k == Kind::Monk || k == Kind::SiegeTower && kind.is_wall() { self.give(u, Order::Attack(id), queued) }
+                    } else if owner == p && kind == Kind::SiegeTower && admits(kind, k) && self.get(u).unwrap().captive == 0 {
+                        self.give(u, Order::Enter(id), queued);
                     } else if k == Kind::Villager && kind.is_building() {
                         let carrying = self.get(u).unwrap().carry > 0 && takes(kind, stock_of(self.get(u).unwrap().carry_res));
                         if owner == p && done && kind == Kind::Farm { self.give(u, Order::Farm(id), queued) }
@@ -430,7 +468,14 @@ impl World {
     fn march(&mut self, ids: &[u32], x: i32, y: i32, fx: i32, fy: i32, attack: bool, width: i32, queued: bool) {
         let Some((sx, sy)) = self.middle(ids) else { return };
         let lim = self.map.n * FP - 1;
-        let (x, y) = (x.clamp(0, lim), y.clamp(0, lim));
+        let (mut x, mut y) = (x.clamp(0, lim), y.clamp(0, lim));
+        // Onto a building means before it, on the side we come from. Ships go to the nearest water.
+        let dom = self.dom(self.get(ids[0]).unwrap());
+        if dom != SHIP_DOM && !self.map.open(self.map.tile_at(x, y), dom) {
+            let far = dist(sx - x, sy - y).max(1) as i64;
+            let on = |k: i64| (x + ((sx - x) as i64 * k / far) as i32, y + ((sy - y) as i64 * k / far) as i32);
+            (x, y) = (1..=16.min(far / (FP as i64 / 2))).map(|k| on(k * FP as i64 / 2)).find(|&(x, y)| self.map.open(self.map.tile_at(x, y), dom)).unwrap_or_else(|| self.nearest_open(x, y, dom));
+        }
         let n = ids.len() as i64;
         let set = fx != 0 || fy != 0;
         let (mut fx, mut fy) = if set { (fx.clamp(-1 << 20, 1 << 20), fy.clamp(-1 << 20, 1 << 20)) } else { (x - sx, y - sy) };

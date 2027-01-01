@@ -7,6 +7,9 @@ use std::collections::HashSet;
 pub const WALK: &str = "i_flag";
 pub const FIGHT: &str = "i_attack";
 pub const TRADE: &str = "i_trade";
+pub const ABOARD: &str = "i_pop";
+pub const ASHORE: &str = "i_back";
+pub const RELIC: &str = "i_cross_hand";
 
 /// A place on somebody's way: where, the icon that says what for, and its colour.
 type Stop = (Vec2, &'static str, Color);
@@ -41,8 +44,10 @@ fn stop(w: &World, me: u8, o: &Order) -> Option<Stop> {
         Order::Build(id) => of(id, "i_build")?,
         Order::DropOff(id) => of(id, "i_barrow")?,
         Order::Butcher(id) => of(id, "i_food")?,
-        Order::Enter(id) => of(id, WALK)?,
+        Order::Enter(id) => of(id, if w.get(id).is_some_and(|b| b.kind.is_ship()) { ABOARD } else { WALK })?,
+        Order::Land { x, y } => (x, y, ASHORE),
         Order::Trade { home, far, back } => of(if back { home } else { far }, TRADE)?,
+        Order::Fetch(i) => { let r = w.relics.get(i as usize)?; (r.x, r.y, RELIC) }
         Order::Idle => return None,
     };
     Some((vec2(x as f32, y as f32) / FP as f32, icon, tint(icon)))
@@ -94,9 +99,30 @@ pub fn draw(art: &mut Art, v: &View, w: &World, me: u8, sel: &HashSet<u32>) {
             // Ways that share a stop share its sign.
             if !screen.contains(p) || seen.contains(&(to, i)) { continue }
             seen.push((to, i));
-            art.ring(p, 9.0, 2.0, Color { a: 0.95, ..c });
+            let t = w.map.idx(to.x as i32, to.y as i32);
+            if gathers(w.map.res[t]) && icon == goods(w.map.res[t]) { plot(art, v, w, t, c) } else { art.ring(p, 9.0, 2.0, Color { a: 0.95, ..c }) }
             sign(art, p - vec2(0.0, 24.0), icon, c, 1.0, (r.len() > 1).then_some(i + 1));
         }
+    }
+}
+
+/// What villagers and fishing ships can be sent to gather.
+pub fn gathers(r: u8) -> bool { !matches!(r, R_NONE | R_ROCK | R_CLIFF) }
+
+/// The outline of one tile, over whatever grows on it.
+pub fn plot(art: &mut Art, v: &View, w: &World, t: usize, c: Color) {
+    let (x, y) = w.map.xy(t);
+    let q = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(a, b)| v.cam.project(&w.map, (x + a) as f32, (y + b) as f32));
+    for (wide, c) in [(6.0, Color::new(0.0, 0.0, 0.0, 0.5 * c.a)), (3.0, c)] { for i in 0..4 { art.line(q[i], q[(i + 1) % 4], wide, c) } }
+}
+
+/// The tree, seam, bush or shoal under the cursor or selected: its outline and, if somebody could be sent there, the job.
+pub fn goal(art: &mut Art, v: &View, w: &World, t: usize, picked: bool, job: bool) {
+    plot(art, v, w, t, Color { a: if picked || job { 0.95 } else { 0.6 }, ..if job { GOLD_C } else { WHITE } });
+    if job {
+        let (x, y) = w.map.xy(t);
+        let p = v.cam.project(&w.map, x as f32 + 0.5, y as f32 + 0.5) - vec2(0.0, 30.0 + 40.0 * v.cam.zoom);
+        sign(art, p, goods(w.map.res[t]), GOLD_C, 1.0, None);
     }
 }
 
@@ -124,9 +150,11 @@ pub fn words(w: &World, me: u8, e: &Ent) -> (String, Color) {
     let s = match e.order {
         _ if e.returning => format!("Bringing {} in", ["food", "wood", "gold", "stone"][stock_of(e.carry_res)]),
         Order::Idle | Order::Go { .. } if e.target != 0 => format!("Fighting: {}", name(e.target)),
+        Order::Idle if w.carries(e.id) => return ("Carries a relic: right-click a monastery".into(), GOLD_C),
         Order::Idle => return if e.kind == Kind::Villager { ("Idle: right-click something to work on".into(), BAD) } else { ("Waiting for orders".into(), DIM) },
         Order::Go { .. } if e.patrol => "On patrol".into(),
         Order::Go { attack, .. } => if attack { "Marching to attack" } else { "On the way" }.into(),
+        Order::Attack(id) if e.kind == Kind::SiegeTower => format!("Going over: {}", name(id)),
         Order::Attack(id) => format!("Attacking: {}", name(id)),
         Order::Gather { r, .. } => match r { R_TREE => "Cutting wood", R_GOLD => "Mining gold", R_STONE => "Mining stone", R_BERRY => "Picking berries", R_FISH => "Fishing", _ => "Hunting" }.into(),
         Order::Farm(_) => "Farming".into(),
@@ -134,7 +162,12 @@ pub fn words(w: &World, me: u8, e: &Ent) -> (String, Color) {
         Order::Build(id) => format!("{}: {}", if w.get(id).is_some_and(|b| b.done) { "Repairing" } else { "Building" }, name(id)),
         Order::DropOff(_) => "Bringing goods in".into(),
         Order::Butcher(_) => "Butchering".into(),
+        Order::Enter(id) if w.get(id).is_some_and(|b| b.kind.is_ship()) => "Going aboard".into(),
+        Order::Enter(id) if w.get(id).is_some_and(|b| !b.kind.is_building()) => "Going on board".into(),
+        Order::Fetch(_) => "Fetching a relic".into(),
+        Order::Enter(id) if w.carries(e.id) => format!("Carrying a relic to: {}", name(id)),
         Order::Enter(id) => format!("Taking shelter: {}", name(id)),
+        Order::Land { .. } => "Sailing to land the passengers".into(),
         Order::Trade { home, far, .. } => match (w.get(home), w.get(far)) { (Some(a), Some(b)) => format!("Trading: {} gold a trip", w.worth(me, a, b)), _ => "Looking for a market".into() },
     };
     let c = if e.target != 0 || matches!(e.order, Order::Attack(_)) { BAD } else { GOOD };
@@ -146,7 +179,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_route_lists_every_stop_and_hides_lost_targets() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let id = w.iter().find(|e| e.owner == 0 && e.kind == Kind::Villager).unwrap().id;
         let foe = w.iter().find(|e| e.owner == 1 && e.kind == Kind::Villager).unwrap().id;
         let tree = w.map.res.iter().position(|r| *r == R_TREE).unwrap();

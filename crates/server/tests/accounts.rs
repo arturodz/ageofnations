@@ -50,7 +50,7 @@ fn accounts_ratings_and_restarts() {
     assert_eq!(enter(&mut b, "Nobody", word("wrong horse"), false), "Wrong name or password.");
     assert_eq!(enter(&mut b, "Bob", word("battery staple"), true), "");
     // A ranked match, which Ann wins.
-    for c in [&mut a, &mut b] { c.ask(LobbyReq::Quick { mode: Mode::Duel, civ: 0 }) }
+    for c in [&mut a, &mut b] { c.ask(LobbyReq::Quick { mode: Mode::Duel, civ: 0, bans: 0 }) }
     until(&mut [&mut a, &mut b], |c| c.iter().all(|c| c.in_game()));
     let ann = a.room.as_ref().unwrap();
     assert_eq!(ann.seats[ann.me as usize].name, "Ann");
@@ -71,6 +71,9 @@ fn accounts_ratings_and_restarts() {
     assert_eq!(enter(&mut d, "Bob", word("battery staple"), false), "");
     until(&mut [&mut d], |c| c[0].rating == 980 && !c[0].top.is_empty());
     assert_eq!(d.top, [Best { name: "Ann".into(), rating: 1020, games: 1 }, Best { name: "Bob".into(), rating: 980, games: 1 }]);
+    assert_eq!((d.top_all, d.top_mine), (2, 2));
+    d.page(1);
+    until(&mut [&mut d], |c| c[0].top.len() == 1 && c[0].top[0].name == "Bob");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

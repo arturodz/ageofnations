@@ -1,33 +1,35 @@
 //! Pages of units as `spritegen pack` presses them: blocks of 4 x 4 pixels that graphics cards read as they are (BC3, colours
-//! times alpha), at full and at half size. They take a quarter of the memory of plain pixels.
+//! times alpha), at full, half and quarter size. They take a quarter of the memory of plain pixels.
 use crate::art::open;
 use macroquad::{miniquad::{gl::*, RawId, TextureId}, prelude::*};
 
 const BC3: u32 = 0x83F3;
 
-/// A page in memory: pixels across and down, and the blocks at full and at half size.
+/// A page in memory: pixels across and down, and the blocks at full, half and quarter size (the last only as read from a file).
 #[derive(Default)]
-pub struct Page { pub w: usize, pub h: usize, pub blocks: [Vec<u8>; 2] }
+pub struct Page { pub w: usize, pub h: usize, pub blocks: [Vec<u8>; 3] }
 impl Page {
-    pub fn new(w: usize, h: usize) -> Page { Page { w, h, blocks: [vec![0; w * h], vec![0; w * h / 4]] } }
+    pub fn new(w: usize, h: usize) -> Page { Page { w, h, blocks: [vec![0; w * h], vec![0; w * h / 4], vec![]] } }
     /// `index` is the text that goes with the picture; its first line has the size.
     pub fn read(file: &str, index: &str) -> Page {
         let size: Vec<usize> = index.lines().next().unwrap_or("").split(' ').filter_map(|v| v.parse().ok()).collect();
         let [w, h] = size[..] else { panic!("{file}: no size") };
         let mut page = Page::new(w, h);
+        page.blocks[2] = vec![0; w * h / 16];
         let from = open(file).bytes;
         let n = page.blocks.iter().map(|b| b.len()).sum::<usize>() / 16;
         assert!(from.len() >= n * 16, "{file} is too short");
-        let (full, half) = page.blocks.split_at_mut(1);
-        for (b, to) in full[0].chunks_exact_mut(16).chain(half[0].chunks_exact_mut(16)).enumerate() {
+        for (b, to) in page.blocks.iter_mut().flat_map(|b| b.chunks_exact_mut(16)).enumerate() {
             // Alike parts of all blocks lie together in the file, which makes it smaller.
             for (at, k) in [(0, 2), (2, 6), (8, 4), (12, 4)] { to[at..at + k].copy_from_slice(&from[n * at + b * k..][..k]) }
         }
         page
     }
+    /// The same at half the size.
+    pub fn small(self) -> Page { let [_, half, quarter] = self.blocks; Page { w: self.w / 2, h: self.h / 2, blocks: [half, quarter, vec![]] } }
     /// Lays another page down at `(x, y)`, all of them multiples of 8.
     pub fn lay(&mut self, p: &Page, (x, y): (usize, usize)) {
-        for (k, (to, from)) in self.blocks.iter_mut().zip(&p.blocks).enumerate() {
+        for (k, (to, from)) in self.blocks.iter_mut().zip(&p.blocks).take(2).enumerate() {
             // A row of blocks is four rows of pixels at one byte each.
             let (across, row) = ((self.w >> k) * 4, (p.w >> k) * 4);
             for (i, r) in from.chunks_exact(row).enumerate() { let at = ((y >> k) / 4 + i) * across + (x >> k) * 4; to[at..at + row].copy_from_slice(r) }

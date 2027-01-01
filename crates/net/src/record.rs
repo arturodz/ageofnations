@@ -52,7 +52,7 @@ fn head(b: &[u8]) -> Result<(Head, &[u8]), &'static str> {
     let (mut h, rest) = postcard::take_from_bytes::<Head>(&b[FRONT..]).map_err(|_| DAMAGED)?;
     let seats = &h.setup.seats;
     let fine = (2..=MAX_SEATS).contains(&seats.len()) && h.names.len() == seats.len() && (h.me as usize) < seats.len() && h.ticks <= MAX_TICKS
-        && (50..=MAX_POP as u16).contains(&h.setup.pop) && seats.iter().all(|s| (s.civ as usize) < CIVS.len() && (s.team as usize) < MAX_SEATS && s.ai <= 3);
+        && (50..=MAX_POP as u16).contains(&h.setup.pop) && h.setup.rules.valid() && seats.iter().all(|s| (s.civ as usize) < CIVS.len() && (s.team as usize) < MAX_SEATS && s.ai <= 3);
     if !fine { return Err(DAMAGED) }
     for n in &mut h.names { *n = clean(n, NAME) }
     Ok((h, rest))
@@ -101,7 +101,7 @@ mod tests {
     use sim::{Act, Kind, MapKind, Rng, Seat, Shape, Stance, FP};
 
     fn played(ticks: u32) -> (Head, Vec<Entry>, World) {
-        let setup = Setup { map: MapKind::Plains, size: Default::default(), seed: 5, pop: 200, seats: (0..3).map(|i| Seat { civ: i, team: i % 2, ai: [0, 2, 3][i as usize], boost: 0 }).collect() };
+        let setup = Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 5, pop: 200, seats: (0..3).map(|i| Seat { civ: i, team: i % 2, ai: [0, 2, 3][i as usize], boost: 0 }).collect() };
         let (mut w, mut log, mut r) = (World::new(&setup), vec![], Rng::new(1));
         while w.tick < ticks {
             let mut cmds = vec![];
@@ -172,6 +172,7 @@ mod tests {
         bad(&|h, _| h.setup.seats[0].team = 200);
         bad(&|h, _| h.setup.seats[0].civ = 99);
         bad(&|h, _| h.setup.pop = 60_000);
+        bad(&|h, _| h.setup.rules.start = sim::Start::Treaty(255));
         bad(&|h, _| h.me = 3);
         bad(&|h, _| h.ticks = u32::MAX);
         bad(&|h, _| { h.names.pop(); });
@@ -197,7 +198,7 @@ mod tests {
     #[test]
     #[ignore]
     fn an_hour_with_eight_players_loads_in_time() {
-        let setup = |seed| Setup { map: sim::MAP_KINDS[seed as usize % 3], size: Default::default(), seed, pop: 500, seats: (0..8).map(|i| Seat { civ: i, team: i % 4, ai: 3, boost: 0 }).collect() };
+        let setup = |seed| Setup { map: sim::MAP_KINDS[seed as usize % 3], size: Default::default(), rules: Default::default(), seed, pop: 500, seats: (0..8).map(|i| Seat { civ: i, team: i % 4, ai: 3, boost: 0 }).collect() };
         for seed in 1..=40 {
             let t = std::time::Instant::now();
             let mut w = World::new(&setup(seed));

@@ -17,7 +17,7 @@ impl World {
         let goal = goal.min(6 + (self.tick / 100) as i32 * [17, 24, 99][level] / 120);
         let ready = manner.ready.get(age as usize).map_or(999, |r| r * [80, 95, 100][level] / 100);
         let up_cost = if age < 3 { self.players[me].price(age as usize) } else { [0; 4] };
-        let saving = age < 3 && n_vil >= ready && self.age_buildings(p) >= 2 && self.players[me].pending & 7 == 0 && calm;
+        let saving = age < 3 && n_vil >= ready && self.age_buildings(p) >= 2 && (0..3).all(|i| !self.players[me].pending.has(i)) && calm;
         if saving {
             if let Some(tc) = sites.iter().find(|s| s.kind == TownCenter && s.done && s.queue == 0) { self.run(p, Command::Research { at: tc.id, tech: age }) }
         }
@@ -39,7 +39,7 @@ impl World {
         // With no bed left, whoever is worth less than the soldier the store could pay for stands in his way.
         ai.heir = if self.players[me].pop < self.pop_limit { 0 } else {
             let pl = &self.players[me];
-            let can = |k: Kind| t.has(maker(k)) > 0 && (0..4).all(|r| pl.res[r] >= pl.stats[k as usize].cost[r] * 5);
+            let can = |k: Kind| makers(k).any(|b| t.has(b) > 0) && (0..4).all(|r| pl.res[r] >= pl.stats[k as usize].cost[r] * 5);
             ai.levy.iter().filter(|k| can(**k)).map(|k| value(&pl.stats[*k as usize].cost)).max().unwrap_or(0)
         };
         if ai.heir > 0 && calm && self.due(ai, 200) {
@@ -47,6 +47,11 @@ impl World {
             extra.sort_unstable();
             extra.truncate((n_vil - goal).clamp(0, 5) as usize);
             ai.leavers.extend(t.boats.iter().copied().take(5).chain(extra.into_iter().map(|m| m.1)));
+        }
+        // An army that has to cross needs its ships more than hands without work.
+        if self.players[me].pop >= self.pop_limit && ai.host.berths > 0 && t.ferries.len() < 4 && self.due(ai, 200) {
+            let weak = t.army.iter().filter(|e| e.order == Order::Idle && !e.kind.is_ship()).min_by_key(|e| (self.price(e), e.id)).map(|e| e.id);
+            ai.leavers.extend(men.iter().filter(|m| m.order == Order::Idle).map(|m| m.id).chain(t.boats.iter().copied()).chain(weak).take(1))
         }
         // Villagers never wait for the price of a soldier.
         let brood = if n_vil < goal && !pressed { 50 * t.has(TownCenter) } else { 0 };
@@ -170,16 +175,16 @@ impl World {
             if let Some(at) = far { if sites.iter().filter(|s| s.kind == camp && !s.done).count() == 0 { wish.push((camp, at, 2)) } }
         }
         if t.any(Mill) == 0 && self.tick > 2400 { wish.push((Mill, home, 1)) }
+        let outpost = |k: Kind| sites.iter().find(|s| s.kind == k).map_or(home, |s| (s.x, s.y));
         let farms = t.any(Farm);
         // Hands that find nothing left to cut or mine go to the fields.
         let total = want[FOOD] + pick[WOOD] + pick[GOLD] + pick[STONE];
         let wild = men.iter().filter(|m| match m.order { Order::Gather { r, .. } => r == R_BERRY, Order::Butcher(a) => self.get(a).is_some_and(|a| a.owner == NOBODY), _ => false }).count() as i32;
         let farm_goal = want[FOOD] * n_vil / total.max(1) - wild - if t.any(Pasture) > 0 { 5 * t.any(Pasture) } else { 0 };
-        if !(urgent && self.players[me].res[FOOD] >= 300) && (farms_wanted || self.players[me].res[FOOD] < 300 && age > 0) && farms < farm_goal && sites.iter().filter(|s| s.kind == Farm && !s.done).count() < 4 { wish.push((Farm, home, 1)) }
+        if !(urgent && self.players[me].res[FOOD] >= 300) && (farms_wanted || self.players[me].res[FOOD] < 300 && age > 0) && farms < farm_goal && sites.iter().filter(|s| s.kind == Farm && !s.done).count() < 4 { wish.push((Farm, if self.players[me].eco.manor > 0 { outpost(Mill) } else { home }, 1)) }
         // Where the next soldiers come from.
         let mut yards: Vec<Kind> = vec![];
         for k in &ai.levy { let b = maker(*k); if !yards.contains(&b) { yards.push(b) } }
-        let outpost = |k: Kind| sites.iter().find(|s| s.kind == k).map_or(home, |s| (s.x, s.y));
         if n_vil >= 14 && t.any(Barracks) == 0 { wish.push((Barracks, home, 2)) }
         if ai.wet >= 5 && n_vil >= 16 && t.any(Dock) < if ai.course == Plan::Naval && age > 0 { 2 } else { 1 } && self.tick % 200 < 10 { wish.push((Dock, home, 2)) }
         if age >= 1 {
@@ -187,15 +192,31 @@ impl World {
             if let Some(k) = yards.iter().find(|&&k| t.any(k) == 0 && BASE[k as usize].age <= age) { wish.push((*k, home, 2)) }
             for k in [Blacksmith, Market] { if t.any(k) == 0 { wish.push((k, home, 2)) } }
             let towers = manner.towers + if ai.plan.defend { 2 } else { 0 };
-            if n_vil > 32 && t.any(Tower) < towers * age as i32 { wish.push((Tower, outpost(if t.any(Tower) % 2 == 0 { MiningCamp } else { LumberCamp }), 2)) }
+            // Whichever tower or small castle shoots most for its price.
+            let stats = &self.players[me].stats;
+            let fire = |k: Kind| { let s = &stats[k as usize]; s.atk * s.arrows * 1000 / s.reload.max(1) * 100 / value(&s.cost) };
+            let best = [Tower, BombardTower, Stronghold].into_iter().filter(|&k| civ_has(self.players[me].civ, k) && !self.early(p, k)).max_by_key(|&k| fire(k)).unwrap_or(Tower);
+            let have = t.any(Tower) + t.any(BombardTower) + t.any(Stronghold);
+            if n_vil > 32 && have < towers * age as i32 { wish.push((best, outpost(if have % 2 == 0 { MiningCamp } else { LumberCamp }), 2)) }
         }
         if expand && age < 2 { wish.push((TownCenter, home, 4)) }
         if age >= 2 {
             if expand { wish.push((TownCenter, outpost(LumberCamp), 4)) }
             if t.any(Castle) < 1 + (age as i32 - 2) { wish.push((Castle, home, 5)) }
             if n_vil > 40 && calm && self.due(ai, 400) { if let Some(at) = self.envoy(p, ai) { wish.push((Embassy, at, 2)) } }
-            if t.any(Monastery) == 0 && n_vil > 50 { wish.push((Monastery, home, 2)) }
+            if t.any(Monastery) == 0 && n_vil > if self.lying(p).next().is_some() { 35 } else { 50 } { wish.push((Monastery, home, 2)) }
+            // A university when its lessons are worth more than they and the house cost, or when the next age asks for one more building.
+            if t.any(University) == 0 && calm && self.due(ai, 200) {
+                let gain: i32 = (3..TECHS.len()).filter(|&i| TECHS[i].at == University && self.can_research(p, i)).map(|i| (self.gain(p, ai, i, &on) - ai.feels(&self.players[me].price(i))).max(0)).sum();
+                if gain > ai.feels(&self.players[me].stats[University as usize].cost) || age == 2 && self.age_buildings(p) < 2 { wish.push((University, home, 2)) }
+            }
+            let may = |k: Kind| civ_has(self.players[me].civ, k) && !self.early(p, k);
+            if may(Caravanserai) && t.any(Caravanserai) == 0 && n_vil > 40 { wish.push((Caravanserai, outpost(Market), 2)) }
+            // Late, when seams run out and villagers would only be raided.
+            if may(TradingPost) && n_vil >= goal * 8 / 10 && (t.any(TradingPost) + 1) * POST_POP * 5 < limit { wish.push((TradingPost, home, 3)) }
         }
+        // Whoever can afford a Wonder without missing it, and need not fear for it, has won in the time it stands.
+        if age == 3 && calm && t.any(Wonder) == 0 && self.lead(p) >= 90 { wish.insert(0, (Wonder, home, n_vil as usize / 4)) }
         // More production when there is more to spend than it can use.
         if age >= 1 && ai.full && pop < limit * 9 / 10 { for k in yards.iter().take(2) { if *k != Castle && t.any(*k) < [1, 2, 5, 9][age as usize] { wish.push((*k, home, 2)) } } }
         let mut placed = 0;
@@ -226,7 +247,7 @@ impl World {
 
         // --- Research ---
         // Where soldiers are trained the queue is never empty, so there upgrades wait behind them, one at a time.
-        let turn = |s: &Site| s.done && s.queue < if matches!(s.kind, TownCenter | Barracks | ArcheryRange | Stable | SiegeWorkshop | Castle) { 5 } else { 1 } && !s.learns;
+        let turn = |s: &Site| s.done && s.queue < if matches!(s.kind, TownCenter | Barracks | ArcheryRange | Stable | SiegeWorkshop | Castle | Stronghold) { 5 } else { 1 } && !s.learns;
         let mut save = [0; 4];
         if age > 0 && self.due(ai, 200) {
             for s in sites.iter().filter(|s| s.kind == MiningCamp && turn(s)) {
@@ -236,7 +257,8 @@ impl World {
             for (i, tech) in TECHS.iter().enumerate().skip(3) {
                 let Some(s) = sites.iter().find(|s| s.kind == tech.at && turn(s)) else { continue };
                 if !self.can_research(p, i) { continue }
-                // What it brings for every hundred it costs; time only counts for the time it blocks a building.
+                // What it brings for every hundred it costs. That it holds up the villagers behind it in a town center is left out:
+                // charged for, it brought more villagers and fewer victories.
                 let fee = self.players[me].price(i);
                 let v = self.gain(p, ai, i, &on) * 100 / ai.feels(&fee).max(1);
                 // With money to burn even a small gain is worth having.
@@ -265,8 +287,8 @@ impl World {
         }
         let held = std::array::from_fn(|r| save[r] + if r == FOOD { brood } else { 0 });
         let spare = |w: &World, c: &Cost| spare(w, c, &held);
-        let ships: i32 = trains(Dock)[1..].iter().map(|&k| ai.seen[k as usize]).sum();
-        let guard = manner.guard[age as usize].min(limit) * [50, 75, 100][level] / 100 * if calm { 1 } else { 3 };
+        let ships: i32 = warships().map(|k| ai.seen[k as usize]).sum();
+        let guard = manner.guard[age as usize].min(limit) * [50, 75, 100][level] / 100 * if calm && self.rush(p, |_, _| true) == 0 { 1 } else { 3 };
         // Nor do we stay weaker than what they have shown.
         let shown = ai.foe.iter().map(|&f| AiState::remembered(f, self.tick)).max().unwrap_or(0);
         // The best soldiers first. If one can be paid within the minute, those after it must leave its price alone, or the cheap
@@ -279,30 +301,50 @@ impl World {
             ranks.push((k, kept));
             let c = self.players[me].stats[k as usize].cost;
             let soon = (0..4).all(|r| self.players[me].res[r] - held[r] - first[r] + on[r] * make[r] >= c[r] + kept[r]);
-            if soon && t.has(maker(k)) > 0 { for r in 0..4 { kept[r] += c[r] } }
+            if soon && makers(k).any(|b| t.has(b) > 0) { for r in 0..4 { kept[r] += c[r] } }
         }
+        let climbs = t.has(SiegeWorkshop) > 0 && self.due(ai, 200) && self.climbs(p, ai, t);
+        let blasts = if self.due(ai, 100) { self.blasts(p, ai, t, Castle) } else { None };
         for s in sites.iter().filter(|s| s.done && s.queue < 2) {
             let stats = &self.players[me].stats;
             let price = |k: Kind| stats[k as usize].cost;
             let order = match s.kind {
                 Dock => {
-                    let fleet: i32 = trains(Dock)[1..].iter().map(|&k| self.count(p, k)).sum();
-                    if self.count(p, FishingShip) < if ai.course == Plan::Naval { 8 } else { 5 } { Some((FishingShip, 1)) }
-                    else if age >= 1 && fleet < manner.fleet * age as i32 + ships / 12 + ai.plan.navy as i32 / 8 { Some((self.warship(p, ai), 1)) }
-                    else { None }
+                    let fleet: i32 = warships().map(|k| self.count(p, k)).sum();
+                    let (seats, carry) = (t.ferries.len() * (crate::garrison::room(Transport) + self.players[me].stats[Transport as usize].hold as usize), t.ferries.len() as i32);
+                    let boats = self.count(p, FishingShip);
+                    if t.boats.is_empty() && boats < if ai.course == Plan::Naval { 8 } else { 5 } { Some((FishingShip, 1)) }
+                    // An army that has to cross comes in time with what escorts it.
+                    else if seats < ai.host.berths && carry <= fleet + 2 { Some((Transport, 1)) }
+                    // More water holds more fish.
+                    else if t.boats.is_empty() && boats < ai.wet / 5 { Some((FishingShip, 1)) }
+                    else if age >= 1 && fleet < manner.fleet * age as i32 + ai.wet / 10 * age as i32 / 2 + ships / 12 + ai.plan.navy as i32 / 8 { Some((self.warship(p, ai), 1)) }
+                    else { (seats < ai.host.berths).then_some((Transport, 1)) }
                 }
                 Monastery => (self.count(p, Monk) < 2 + age as i32 && spare(self, &[0, 0, 200, 0])).then_some((Monk, 1)),
+                SiegeWorkshop if climbs => Some((SiegeTower, 1)),
+                Castle if blasts.is_some() => blasts.map(|k| (k, 1)),
                 // Economy first: a small guard early, everything once established.
                 _ if t.army.len() as i32 >= guard && ai.worth >= shown && n_vil < goal * 9 / 10 => None,
                 _ => {
                     let first = ranks.iter().copied().find(|(k, held)| trains(s.kind).contains(k) && spare(self, &std::array::from_fn(|r| if price(*k)[r] > 0 { price(*k)[r] + held[r] } else { 0 }))).map(|r| r.0);
-                    // With money to burn whatever this building can make is better than nothing: most for what is worth least to us.
-                    let any = || trains(s.kind).iter().copied().filter(|&k| k.is_military() && !crate::host::fleet(k) && civ_has(self.players[me].civ, k) && stats[k as usize].age <= age && spare(self, &price(k).map(|c| c * 8))).max_by_key(|&k| value(&price(k)) * 100 / ai.feels(&price(k)).max(1));
+                    // With money to burn whatever this building can make to last is better than nothing: most for what is worth least to us.
+                    let any = || trains(s.kind).iter().copied().filter(|&k| k.is_military() && stats[k as usize].atk > 0 && !stats[k as usize].once && !crate::host::fleet(k) && civ_has(self.players[me].civ, k) && !self.early(p, k) && spare(self, &price(k).map(|c| c * 8))).max_by_key(|&k| value(&price(k)) * 100 / ai.feels(&price(k)).max(1));
                     first.or_else(any).map(|k| (k, if spare(self, &price(k).map(|c| c * 4)) { 3 } else { 1 }))
                 }
             };
             if let Some((kind, n)) = order { if spare(self, &price(kind)) { self.run(p, Command::Train { at: s.id, kind, n }) } }
         }
+    }
+
+    /// Nomads found their town together, where most of them are.
+    pub(crate) fn settle(&mut self, p: u8, t: &Town) {
+        let pl = &self.players[p as usize];
+        if (0..4).any(|r| pl.res[r] < pl.stats[TownCenter as usize].cost[r]) { return self.fall(p) }
+        let n = t.men.len().max(1) as i32;
+        let at = t.men.iter().fold((0, 0), |a, m| (a.0 + m.x / n, a.1 + m.y / n));
+        let Some((x, y)) = self.find_site(p, TownCenter, at, &Ring::default()) else { return };
+        self.run(p, Command::Place { ids: t.men.iter().map(|m| m.id).collect(), kind: TownCenter, x, y, queued: false });
     }
 
     /// Nearest valid spot around a point that leaves a lane free on every side, however far out if the town is full.
@@ -370,7 +412,7 @@ impl World {
         // Game we have seen, where it lives: three to an animal, or as many as it takes, if the town can spare them.
         if !t.threat.is_empty() { return v }
         let spare = men.iter().filter(|o| o.id == m.id || self.feeds(o)).count() as i32;
-        for a in self.iter().filter(|a| a.owner == NOBODY && a.seen >> team & 1 == 1 && self.edible(p, a) && dist(a.home.0 - home.0, a.home.1 - home.1) < 24 * FP) {
+        for a in self.iter().filter(|a| a.owner == NOBODY && a.seen >> team & 1 == 1 && self.edible(p, a) && self.land(a.home) == self.land(home) && dist(a.home.0 - home.0, a.home.1 - home.1) < 24 * FP) {
             let (b, party) = (a.kind.beast().unwrap(), self.party(p, a));
             let on = men.iter().filter(|o| o.order == Order::Butcher(a.id)).count() as i32;
             if on >= party.max(3) || party - on > spare / 2 || b.way == Way::Hunts && !a.carcass() { continue }
@@ -387,7 +429,7 @@ mod tests {
     #[test]
     fn a_full_town_builds_further_out_but_not_where_nobody_can_walk() {
         let seats = (0..2).map(|i| Seat { civ: 5, team: i, ai: 0, boost: 0 }).collect();
-        let mut w = World::new(&Setup { map: crate::MapKind::Plains, size: Default::default(), seed: 4, pop: 200, seats });
+        let mut w = World::new(&Setup { map: crate::MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 4, pop: 200, seats });
         let tc = w.iter().find(|e| e.owner == 0 && e.kind == TownCenter).map(|e| (e.x, e.y)).unwrap();
         w.vis[0].fill(2);
         // Rock on everything around the town but one lane out.

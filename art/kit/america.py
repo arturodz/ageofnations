@@ -237,3 +237,73 @@ def embassy(k):                                         # guest house of the lor
     portal(k,'x',1.06,1.22,.36,.24,.4); portal(k,'y',.83,1.45,.36,.22,.4); k.box(.7,.66,.36,1.05,.7,.44,'fit')
     envoy(k,c='wood'); chest(k,.22,.42,0,.24,.15); chest(k,.6,.22,0,.16,.24); stones(k,.06,.06,.15,.8,.18); stones(k,.15,.06,1.1,.15,.18); pots(k,((.32,1.62,.22),),'clay')
 SHEETS['america_embassy']=[("america_embassy",embassy,2,"noble guest house on two low steps of fitted grey stone with a broad stair, open portico of square dark red pillars under a white plastered frieze with small round teal discs and low stepped battlements, behind it a white hall under a high shaggy straw hipped roof, water jar, low dry stone wall, not a temple, no pyramid; on each side of the front a tall pole with one long narrow flat magenta banner, two closed gift chests in the forecourt; a dignified guest house for foreign envoys, no religious signs, no chimney, no workshop clutter")]
+def gun_tower(k):                                       # low leaning block of two steps
+    frust(k,.01,.01,.99,.99,0,.5,.06,'fit'); frust(k,.1,.1,.9,.9,.5,.98,.05,'fit'); k.box(.09,.09,.98,.91,.91,1.1,'plast')
+    for a,b in ((.07,.37),(.63,.93)):                   # stepped breastwork, open in the middle of each side
+        for v in (.07,.8):
+            k.box(a,v,1.1,b,v+.13,1.24,'plast'); k.box(v+.001,a+.001,1.101,v+.129,b-.001,1.239,'plast')
+    for x in (.07,.77):
+        for y in (.07,.77): k.box(x+.025,y+.025,1.24,x+.135,y+.135,1.31,'redp')
+    for a in ('x','y'): gun(k,a,.08,.5,1.21); port(k,a,.115,.5,.74); banner(k,a,.06,.78,.3,.88,.18)
+    portal(k,'x',.03,.4,0,.18,.34,'plast')
+def keep(k):                                            # the watch tower grown up: two leaning terraces with battlements under the guard room
+    frust(k,.01,.01,.99,.99,0,1.1,.1,'fit'); k.box(.08,.08,1.1,.92,.92,1.17,'plast'); frust(k,.15,.15,.85,.85,1.17,1.75,.04,'fit'); k.box(.13,.13,1.75,.87,.87,1.83,'plast'); teeth(k,.13,.13,.87,.87,1.83,'plast',.2)
+    house(k,.25,.25,.75,.75,1.83,.5,t=.015); straw(k,.25,.25,.75,.75,2.38,.85,'x',.15)
+    for x in (.14,.86):
+        for y in (.14,.86): frust(k,x-.07,y-.07,x+.07,y+.07,1.17,1.42,.015,'plast'); k.box(x-.045,y-.045,1.42,x+.045,y+.045,1.5,'redp')
+    for a in ('x','y'): portal(k,a,.26,.5,1.85,.16,.28); portal(k,a,.165,.5,1.2,.13,.3,'plast'); banner(k,a,.06,.72,.42,1.04,.2)
+    portal(k,'x',.03,.42,0,.22,.42,'plast')
+SHEETS['america_towers']=[("america_bombard_tower",gun_tower,1,"squat square gun tower of two low leaning steps of huge tightly fitted grey stones, flat solid stone gun platform on top with a low stepped breastwork of white plaster and dark red corner blocks, two short thick dark iron bombards (the only iron here) looking out through the gaps, one to the lower left and one to the lower right, one round black gun port in a stone ring under each, small doorway narrowing toward the top, two clean magenta banners, no roof"),
+    ("america_keep",keep,1,"strong tall tower keep: two leaning terraces of huge tightly fitted grey stones with white plaster edges, small white and red corner posts on the lower terrace, stepped white battlements on the upper one, white and red guard room on top under a very steep straw roof, dark doorways narrowing toward the top, two clean magenta banners")]
+# --- places of learning -----------------------------------------------------------------------------------------------------
+def university(k):                                      # school of the sky watchers: round tower on a platform, pillared hall, great calendar stone
+    plat(k,1.0,1.0,2.9,2.9,0,.42); stair(k,'x',1.02,1.75,.6,.44,.42,5)
+    x,y=1.98,1.95; lathe(k,x,y,[(.42,.74),(.48,.74),(.5,.7),(1.1,.68)],'plast',32); lathe(k,x,y,[(1.1,.7),(1.12,.76),(1.2,.76),(1.22,.7)],'redp',32); lathe(k,x,y,[(1.22,.72),(1.3,.72)],'plast',32); lathe(k,x,y,[(.5,.715),(.6,.712)],'redp',32)
+    lathe(k,x,y,[(1.3,.48),(1.78,.45),(1.8,.5),(1.88,.5),(1.9,.45)],'fit',28); lathe(k,x,y,[(1.9,.44),(2.02,.42),(2.16,.32),(2.26,.16),(2.3,.03)],'plast',28)
+    for a in (203,247): c,s=math.cos(math.radians(a)),math.sin(math.radians(a)); k.mesh([(x+.5*c-u*s,y+.5*s+u*c,z) for u,z in ((-.07,1.4),(.07,1.4),(.055,1.66),(-.055,1.66))],[(0,1,2,3)],'dark')
+    for a,w in ((188,.13),(262,.1)): c,s=math.cos(math.radians(a)),math.sin(math.radians(a)); [k.mesh([(x+R*c-u*s,y+R*s+u*c,z) for u,z in ((-w-e,.5),(w+e,.5),(w*.78+e,.96+e),(-w*.78-e,.96+e))],[(0,1,2,3)],q) for R,e,q in ((.725,.05,'redp'),(.74,0,'dark'))]
+    # pillared hall along the right front
+    plat(k,1.35,.2,2.9,.98,0,.2); k.box(1.5,.72,.2,2.8,.92,.78,'plast')
+    for u in (1.5,1.92,2.34,2.76): k.box(u-.05,.3,.2,u+.05,.4,.7,'redp')
+    k.box(1.4,.25,.7,2.86,.95,.76,'redp'); k.box(1.42,.27,.76,2.84,.93,.88,'plast'); teeth(k,1.42,.27,2.84,.93,.88)
+    for u in (1.7,2.14,2.56): disc(k,(u,.26,.82),'y',.045,.02,'teal')
+    # calendar stone on its stand
+    k.box(.42,1.95,0,.78,2.85,.16,'fit'); disc(k,(.5,2.4,.68),'x',.5,.16,'fit',32)
+    for r,o,c in ((.42,.02,'plast'),(.36,.03,'fit'),(.25,.04,'redp'),(.2,.05,'fit'),(.1,.065,'gold')): disc(k,(.5-o,2.4,.68),'x',r,.02,c,32)
+    for i in range(12): t=2*math.pi*i/12; beam(k,(.465,2.4+.28*math.cos(t),.68+.28*math.sin(t)),(.465,2.4+.34*math.cos(t),.68+.34*math.sin(t)),.014,'gold')
+    # low stands with folding books, star sights of crossed sticks
+    for px,py in ((.6,.75),(.95,.5)): k.box(px,py,0,px+.24,py+.34,.15,'plank'); k.slab([(px+.02,py+.02,.19),(px+.22,py+.02,.24),(px+.22,py+.17,.17),(px+.02,py+.17,.17)],.02,'page'); k.slab([(px+.02,py+.17,.17),(px+.22,py+.17,.17),(px+.22,py+.32,.24),(px+.02,py+.32,.19)],.02,'page')
+    for d in (-.13,.13): beam(k,(.55+d,1.4,0),(.55-d,1.4,.6),.018,'wood')
+    stones(k,.1,.1,.2,1.5,.22); stones(k,.2,.1,1.0,.2,.22); pots(k,((.35,1.05,.24),),'clay')
+    flag(k,1.25,.35,1.35); c=math.cos(math.radians(225)); k.mesh([(x+.77*c-u*c,y+.77*c+u*c,z) for u,z in ((-.11,.52),(.11,.52),(.11,1.06),(-.11,1.06))],[(0,1,2,3)],'cloth')
+SHEETS['america_university']=[("america_university",university,3,"school of the sky watchers, a place of learning and not a pyramid temple: round white plastered observatory tower with dark red bands on a broad low platform of fitted grey stone, its smaller upper drum of bare grey stone with narrow sighting windows under a low rounded stone cap, pillared hall with dark red square pillars, small teal discs and stepped battlements, one great round carved calendar stone standing upright on a plinth with plain concentric rings and rays and a small gold centre, low wooden stands with opened folding books, crossed wooden sighting sticks, low dry stone wall; no straw roof, no faces, no writing; the court is open and transparent")]
+# --- wonder -------------------------------------------------------------------------------------------------------------
+def wonder(k):                                          # great pyramid of six steps, stairs on both fronts, temple with a high roof crest
+    n=6; h=.43; s=.335
+    for i in range(n): a=.3+i*s; plat(k,a,a,5-a,5-a,i*h,h)
+    top=n*h; a=.3+(n-1)*s; run=a-.08
+    for f in 'xy': stair(k,f,a+.08,2.5,1.0,top+.02,run,20)
+    for f in 'xy':                                      # dark red panels with plaques on every step, both sides of the stairs
+        for i in range(n-1):
+            b=.3+i*s+h*.1; z=i*h+h*.67
+            for u0,u1 in ((b+.12,1.85),(3.15,5-b-.12)):
+                if u1-u0<.3: continue
+                k.box(*((b-.012,u0,z,b+.02,u1,z+.09) if f=='x' else (u0,b-.012,z,u1,b+.02,z+.09)),'redp')
+                m=max(1,round((u1-u0)/.4)); [disc(k,((b-.03,u0+(u1-u0)*(j+.5)/m,z+.045) if f=='x' else (u0+(u1-u0)*(j+.5)/m,b-.03,z+.045)),f,.05,.03,'teal' if (i+j)%2 else 'gold',12) for j in range(m)]
+    # temple on the top
+    q=a+.12; house(k,q,q,5-q,5-q,top,.72,'plast','redp',.03)
+    for f in 'xy': portal(k,f,q,2.5,top,.34,.5)
+    frust(k,q-.1,q-.1,5-q+.1,5-q+.1,top+.72,top+.8,-.02,'redp'); frust(k,q-.04,q-.04,5-q+.04,5-q+.04,top+.8,top+1.16,.2,'plast'); k.box(q+.14,q+.14,top+1.16,4.86-q,4.86-q,top+1.22,'redp')
+    # crest: tall pierced wall across the roof, seen from both fronts
+    for d,z0,z1,c in ((.42,1.22,1.5,'plast'),(.38,1.5,1.56,'redp'),(.36,1.56,1.82,'plast'),(.32,1.82,1.88,'redp'),(.26,1.88,2.06,'plast')): k.box(2.5-d,2.5-d,top+z0,2.5+d,2.5+d,top+z1,c)
+    for f in 'xy':
+        for u in (-.2,0,.2): k.box(*((2.5-.425,2.5+u-.05,top+1.28,2.5-.4,2.5+u+.05,top+1.44) if f=='x' else (2.5+u-.05,2.5-.425,top+1.28,2.5+u+.05,2.5-.4,top+1.44)),'dark')
+        disc(k,((2.5-.4,2.5,top+1.69) if f=='x' else (2.5,2.5-.4,top+1.69)),f,.12,.03,'gold',18)
+    for d in ((-1,-1),(1,-1),(-1,1),(1,1)): k.box(2.5+d[0]*.2-.06,2.5+d[1]*.2-.06,top+2.06,2.5+d[0]*.2+.06,2.5+d[1]*.2+.06,top+2.2,'plast')
+    # fire bowls, side shrines on the lowest step, banners
+    for x,y in ((.14,1.78),(.14,3.22),(1.78,.14),(3.22,.14)): plat(k,x-.13,y-.13,x+.13,y+.13,0,.2,band=None); brazier(k,x,y,.2,.3)
+    for x,y in ((a+.1,a+.1),(a+.1,4.9-a),(4.9-a,a+.1)): brazier(k,x,y,top,.24)
+    for x,y in ((.6,4.4),(4.4,.6),(.6,.6)): house(k,x-.22,y-.22,x+.22,y+.22,h,.4,'plast','redp',.02); portal(k,'x',x-.21,y,h,.15,.24); portal(k,'y',y-.21,x,h,.15,.24); straw(k,x-.22,y-.22,x+.22,y+.22,h+.44,.45,'x',.1)
+    for f in 'xy': [banner(k,f,q-.01,u,top+.12,top+.6,.16) for u in (2.17,2.83)]; [banner(k,f,.3+2*s,u,2*h+.03,3*h-.06,.24) for u in (1.68,3.32)]
+    flag(k,1.2,.18,1.6,.36,.62); flag(k,4.2,.18,1.6,.36,.62); k.post(.18,1.2,1.6,r=.03); k.box(.17,1.23,.94,.19,1.59,1.56,'cloth'); k.post(.18,3.85,1.6,r=.03); k.box(.17,3.88,.94,.19,4.24,1.56,'cloth')
+SHEETS['america_wonder']=[("america_wonder",wonder,5,"the greatest building of the lords of the city, a colossal stepped pyramid of six high terraces of closely fitted grey stone with bright white plastered edges and long dark red panels set with round plaques of dull gold and blue-green stone, one broad steep stair with white side walls on each visible front, on the summit a white temple with dark red bands and dark doorways under a high mansard roof that carries a tall square pierced crest of white plaster and dark red bands with a golden disc, clay fire bowls with flames beside the stairs and on the summit, three small thatched shrines on the corners of the lowest terrace; crisp and well kept; no twin shrines, no faces, no skulls, no writing")]

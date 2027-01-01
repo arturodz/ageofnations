@@ -11,10 +11,10 @@ const WORTH: [[i32; 4]; 4] = [[15, 10, 10, 12], [15, 10, 12, 12], [15, 10, 20, 1
 fn cost(k: Kind, age: u8) -> i32 { BASE[k as usize].cost.iter().zip(WORTH[age as usize]).map(|(c, w)| c * w).sum() }
 
 fn fight(a: Kind, b: Kind, age: u8, [first, second]: [i32; 2], swap: bool) -> i32 {
-    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 5, pop: 200, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 5, pop: 200, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
     // Traders have no bonus on land that would blur the picture.
     let traders = CIVS.iter().position(|c| c.name == "Venetians").unwrap();
-    let known = (3..TECHS.len()).filter(|&i| TECHS[i].age <= age && !TECHS[i].fx.is_empty() && TECHS[i].at != Kind::Castle).fold(0u128, |m, i| m | 1 << i);
+    let known = (3..TECHS.len()).filter(|&i| TECHS[i].age <= age && !TECHS[i].fx.is_empty() && TECHS[i].at != Kind::Castle).collect::<TechSet>();
     for p in 0..2 { w.players[p].age = age; w.players[p].stats = derive(traders, age, known, 0).0 }
     let c = w.map.n / 2;
     for y in c - 14..c + 14 { for x in c - 14..c + 14 { let t = w.map.idx(x, y); w.map.res[t] = R_NONE; w.map.terrain[t] = GRASS; w.map.height[t] = 0; } }

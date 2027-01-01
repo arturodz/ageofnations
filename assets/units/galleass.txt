@@ -1,4 +1,4 @@
-page 1024 600
+page 1024 608
 galleass/0 4 4 134 229 67 179
 galleass/0/oars 876 208 130 112 65 64
 galleass/1 144 4 192 216 94 176

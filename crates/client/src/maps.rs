@@ -35,6 +35,9 @@ impl Chooser {
         Chooser { map, size, players, coming: Some(std::thread::spawn(move || survey(players))), sheet: None, top: map as usize / 4 }
     }
 
+    /// Whether the pictures are there: they come from a thread of their own.
+    pub fn ready(&self) -> bool { self.coming.is_none() }
+
     /// The map lying like the ground in a match, north up, in a box twice as wide as high.
     fn picture(&self, art: &mut Art, map: MapKind, r: Rect) {
         let mid = vec2(r.x + r.w / 2.0, r.y + r.h / 2.0);

@@ -135,9 +135,11 @@ impl Map {
     pub fn shoal(&mut self, x: i32, y: i32) {
         if self.put(x, y, R_FISH) {
             let t = self.idx(x, y);
-            self.amount[t] = self.amount[t] * [80, 130, 200][self.species(t)] / 100;
+            self.amount[t] = self.fill(t);
         }
     }
+    /// What a full shoal holds here.
+    pub fn fill(&self, t: usize) -> i32 { full_amount(R_FISH) * [80, 130, 200][self.species(t)] / 100 }
     pub(crate) fn put(&mut self, x: i32, y: i32, r: u8) -> bool {
         if !self.inside(x, y) || x < 1 || y < 1 || x > self.n - 2 || y > self.n - 2 { return false }
         let t = self.idx(x, y);
@@ -178,7 +180,7 @@ pub const BOLTED: u8 = 16;
 pub fn generate(kind: MapKind, size: Size, players: usize, seed: u64) -> (Map, Vec<(i32, i32)>) {
     for attempt in 0.. {
         let (map, starts) = attempt_map(kind, size, players, seed.wrapping_add(attempt));
-        if connected(&map, &starts) || attempt > 20 {
+        if kind.isles() || connected(&map, &starts) || attempt > 20 {
             return (map, starts);
         }
     }
@@ -196,7 +198,7 @@ fn attempt_map(kind: MapKind, size: Size, players: usize, seed: u64) -> (Map, Ve
     let c = n / 2;
     let step = 32 / players.max(1) as i32;
     let turn = if players % 4 == 0 { step / 2 } else { 0 };
-    let radius = n * 35 / 100;
+    let radius = n * if kind.isles() { 37 } else { 35 } / 100;
     let mut starts: Vec<(i32, i32)> = (0..players as i32)
         .map(|i| {
             // 32 divides evenly only for powers of two; spread the remainder.
@@ -311,7 +313,7 @@ fn attempt_map(kind: MapKind, size: Size, players: usize, seed: u64) -> (Map, Ve
         }
     }
 
-    if !lands::RANKED.contains(&kind) { for _ in 0..n * n / 1500 { for _ in 0..150 { if cliff(&mut m, &mut rng, &starts) { break } } } }
+    if !lands::RANKED.contains(&kind) && !kind.isles() { for _ in 0..n * n / 1500 { for _ in 0..150 { if cliff(&mut m, &mut rng, &starts) { break } } } }
 
     // Every player gets the same deposits at the same distances, at angles shifted per player.
     for s in &starts {
@@ -343,8 +345,8 @@ fn attempt_map(kind: MapKind, size: Size, players: usize, seed: u64) -> (Map, Ve
             m.put(tx + 7 * cos32(a) / 1024, ty + 7 * sin32(a) / 1024, R_TREE);
         }
     }
-    // Neutral forests and deposits. On the drawn maps gold lies only where one can walk to.
-    let reach = walkable(&m, starts[0]);
+    // Neutral forests and deposits. On the drawn maps gold lies only where one can walk to, among islands on any of them.
+    let reach = if kind.isles() { m.terrain.iter().map(|&t| t < WATER).collect() } else { walkable(&m, starts[0]) };
     let more = (n as i64 * n as i64 * 4 * players as i64 / (Size::Standard.tiles(players) as i64).pow(2)) as usize;
     for (x, y) in lodes {
         let near = (0..nn).filter(|&t| reach[t] && m.res[t] == R_NONE && m.terrain[t] < WATER).min_by_key(|&t| { let p = m.xy(t); (p.0 - x).pow(2) + (p.1 - y).pow(2) });
@@ -453,6 +455,27 @@ pub(crate) fn walkable(m: &Map, from: (i32, i32)) -> Vec<bool> {
         }
     }
     seen
+}
+/// Numbers every land and every sea: lands from 1 up, seas from -1 down. Shallows are land; rocks and houses do not count.
+pub fn chart(m: &Map) -> Vec<i16> {
+    let (mut mark, mut next, mut todo) = (vec![0i16; m.terrain.len()], [0i16; 2], vec![]);
+    for first in 0..mark.len() {
+        if mark[first] != 0 { continue }
+        let wet = m.terrain[first] == WATER;
+        next[wet as usize] = next[wet as usize].saturating_add(1);
+        let name = if wet { -next[1] } else { next[0] };
+        mark[first] = name;
+        todo.push(first);
+        while let Some(t) = todo.pop() {
+            let (x, y) = m.xy(t);
+            for (a, b) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                if !m.inside(a, b) { continue }
+                let u = m.idx(a, b);
+                if mark[u] == 0 && (m.terrain[u] == WATER) == wet { mark[u] = name; todo.push(u) }
+            }
+        }
+    }
+    mark
 }
 fn connected(m: &Map, starts: &[(i32, i32)]) -> bool {
     let seen = walkable(m, starts[0]);

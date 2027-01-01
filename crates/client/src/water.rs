@@ -1,9 +1,9 @@
 //! Water and everything that stands or floats in it: the sea itself, waterlines, reflections, foam and wakes.
 //! All of it runs in the ground shader and the sprite batch, so it costs no extra draw call.
-use crate::art::*;
+use crate::{art::*, fire, motion::trait_of};
 use macroquad::prelude::*;
 use sim::{Kind, SHALLOW, WATER};
-use std::collections::HashMap;
+use std::{collections::HashMap, f32::consts::TAU};
 
 /// The sea, called by the ground shader. `land` is what lies on the shore, `q` the place in tiles, `b` how far out:
 /// 0 dry, about 0.22 the shoreline, 1 deep; `ford` is 1 where one can wade.
@@ -163,7 +163,7 @@ impl Afloat<'_> {
 fn lines(k: Kind) -> (f32, f32) {
     match k {
         Kind::FishingShip => (51.0, 21.0),
-        Kind::Galley | Kind::Caravel | Kind::Galleass | Kind::Dhow => (77.0, 17.0),
+        Kind::Galley | Kind::Caravel | Kind::Galleass | Kind::Dhow | Kind::Transport | Kind::CannonGalleon => (77.0, 17.0),
         Kind::FireShip => (75.0, 18.0),
         _ => (53.0, 23.0),
     }
@@ -187,14 +187,17 @@ impl Hull {
 }
 
 /// A ship lying at `at` on screen; `spr` is its picture and the one of its oars.
-pub struct Ship { pub kind: Kind, pub id: u32, pub spr: (Spr, Option<Spr>), pub dir: i32, pub at: Vec2, pub scale: f32, pub color: Color, pub light: f32 }
+/// `harm` is how badly it is hurt, see `fire::harm`.
+pub struct Ship { pub harm: f32, pub kind: Kind, pub id: u32, pub spr: (Spr, Option<Spr>), pub dir: i32, pub at: Vec2, pub scale: f32, pub color: Color, pub light: f32 }
 impl Ship {
     fn hull(&self) -> Hull { Hull::new(self.kind, self.dir, self.scale) }
     /// How far it has been lifted by the swell, and how far it leans.
     fn rock(&self, time: f64, speed: f32) -> (f32, f32) {
         let t = time as f32 + self.id as f32 * 1.7;
         let rock = 0.7 + 0.5 * speed;
-        (((t * 1.25).sin() * 1.5 + (t * 0.71).sin() * 1.2) * rock * self.scale, ((t * 0.9).sin() * 0.020 + (t * 0.53).sin() * 0.012) * rock)
+        // With water in the hold it lies deep, and over to one side.
+        let list = self.harm * self.harm * if self.id % 2 == 0 { 0.13 } else { -0.13 };
+        (((t * 1.25).sin() * 1.5 + (t * 0.71).sin() * 1.2) * rock * self.scale + 7.0 * self.harm * self.scale, ((t * 0.9).sin() * 0.020 + (t * 0.53).sin() * 0.012) * rock + list)
     }
     fn float<R>(&self, down: f32, lean: f32, charred: f32, then: impl FnOnce(&Afloat) -> R) -> R {
         let hull = self.hull();
@@ -215,8 +218,29 @@ impl Ship {
     }
     pub fn draw(&self, art: &mut Art, time: f64, speed: f32) {
         let (bob, lean) = self.rock(time, speed);
-        self.float(bob, lean, 0.0, |a| a.draw(art));
+        self.float(bob, lean, self.harm * 0.8, |a| a.draw(art));
         self.oars(art, bob, lean, self.color);
+        self.flames(art, time, bob, lean, fire::blaze(self.harm), self.scale);
+    }
+    /// The `i`th place on deck where something burns.
+    fn deck(&self, i: usize, down: f32, lean: f32) -> Vec2 {
+        let (hull, high) = (self.hull(), (17.0 + 9.0 * fire::roll(self.id, i, 102)) * self.scale);
+        self.at + hull.along * (fire::roll(self.id, i, 101) * 1.3 - 0.65) + vec2(lean * high, down - high)
+    }
+    fn flames(&self, art: &mut Art, time: f64, down: f32, lean: f32, burn: f32, size: f32) {
+        if burn <= 0.0 { return }
+        for i in 0..1 + (burn * if art.low() { 2.0 } else { 4.5 }) as usize {
+            let (at, own) = (self.deck(i, down, lean), time * 1.1 + fire::roll(self.id, i, 103) as f64 * 9.0);
+            let tall = (26.0 + 34.0 * burn) * (0.7 + 0.5 * fire::roll(self.id, i, 104)) * (0.88 + 0.16 * (own * 2.3).sin() as f32) * size;
+            art.puff(at - vec2(0.0, tall * 0.3), tall * 1.1, tall * 0.9, Color::new(1.0, 0.42, 0.10, 0.32 * self.light), 0.0);
+            fire::flame(art, at, i % 3, tall, i % 2 == 0, own, Color::new(self.light, 0.94 * self.light, 0.94 * self.light, 0.93));
+        }
+    }
+    /// The smoke of a ship on fire, drawn after everything that stands.
+    pub fn smoke(&self, art: &mut Art, time: f64) {
+        if self.harm <= 0.12 { return }
+        let burn = fire::blaze(self.harm);
+        for c in 0..if burn > 0.3 && !art.low() { 2 } else { 1 } { fire::plume(art, self.id, c, self.deck(c, 0.0, 0.0), (55.0 + 110.0 * self.harm) * self.scale, self.harm, time, self.light) }
     }
     /// Marks it as chosen, a little outside the hull.
     pub fn ring(&self, art: &mut Art, w: f32, c: Color) {
@@ -228,9 +252,47 @@ impl Ship {
     pub fn sink(&self, art: &mut Art, k: f32, q: Vec2) {
         let hull = self.hull();
         around(art, self.at, hull.along, hull.across, q, 0.45, self.light, 1.0 - k);
-        let (down, lean) = (150.0 * k * k * self.scale, k * 0.5 * if hull.along.x < -0.1 { -1.0 } else { 1.0 });
-        self.float(down, lean, 0.6, |a| a.draw(art));
+        // It rolls over while the sea comes in, then goes all at once.
+        let (down, lean) = ((20.0 * k + 130.0 * k.powi(3)) * self.scale, (k * 0.75).min(0.5) * if hull.along.x < -0.1 { -1.0 } else { 1.0 });
+        self.float(down, lean, 0.9, |a| a.draw(art));
+        let left = 1.0 - k * 1.5;
+        if left > 0.0 { self.flames(art, k as f64 * SINKS, down, lean, 1.0, self.scale * left.sqrt()) }
         self.oars(art, down, lean, Color { a: self.color.a * (1.0 - k * 5.0).max(0.0), ..self.color });
+    }
+}
+
+/// Seconds a ship takes to go down, and how long its timbers drift.
+pub const SINKS: f64 = 6.0;
+pub const WRECK: f64 = 20.0;
+/// What the sea gives back where a ship went down `age` seconds ago: air, foam, and planks that drift apart.
+pub fn wreck(art: &mut Art, id: u32, at: Vec2, scale: f32, age: f32, time: f64, light: f32) {
+    let r = |i: usize, s: u32| fire::roll(id, i, s);
+    let (gone, last) = (SINKS as f32, WRECK as f32);
+    let since = age - gone * 0.55;
+    if since <= 0.0 { return }
+    let on = |a: f32| Color::new(0.90 * light, 0.97 * light, light, a);
+    let foam = (since * 0.8).min(1.0) * (1.0 - since / 9.0).max(0.0);
+    for i in 0..if art.low() { 5 } else { 12 } {
+        let d = Vec2::from_angle(r(i, 120) * TAU) * (10.0 + (20.0 + 5.0 * since) * r(i, 121).sqrt());
+        let size = (9.0 + 9.0 * r(i, 122) + 1.5 * since) * scale;
+        art.puff(at + vec2(d.x, d.y * 0.5) * scale, size, size * 0.42, on(0.34 * foam), 0.4);
+    }
+    for i in 0..if art.low() { 4 } else { 9 } {
+        let k = (since - 4.5 * r(i, 111)) / 0.8;
+        if (0.0..1.0).contains(&k) { let p = at + vec2(r(i, 112) - 0.5, (r(i, 113) - 0.5) * 0.5) * 70.0 * scale; art.ring(p, (3.0 + 13.0 * k) * scale, (1.5 * scale).max(1.0), on(0.7 * (1.0 - k))); art.puff(p - vec2(0.0, 7.0 * k * scale), 4.0 * scale, 4.0 * scale, on(0.8 * (1.0 - k)), 1.0) }
+    }
+    for i in 0..if art.low() { 4 } else { 10 } {
+        // They come up one after the other and spread more and more slowly.
+        let t = since - 1.6 * r(i, 114);
+        if t <= 0.0 { continue }
+        let d = Vec2::from_angle(r(i, 115) * TAU) * (12.0 + (18.0 + 42.0 * r(i, 116)) * (1.0 - (-t * 0.35).exp()));
+        let bob = (time as f32 * 1.6 + i as f32 * 2.1).sin();
+        let p = at + vec2(d.x, d.y * 0.5 + bob * 1.1) * scale;
+        let a = (t * 3.0).min(1.0) * ((last - age) / 4.0).clamp(0.0, 1.0);
+        let size = (7.0 + 11.0 * r(i, 117)) * scale;
+        art.puff(p + vec2(0.0, 2.0 * scale), size * 1.15, size * 0.55, Color::new(0.01, 0.05, 0.07, 0.55 * a), 1.0);
+        art.puff(p + vec2(0.0, 1.0 * scale), size * 1.05, size * 0.42, on(0.30 * a), 1.0);
+        fire::piece(art, fire::Piece::Plank, p, size, r(i, 118) * 6.3 + 0.12 * bob + t * 0.04 * (r(i, 119) - 0.5), Color::new(0.62 * light, 0.58 * light, 0.55 * light, a));
     }
 }
 
@@ -276,6 +338,77 @@ impl Wakes {
     }
 }
 
+/// Fish under one tile of water: `at` its middle on screen, `sort` the species, `left` how much of the shoal is, from 0 to 1.
+pub struct Shoal { pub id: u32, pub sort: usize, pub at: Vec2, pub scale: f32, pub left: f32, pub light: f32, pub time: f64 }
+/// By species: how many, how long in atlas pixels, how many leap together, and where one fish lies in the picture: its
+/// four corners, tail and nose.
+const FISH: [(usize, f32, usize, [(f32, f32); 4], [(f32, f32); 2]); 3] = [
+    (12, 21.0, 3, [(57.8, 14.4), (71.9, 6.0), (75.1, 11.6), (61.0, 20.0)], [(59.4, 17.2), (73.5, 8.8)]),
+    (4, 46.0, 1, [(0.0, 36.0), (30.0, 0.0), (76.0, 0.0), (24.0, 58.0)], [(10.0, 43.0), (73.0, 1.5)]),
+    (7, 33.0, 2, [(24.0, 28.0), (60.0, 0.0), (75.0, 0.0), (36.0, 39.0)], [(30.0, 31.0), (71.5, 2.0)]),
+];
+impl Shoal {
+    fn count(&self) -> usize { (FISH[self.sort].0 as f32 * self.left).ceil().max(1.0) as usize }
+    fn place(&self, v: Vec2) -> Vec2 { self.at + vec2(v.x, v.y * 0.5) * self.scale }
+    /// Where the `i`th fish is at a time, in atlas pixels on the plane of the water: round and round, all the same way, each on a path of its own.
+    fn path(&self, i: usize, t: f32) -> Vec2 {
+        let r = |s: u32| trait_of(self.id ^ (i as u32) << 20, s);
+        let own = self.id as f32 * 0.61 % 50.0;
+        let way = if self.id % 2 == 0 { 1.0 } else { -1.0 };
+        let a = way * (t * (0.62 + 0.10 * r(61)) + 0.9 * (t * 0.31 + own).sin()) + own + r(62) * 4.2;
+        vec2((t * 0.23 + own).sin(), (t * 0.19 + own * 2.0).cos()) * 12.0 + Vec2::from_angle(a) * (18.0 + 26.0 * r(63) + 5.0 * (t * 0.7 + r(64) * TAU).sin())
+    }
+    /// Dark backs below the surface, and the flash of a flank in a turn.
+    pub fn swim(&self, art: &mut Art) {
+        let (_, long, ..) = FISH[self.sort];
+        let flank = [Color::new(0.72, 0.82, 0.84, 1.0), Color::new(0.50, 0.68, 0.78, 1.0), Color::new(0.88, 0.50, 0.32, 1.0)][self.sort];
+        let t = self.time as f32;
+        let n = self.count();
+        for i in 0..if art.low() { n.div_ceil(2) } else { n } {
+            let at = self.path(i, t);
+            let d = (self.path(i, t + 0.1) - at).normalize_or(Vec2::X);
+            let size = long * (0.8 + 0.35 * trait_of(self.id ^ (i as u32) << 20, 65));
+            // `s` runs from the tail fin at -0.7 to the nose at 0.5; the sway grows towards the tail.
+            let p = |s: f32, side: f32| self.place(at + d * s * size + d.perp() * size * (side + (t * 8.0 + i as f32 * 2.0 + s * 5.0).sin() * 0.11 * (0.5 - s)));
+            let back = Color::new(0.02 * self.light, 0.075 * self.light, 0.10 * self.light, 0.72);
+            for (a, b, wa, wb) in [(0.5, 0.34, 0.03, 0.12), (0.34, 0.08, 0.12, 0.165), (0.08, -0.22, 0.165, 0.12), (-0.22, -0.52, 0.12, 0.025), (-0.50, -0.74, 0.025, 0.17)] { art.poly([p(a, -wa), p(a, wa), p(b, wb), p(b, -wb)], back) }
+            let flash = (t * 0.9 + i as f32 * 1.9).sin().max(0.0).powi(8);
+            let side = Color { r: flank.r * self.light, g: flank.g * self.light, b: flank.b * self.light, a: 0.60 + 0.4 * flash };
+            for (a, b, wa, wb) in [(0.44, 0.10, 0.0, 0.11), (0.10, -0.46, 0.11, 0.0)] { art.poly([p(a, 0.03 - wa), p(a, 0.03 + wa), p(b, 0.03 + wb), p(b, 0.03 - wb)], side) }
+        }
+    }
+    /// Now and then a few leap out of the water and fall back.
+    pub fn leap(&self, art: &mut Art, spr: Spr) {
+        const LONG: f32 = 0.8;
+        let (_, _, many, corners, [tail, nose]) = FISH[self.sort];
+        let every = 2.6 + 2.4 * trait_of(self.id, 66);
+        let t = self.time as f32 + 40.0 * trait_of(self.id, 67);
+        let (turn, since) = ((t / every) as u32, t % every);
+        let f = art.frame(spr);
+        let (mid, lie) = (vec2(tail.0 + nose.0, tail.1 + nose.1) / 2.0, (nose.1 - tail.1).atan2(nose.0 - tail.0));
+        for i in 0..many.min(self.count()) {
+            let r = |s: u32| trait_of(self.id ^ turn << 12 ^ (i as u32) << 20, s);
+            let age = since - 0.22 * i as f32;
+            if !(0.0..LONG + 0.5).contains(&age) { continue }
+            let way = if trait_of(self.id ^ turn << 12, 68) < 0.5 { 1.0 } else { -1.0 };
+            let (far, high) = (26.0 + 12.0 * r(69), 17.0 + 11.0 * r(70));
+            let from = self.place(vec2(r(71) - 0.5, r(72) - 0.5) * 44.0 - vec2(way * far / 2.0, 0.0));
+            let over = vec2(way * far * self.scale, 0.0);
+            for (at, age) in [(from, age), (from + over, age - LONG + 0.05)] {
+                let age = age * 14.0;
+                if (0.0..crate::fray::CLASH).contains(&age) { crate::fray::draw_clash(art, &crate::fray::Clash { at, way: Vec2::X, age, no: self.id ^ turn, on: crate::fray::Matter::Water, light: self.light, size: self.scale * if self.sort == 0 { 0.8 } else { 1.4 } }, 1.0) }
+            }
+            let u = age / LONG;
+            if u >= 1.0 { continue }
+            let at = from + over * u - vec2(0.0, high * 4.0 * u * (1.0 - u) * self.scale);
+            let lean = Vec2::from_angle((-4.0 * high * (1.0 - 2.0 * u)).atan2(far) - lie);
+            let out = (u.min(1.0 - u) * 9.0).min(1.0);
+            let q = corners.map(|c| vec2(c.0, c.1));
+            art.piece(spr, q.map(|q| q - vec2(f.ax, f.ay)), q.map(|q| { let v = lean.rotate(q - mid); at + vec2(v.x * way, v.y) * self.scale }), Color { a: out, ..WHITE }, self.light, 3.0, [0.0; 4]);
+        }
+    }
+}
+
 pub fn wet(m: &sim::Map, x: f32, y: f32) -> bool {
     let (x, y) = (x as i32, y as i32);
     m.inside(x, y) && matches!(m.terrain[m.idx(x, y)], WATER | SHALLOW)
@@ -302,6 +435,18 @@ mod tests {
             for end in [h.along, -h.along] { assert!(h.near(end.x) >= end.y - 0.01, "{dir}") }
             assert_eq!((h.along.x < -1.0, h.along.x > 1.0), ((1..4).contains(&dir), dir > 4), "{dir}");
             assert_eq!((h.along.y > 1.0, h.along.y < -1.0), (dir < 2 || dir == 7, (3..6).contains(&dir)), "{dir}");
+        }
+    }
+    #[test]
+    fn fish_swim_round_their_tile_and_grow_few_with_the_shoal() {
+        let shoal = |id, left| Shoal { id, sort: id as usize % 3, at: Vec2::ZERO, scale: 1.0, left, light: 1.0, time: 0.0 };
+        for id in 0..30 {
+            let s = shoal(id, 1.0);
+            for i in 0..s.count() { for t in 0..200 {
+                let p = s.path(i, t as f32 * 0.5);
+                assert!(p.length() < 68.0 && p.distance(s.path(i, t as f32 * 0.5 + 0.05)) > 0.01, "{id} {i} {t}");
+            } }
+            assert!(shoal(id, 0.5).count() < s.count() && shoal(id, 0.0).count() == 1);
         }
     }
     #[test]

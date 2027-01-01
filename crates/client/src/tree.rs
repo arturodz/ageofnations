@@ -1,5 +1,5 @@
 //! The technology tree: what every building trains and researches, age by age, laid out from the game's own tables.
-use crate::{art::*, civs::{self, Picked, Picker}, game::*, hud::*, ui::*, view::portrait};
+use crate::{lang::{fixed, raw, tr}, art::*, civs::{self, Picked, Picker}, game::*, hud::*, ui::*, view::portrait};
 use macroquad::prelude::*;
 use sim::*;
 
@@ -8,12 +8,12 @@ pub enum Thing { Kind(Kind), Tech(usize) }
 
 /// Lines no wider than `w`, except where a single word is: names under the icons stay whole.
 fn whole(art: &Art, text: &str, size: f32, w: f32) -> Vec<String> {
-    let mut lines = vec![String::new()];
-    for word in text.split(' ') {
+    let mut lines = vec![raw("")];
+    for word in tr(text).split(' ') {
         let cur = lines.last_mut().unwrap();
-        if cur.is_empty() { cur.push_str(word); continue }
+        if *cur == raw("") { cur.push_str(word); continue }
         let longer = format!("{cur} {word}");
-        if art.width(&longer, size, false) > w { lines.push(word.into()) } else { *cur = longer }
+        if art.width(&longer, size, false) > w { lines.push(raw(word)) } else { *cur = longer }
     }
     lines
 }
@@ -21,9 +21,12 @@ fn whole(art: &Art, text: &str, size: f32, w: f32) -> Vec<String> {
 impl Thing {
     fn age(self) -> usize { match self { Thing::Kind(k) => BASE[k as usize].age as usize, Thing::Tech(i) => TECHS[i].age as usize } }
     fn has(self, civ: usize) -> bool { match self { Thing::Kind(k) => civ_has(civ, k), Thing::Tech(i) => civ_tech(civ, i) } }
-    fn name(self, civ: usize) -> String { match self { Thing::Kind(k) => k.name().into(), Thing::Tech(i) => tech_name(civ, i) } }
-    fn unique(self) -> bool { match self { Thing::Kind(k) => BASE[k as usize].class & class::UNIQ != 0, Thing::Tech(i) => i == ELITE || TECHS[i].civs.count_ones() == 1 } }
+    fn name(self, civ: usize) -> String { match self { Thing::Kind(k) => called(civ, k).into(), Thing::Tech(i) => tech_name(civ, i) } }
+    fn unique(self, civ: usize) -> bool { match self { Thing::Kind(k) => rare(k) || own_of(civ, k).is_some(), Thing::Tech(i) => i == ELITE || TECHS[i].civs.count_ones() == 1 } }
 }
+
+/// Units of one people or a few: those without them need not hear of it.
+pub fn rare(k: Kind) -> bool { BASE[k as usize].class & (class::UNIQ | class::LOCAL) != 0 }
 
 struct Node { what: Thing, parent: Option<usize>, lane: usize, depth: usize }
 struct Group { head: Option<Kind>, lane: usize, lanes: usize, nodes: std::ops::Range<usize> }
@@ -33,7 +36,7 @@ struct Layout { nodes: Vec<Node>, groups: Vec<Group>, lanes: usize, rows: [usize
 /// What an entry hangs from inside its building's group; None is the building itself.
 fn parent(civ: usize, i: usize) -> Option<Thing> {
     let t = &TECHS[i];
-    if let Some(r) = t.req { return Some(Thing::Tech(r as usize)) }
+    if let Some(r) = t.req.filter(|r| TECHS[*r as usize].at == t.at) { return Some(Thing::Tech(r as usize)) }
     if (1..3).contains(&i) { return Some(Thing::Tech(i - 1)) }
     let unit = match t.fx.first() { Some((Who::Player, What::FishPct, _)) => Some(Kind::FishingShip), _ if i == ELITE => Some(CIVS[civ].unique), _ => line(i) };
     unit.filter(|k| trains(t.at).contains(k)).map(Thing::Kind)
@@ -55,19 +58,19 @@ fn layout(civ: usize) -> Layout {
     let (mut nodes, mut groups, mut lanes) = (vec![], vec![], 0);
     let host = |b: &Kind| !trains(*b).is_empty() || TECHS.iter().any(|t| t.at == *b);
     let order = || [Kind::TownCenter].into_iter().chain(MILITARY).chain(ECONOMY.into_iter().rev().filter(|k| *k != Kind::TownCenter));
-    for head in order().filter(host).map(Some).chain([None]) {
+    for head in order().filter(host).filter(|&b| civ_has(civ, b) || !rare(b)).map(Some).chain([None]) {
         let first = nodes.len();
         let used = match head {
             Some(b) => {
                 // Two breeds stand for all: which ones a pasture has depends on the map.
-                let units = trains(b).iter().filter(|k| !k.is_livestock() || matches!(k, Kind::Sheep | Kind::Cow)).filter(|&&k| k == CIVS[civ].unique || !Thing::Kind(k).unique()).map(|&k| (Thing::Kind(k), None));
-                let techs = (0..TECHS.len()).filter(|&i| TECHS[i].at == b && (TECHS[i].civs.count_ones() > 1 || civ_tech(civ, i))).map(|i| (Thing::Tech(i), parent(civ, i)));
+                let units = trains(b).iter().filter(|k| !k.is_livestock() || matches!(k, Kind::Sheep | Kind::Cow)).filter(|&&k| civ_has(civ, k) || !rare(k)).map(|&k| (Thing::Kind(k), None));
+                let techs = (0..TECHS.len()).filter(|&i| TECHS[i].at == b && (TECHS[i].civs.count_ones() > 1 && line(i).is_none_or(|k| !rare(k)) || civ_tech(civ, i))).map(|i| (Thing::Tech(i), parent(civ, i)));
                 hang(&units.chain(techs).collect::<Vec<_>>(), None, lanes, &mut nodes)
             }
             // Buildings that offer nothing themselves, side by side in each age.
             None => {
                 let mut n = [0; 4];
-                for k in order().filter(|b| !host(b)) {
+                for k in order().filter(|&b| !host(&b) && (civ_has(civ, b) || !rare(b))) {
                     let what = Thing::Kind(k);
                     nodes.push(Node { what, parent: None, lane: lanes + n[what.age()], depth: 0 });
                     n[what.age()] += 1;
@@ -98,11 +101,11 @@ fn state(who: Known, civ: usize, what: Thing, at: Option<Kind>) -> State {
     let p = &w.players[me as usize];
     let built = |k: Kind| w.count(me, k) > 0;
     let ready = match what {
-        Thing::Kind(k) if k.is_building() => { if built(k) { return State::Done } p.stats[k as usize].age <= p.age }
-        Thing::Kind(k) => p.stats[k as usize].age <= p.age && at.is_none_or(built),
+        Thing::Kind(k) if k.is_building() => { if built(k) { return State::Done } !w.early(me, k) }
+        Thing::Kind(k) => !w.early(me, k) && at.is_none_or(built),
         Thing::Tech(i) => {
-            if p.done >> i & 1 == 1 { return State::Done }
-            if p.pending >> i & 1 == 1 {
+            if p.done.has(i) { return State::Done }
+            if p.pending.has(i) {
                 let busy = w.iter().find(|e| e.owner == me && matches!(e.prod.front(), Some(Item::Tech(t)) if *t as usize == i));
                 return State::Working(busy.map_or(0.0, |e| e.prog as f32 / (TECHS[i].time * GSEC) as f32));
             }
@@ -118,7 +121,7 @@ fn tip(who: Known, me: Option<u8>, civ: usize, what: Thing, at: Option<Kind>, st
     let mine = who.is_some() && who.map(|x| x.1) == me;
     let need = |met: Option<bool>, s: String| (s, match met { Some(true) => GOOD, Some(false) => BAD, None => INK });
     let age = |a: u8| need(own.map(|(_, _, p)| p.age >= a), format!("Needs the {}", AGES[a as usize]));
-    let place = |b: Kind| need(own.map(|(w, p, _)| w.count(p, b) > 0), format!("Needs a building: {}", b.name()));
+    let place = |b: Kind| need(own.map(|(w, p, _)| w.count(p, b) > 0), format!("Needs a building: {}", called(civ, b)));
     let secs = |t: i32| (format!("Takes {} seconds", t * GSEC / TICKS_PER_SEC as i32), DIM);
     let mut v;
     match what {
@@ -126,16 +129,18 @@ fn tip(who: Known, me: Option<u8>, civ: usize, what: Thing, at: Option<Kind>, st
             let s = own.map_or_else(|| derive(civ, BASE[k as usize].age, 0, 0).0[k as usize], |(_, _, p)| p.stats[k as usize]);
             v = unit_tip(&s, if k.is_building() { "Build" } else { "Train" });
             v.push(secs(s.time));
-            v.push((counsel(k).into(), INK));
+            v.push((own_of(civ, k).map_or(counsel(k), |o| o.about).into(), INK));
             if k == Kind::TownCenter { v.push(("You start with one. More can be built from the Castle Age.".into(), DIM)) } else if s.age > 0 { v.push(age(s.age)) }
+            if let Some(t) = key(k) { v.push(need(own.map(|(_, _, p)| p.done.has(t)), format!("Needs {}", tech_name(civ, t)))) }
             if let Some(b) = at.filter(|b| *b != k) { v.push(place(b)) }
         }
         Thing::Tech(i) => {
             let t = &TECHS[i];
             v = vec![(tech_name(civ, i), GOLD_C), (cost_text(&own.map_or(t.cost, |(_, _, p)| p.price(i))), INK), secs(t.time), (t.desc.into(), INK)];
+            v.extend(crowned(i).map(|c| (c.1.replace("your people's", "this people's"), c.0)));
             if t.age > 0 { v.push(age(t.age)) }
             if i < 3 { v.push(need(own.map(|(w, n, p)| p.age as usize > i || w.age_buildings(n) >= 2), format!("Needs two different {} buildings{}", AGES[i], if i == 2 { "; a castle counts as two" } else { "" }))) }
-            if let Some(r) = t.req { v.push(need(own.map(|(_, _, p)| p.done >> r & 1 == 1), format!("Needs {}", tech_name(civ, r as usize)))) }
+            if let Some(r) = t.req { v.push(need(own.map(|(_, _, p)| p.done.has(r as usize)), format!("Needs {}", tech_name(civ, r as usize)))) }
             v.push(place(t.at));
         }
     }
@@ -291,11 +296,12 @@ impl Tree {
                     Thing::Kind(k) if k.is_building() => (art.buildings[civ][&k], BUILDING),
                     Thing::Kind(k) => (portrait(art, sheet(k), k), UNIT),
                     // A step in a unit's line shows the unit.
-                    Thing::Tech(i) => (if step { let k = line(i).unwrap_or(c.unique); portrait(art, sheet_at(k, 1 << i), k) } else { art.get(TECHS[i].icon) }, TECH),
+                    Thing::Tech(i) => (if step { let k = line(i).unwrap_or(c.unique); portrait(art, sheet_at(k, TechSet::default().with(i)), k) } else { art.get(TECHS[i].icon) }, TECH),
                 };
                 let r = icon(x, y);
-                tile(art, r, Some(spr), if what.unique() { UNIQUE } else { kind }, team, st, s);
+                tile(art, r, Some(spr), if what.unique(civ) { UNIQUE } else { kind }, team, st, s);
                 if step { let i = art.get("i_upgrade"); art.icon(i, Rect::new(r.x + 1.0 * s, r.y + 23.0 * s, 17.0 * s, 21.0 * s), WHITE, if matches!(st, State::Missing | State::Locked) { 0.6 } else { 1.0 }) }
+                if let Thing::Tech(i) = what { crown(art, r, i) }
                 let faint = matches!(st, State::Missing | State::Locked);
                 let mut ty = r.y + r.h + 12.5 * s;
                 let mut lines: Vec<(String, Color)> = whole(art, &what.name(civ), 13.0 * s, wide).into_iter().map(|t| (t, if faint { DIM } else { INK })).collect();
@@ -356,7 +362,7 @@ impl Tree {
             let now = who.is_some_and(|(w, p)| w.players[p as usize].age as usize == a);
             if now { art.rect(0.0, y0, 5.0 * s, y1 - y0, GOLD_C) }
             art.rect(0.0, y0, left, 1.0, Color { a: 0.35, ..DIM });
-            for (i, t) in AGES[a].split(' ').enumerate() { art.text(t, 11.0 * s, y0 + (26.0 + 18.0 * i as f32) * s, 17.0 * s, if now { GOLD_C } else { INK }, true); }
+            for (i, t) in tr(AGES[a]).split(' ').enumerate() { art.text(&raw(t), 11.0 * s, y0 + (26.0 + 18.0 * i as f32) * s, 17.0 * s, if now { GOLD_C } else { INK }, true); }
             if now { art.text("Now", 11.0 * s, y0 + 62.0 * s, 14.0 * s, DIM, false); }
         }
         art.layer();
@@ -376,7 +382,7 @@ impl Tree {
                 let (b, theirs) = (Rect::new(10.0 * s + i as f32 * w, 5.0 * s, w - 4.0 * s, 37.0 * s), g.w.players[p as usize].civ);
                 if ui.toggle(art, b, "", true, self.who == Some(p)) { *self = Tree::of(g, p) }
                 art.rect(b.x, b.y, 5.0 * s, b.h, TEAM[p as usize % 8]);
-                let mut name = g.name(p);
+                let mut name = fixed(&g.name(p));
                 while art.width(&name, 14.0 * s, false) > b.w - 14.0 * s { name.pop(); }
                 art.text(&name, b.x + 10.0 * s, b.y + 15.0 * s, 14.0 * s, TEAM[p as usize % 8], false);
                 art.text(CIVS[theirs].name, b.x + 10.0 * s, b.y + 30.0 * s, 13.0 * s, INK, false);
@@ -427,9 +433,12 @@ fn every_people_has_a_whole_tree() {
         // Everything it can have is there once, and nothing that belongs to another people alone.
         let times = |t: Thing| l.nodes.iter().filter(|n| n.what == t).count() + l.groups.iter().filter(|g| g.head.map(Thing::Kind) == Some(t)).count();
         // A camp comes to those who lost their town; nobody orders one. Of the animals two stand for all.
-        for t in ALL.into_iter().filter(|k| *k != Kind::Camp && (k.beast().is_none() || matches!(k, Kind::Sheep | Kind::Cow))).map(Thing::Kind).chain((0..TECHS.len()).map(Thing::Tech)) {
+        for t in ALL.into_iter().filter(|k| !matches!(k, Kind::Camp | Kind::King) && (k.beast().is_none() || matches!(k, Kind::Sheep | Kind::Cow))).map(Thing::Kind).chain((0..TECHS.len()).map(Thing::Tech)) {
             let n = times(t);
-            assert!(if t.has(civ) { n == 1 } else { n == !t.unique() as usize }, "{t:?} shown {n} times for {}", CIVS[civ].name);
+            let hidden = t.unique(civ) || matches!(t, Thing::Tech(i) if line(i).is_some_and(rare));
+            // A stronghold trains what the castle does.
+            let places = match t { Thing::Kind(k) => ALL.into_iter().filter(|b| *b != Kind::Camp && civ_has(civ, *b) && trains(*b).contains(&k)).count().max(1), _ => 1 };
+            assert!(if t.has(civ) { n == places } else { n == !hidden as usize }, "{t:?} shown {n} times for {}", CIVS[civ].name);
         }
         let place = |n: &Node| (n.lane, l.rows[n.what.age()] + n.depth);
         for (i, n) in l.nodes.iter().enumerate() {
@@ -446,10 +455,10 @@ fn every_people_has_a_whole_tree() {
 #[test]
 fn opponents_show_only_what_is_possible() {
     let seat = |team| Seat { civ: 0, team, ai: 0, boost: 0 };
-    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 200, seats: vec![seat(0), seat(0), seat(1)] });
+    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 1, pop: 200, seats: vec![seat(0), seat(0), seat(1)] });
     // Everybody is ahead of where they began, on the same civilization as the one looking.
-    for p in &mut w.players { (p.age, p.done, p.pending) = (3, 0b1111, 1 << 5) }
-    let all: Vec<Thing> = ALL.into_iter().filter(|k| *k != Kind::Camp).map(Thing::Kind).chain((0..TECHS.len()).map(Thing::Tech)).collect();
+    for p in &mut w.players { (p.age, p.done, p.pending) = (3, 0b1111.into(), (1 << 5).into()) }
+    let all: Vec<Thing> = ALL.into_iter().filter(|k| !matches!(k, Kind::Camp | Kind::King)).map(Thing::Kind).chain((0..TECHS.len()).map(Thing::Tech)).collect();
     let foe = known(&w, 0, false, Some(2));
     assert!(foe.is_none());
     for &t in &all {

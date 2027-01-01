@@ -6,7 +6,7 @@ fn main() {
     let jobs: Vec<(u64, u8)> = (0..12).map(|s| (s, [2, 4, 6][s as usize % 3])).collect();
     // For each quarter of an hour: villager ticks, gathered, sum of prices and count, share of the first supply left and count.
     let parts: Vec<_> = std::thread::scope(|s| jobs.iter().map(|&(seed, n)| s.spawn(move || {
-        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed, pop: 200, seats: (0..n).map(|i| Seat { civ: (seed as u8 * 5 + i * 7) % CIVS.len() as u8, team: i % 2, ai: 3, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed, pop: 200, seats: (0..n).map(|i| Seat { civ: (seed as u8 * 5 + i * 7) % CIVS.len() as u8, team: i % 2, ai: 3, boost: 0 }).collect() });
         let supply = |w: &World| (0..w.map.res.len()).filter(|&t| w.map.res[t] != 0).fold([0i64; 4], |mut v, t| { v[stock_of(w.map.res[t])] += w.map.amount[t] as i64; v });
         let first = supply(&w);
         let mut out = [([0i64; 4], [0i64; 4], [0i64; 4], 0i64, [0i64; 4]); 4];

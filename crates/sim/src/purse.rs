@@ -1,6 +1,6 @@
 //! What each resource is worth to a computer player at the moment. Every decision about the economy, from who chops wood to
 //! which soldier is raised and what is sold, is a score at these prices, so a heap of anything makes whatever uses it attractive.
-use crate::{ai::*, data::*, plan::maker, world::*};
+use crate::{ai::*, data::*, plan::makers, world::*};
 use Kind::*;
 
 /// Minutes of income and spending that are weighed against each other.
@@ -37,7 +37,7 @@ impl World {
         };
         let hands_for = |rounds: i32| -> [i32; 4] { let n = need(rounds); std::array::from_fn(|r| (n[r] - pl.res[r]).max(0) * 4 / (make[r] * SPAN)) };
         // No more than the buildings can train and the town can house, or a heap would be thought well spent.
-        let slots: i32 = ai.levy.iter().map(|&k| t.has(maker(k)) * SPAN * 100 / pl.stats[k as usize].time.max(1)).sum::<i32>() / ai.levy.len().max(1) as i32;
+        let slots: i32 = ai.levy.iter().map(|&k| makers(k).map(|b| t.has(b)).sum::<i32>() * SPAN * 100 / pl.stats[k as usize].time.max(1)).sum::<i32>() / ai.levy.len().max(1) as i32;
         let most = if pl.age == 0 { 256 } else { slots.min(self.pop_limit - pl.pop + 10).max(1) * 16 / ai.levy.len().max(1) as i32 };
         let (mut low, mut high) = (0, most + 1);
         while high - low > 1 { let mid = (low + high) / 2; if hands_for(mid).iter().sum::<i32>() <= hands * 4 { low = mid } else { high = mid } }

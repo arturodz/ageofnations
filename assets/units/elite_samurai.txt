@@ -1,4 +1,4 @@
-page 2048 2440
+page 2048 2448
 unit elite_samurai
 cell 211 211 70
 stride 0.838

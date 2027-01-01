@@ -15,14 +15,14 @@ const DEFENCE: usize = 5; const ECONOMY: usize = 6; const TRADE: usize = 7; cons
 /// Dark behind a special unit's picture.
 const BACK: Color = Color::new(0.20, 0.15, 0.20, 1.0);
 
-/// The technology only this people gets.
-pub fn special(civ: usize) -> Option<usize> { TECHS.iter().position(|t| t.civs == 1 << civ) }
+/// The technologies only this people gets, the earlier age first.
+pub fn special(civ: usize) -> Vec<usize> { let mut v: Vec<usize> = (0..TECHS.len()).filter(|&i| TECHS[i].civs == 1 << civ).collect(); v.sort_by_key(|&i| TECHS[i].age); v }
 
-/// Indexes of `TRAITS`, the greatest first: what its bonuses, its special unit and its own technology improve.
+/// Indexes of `TRAITS`, the greatest first: what its bonuses, its special unit and its own technologies improve.
 pub fn strengths(civ: usize) -> Vec<usize> {
     use Kind::*;
     let c = &CIVS[civ];
-    let of_class = |m: u16| [(class::INF, INFANTRY), (class::CAV | class::MCAV | class::CAMEL, CAVALRY), (class::ARCH, ARCHERS), (class::SIEGE, ENGINES), (class::SHIP, NAVAL), (class::BLD, DEFENCE)].into_iter().filter(move |x| x.0 & m != 0).map(|x| x.1);
+    let of_class = |m: u32| [(class::INF, INFANTRY), (class::CAV | class::MCAV | class::CAMEL, CAVALRY), (class::ARCH, ARCHERS), (class::SIEGE, ENGINES), (class::SHIP, NAVAL), (class::BLD, DEFENCE)].into_iter().filter(move |x| x.0 & m != 0).map(|x| x.1);
     let of_kind = |k: Kind| match k {
         Villager | FishingShip | TownCenter | House | Mill | LumberCamp | MiningCamp | Farm | Pasture => vec![ECONOMY],
         k if k.beast().is_some() => vec![ECONOMY],
@@ -44,12 +44,12 @@ pub fn strengths(civ: usize) -> Vec<usize> {
             Who::Kind(k) => of_kind(k).into_iter().for_each(|t| score[t] += if t == NAVAL { 2 } else { 1 }),
             _ if matches!(what, What::LootPct) => score[PLUNDER] += 3,
             Who::Class(m) if m == class::MEN => score[DEFENCE] += 2,
-            Who::Class(m) => of_class(m).for_each(|t| score[t] += 2),
+            Who::Class(m) | Who::Both(m, _) => of_class(m).for_each(|t| score[t] += 2),
             Who::From(b) => of_kind(b).into_iter().for_each(|t| score[t] += 2),
             Who::Paid(_) => (0..NAVAL).for_each(|t| score[t] += 1),
             Who::Player => match what {
-                What::GatherPct(_) | What::FarmPct | What::CarryPct | What::FarmFood | What::BuildPct | What::FishPct | What::FarmFoodPct | What::FarmCarry | What::Terrace | What::Seam | What::Free => score[ECONOMY] += 2,
-                What::Fee => score[TRADE] += 2,
+                What::GatherPct(_) | What::FarmPct | What::CarryPct | What::FarmFood | What::BuildPct | What::FishPct | What::FarmFoodPct | What::FarmCarry | What::Terrace | What::Seam | What::Free | What::Herd => score[ECONOMY] += 2,
+                What::Fee | What::Toll => score[TRADE] += 2,
                 What::Ransom => score[PLUNDER] += 1,
                 What::HomeHp | What::HomeAtk | What::HomeVill | What::HomeShare | What::Ambush | What::Parting | What::GuestHeal | What::GuestSpeed => score[DEFENCE] += 2,
                 What::TechPct(b) => of_kind(b).into_iter().for_each(|t| score[t] += 2),
@@ -81,7 +81,7 @@ pub fn lacks(civ: usize) -> String {
 pub fn counters(civ: usize, mine: usize) -> (Vec<Kind>, Vec<String>) {
     use Kind::*;
     let (c, s) = (&CIVS[civ], &BASE[CIVS[civ].unique as usize]);
-    let is = |m: u16| s.class & m != 0;
+    let is = |m: u32| s.class & m != 0;
     let foes = if is(class::SHIP) { &[FireShip, Galley, DemoShip, Tower][..] } else if is(class::SIEGE) { &[Knight, Scout, Militia, Spearman, Mangonel][..] } else if is(class::ARCH) && is(class::CAV) { &[Skirmisher, Camel, Spearman, Archer][..] }
         else if is(class::ARCH) { &[Skirmisher, Knight, Mangonel, Scout][..] } else if is(class::CAMEL) { &[Spearman, Archer, Militia, Skirmisher][..] } else if is(class::CAV) { &[Spearman, Camel, Monk, Archer][..] } else { &[Archer, Knight, Mangonel, HorseArcher][..] };
     let good = |k: &Kind| civ_has(mine, *k) && (is(class::SHIP) || !s.bonus.iter().any(|b| b.1 > 0 && b.0 & BASE[*k as usize].class != 0));
@@ -102,10 +102,11 @@ pub fn counters(civ: usize, mine: usize) -> (Vec<Kind>, Vec<String>) {
 }
 
 pub fn good_at(civ: usize) -> String { strengths(civ).into_iter().map(|t| TRAITS[t]).collect::<Vec<_>>().join(", ") }
-/// The special unit and technology, and what they do.
+/// The special unit and technologies, and what they do.
 pub fn specials(civ: usize) -> String {
     let u = CIVS[civ].unique;
-    format!("{}: {}{}", u.name(), crate::hud::counsel(u), special(civ).map_or(String::new(), |i| format!(" {}: {}.", TECHS[i].name, TECHS[i].desc)))
+    format!("{}: {}{}", u.name(), crate::hud::counsel(u), special(civ).into_iter().map(|i| format!(" {} ({} crown): {}.", TECHS[i].name, if TECHS[i].age < 3 { "silver" } else { "gold" }, TECHS[i].desc)).collect::<String>())
+        + &OWN.iter().filter(|o| o.civ == civ).map(|o| format!(" {}: {}", o.name, o.about)).collect::<String>()
 }
 
 /// Everything short about one people, as far as there is room.
@@ -182,7 +183,7 @@ const SEARCH: u32 = 5;
 fn fits(civ: usize, find: &str, good: Option<usize>, peak: Option<usize>) -> bool {
     let (c, find) = (&CIVS[civ], find.trim().to_lowercase());
     good.is_none_or(|t| strengths(civ).contains(&t)) && peak.is_none_or(|p| c.peak as usize == p)
-        && [c.name, c.set, c.unique.name(), special(civ).map_or("", |i| TECHS[i].name)].iter().any(|t| t.to_lowercase().contains(&find))
+        && [c.name, c.set, c.unique.name()].into_iter().chain(special(civ).into_iter().map(|i| TECHS[i].name)).any(|t| t.to_lowercase().contains(&find) || crate::lang::tr(t).to_lowercase().contains(&find))
 }
 
 impl Picker {

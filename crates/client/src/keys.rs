@@ -31,15 +31,46 @@ impl Chord {
     fn text(self) -> String { format!("{}{}{}", if self.ctrl { "Ctrl+" } else { "" }, if self.shift { "Shift+" } else { "" }, name(self.key).unwrap_or_default()) }
 }
 
-pub fn ctrl() -> bool { [KeyCode::LeftControl, KeyCode::RightControl, KeyCode::LeftSuper, KeyCode::RightSuper].iter().any(|k| is_key_down(*k)) }
-pub fn shift() -> bool { is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift) }
+/// Shift, Ctrl (or Command) and Alt as the keyboard has them now. The window library counts presses and releases, and misses the
+/// release when another window takes the keyboard meanwhile, as in switching programs or taking a picture of the screen; the key
+/// then seemed held for ever, so that every order was queued and no shortcut worked.
+#[cfg(target_os = "macos")]
+fn modifiers() -> [bool; 3] {
+    use std::ffi::{c_char, c_void};
+    #[link(name = "objc")]
+    #[link(name = "AppKit", kind = "framework")]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> *mut c_void;
+        fn sel_registerName(name: *const c_char) -> *mut c_void;
+        fn objc_msgSend();
+    }
+    let flags = unsafe {
+        let ask: extern "C" fn(*mut c_void, *mut c_void) -> usize = std::mem::transmute(objc_msgSend as *const c_void);
+        ask(objc_getClass(c"NSEvent".as_ptr()), sel_registerName(c"modifierFlags".as_ptr()))
+    };
+    [1 << 17, 1 << 18 | 1 << 20, 1 << 19].map(|bits| flags & bits != 0)
+}
+#[cfg(windows)]
+fn modifiers() -> [bool; 3] {
+    #[link(name = "user32")]
+    extern "system" { fn GetAsyncKeyState(key: i32) -> i16; }
+    [0x10, 0x11, 0x12].map(|k| unsafe { GetAsyncKeyState(k) } < 0)
+}
+// shortcut: counts presses and releases and can miss one, ask X11 or Wayland when somebody meets it
+#[cfg(not(any(target_os = "macos", windows)))]
+fn modifiers() -> [bool; 3] {
+    [[KeyCode::LeftShift, KeyCode::RightShift], [KeyCode::LeftControl, KeyCode::RightControl], [KeyCode::LeftAlt, KeyCode::RightAlt]].map(|k| k.into_iter().any(is_key_down))
+}
+pub fn shift() -> bool { modifiers()[0] }
+pub fn ctrl() -> bool { modifiers()[1] }
+pub fn alt() -> bool { modifiers()[2] }
 
 /// (id, what it does, default). Holding Shift with a "go to" key selects every building of that kind.
-pub const GENERAL: [(&str, &str, &str); 41] = [
+pub const GENERAL: [(&str, &str, &str); 42] = [
     ("idle", "Next idle villager", "."), ("idle_army", "Next idle soldier", ","), ("go_selected", "Go to selection", "Space"), ("go_alert", "Go to last alert", "Home"), ("delete", "Delete selected", "Delete"),
     ("go:Town Center", "Go to town center", "H"), ("go:Barracks", "Go to barracks", "Ctrl+B"), ("go:Archery Range", "Go to archery range", "Ctrl+A"), ("go:Stable", "Go to stable", "Ctrl+L"), ("go:Siege Workshop", "Go to siege workshop", "Ctrl+K"),
     ("go:Castle", "Go to castle", "Ctrl+V"), ("go:Monastery", "Go to monastery", "Ctrl+Y"), ("go:Dock", "Go to dock", "Ctrl+D"), ("go:Market", "Go to market", "Ctrl+M"), ("go:Blacksmith", "Go to blacksmith", "Ctrl+S"), ("go:Mill", "Go to mill", "Ctrl+I"),
-    ("go:Lumber Camp", "Go to lumber camp", "Ctrl+Z"), ("go:Mining Camp", "Go to mining camp", "Ctrl+G"), ("go:Pasture", "Go to pasture", "Ctrl+P"),
+    ("go:Lumber Camp", "Go to lumber camp", "Ctrl+Z"), ("go:Mining Camp", "Go to mining camp", "Ctrl+G"), ("go:Pasture", "Go to pasture", "Ctrl+P"), ("go:University", "Go to university", "Ctrl+U"),
     ("army", "Select all soldiers", "Ctrl+Shift+A"), ("trade", "Trade panel", "F2"), ("tree", "Technology tree", "Ctrl+T"), ("pause", "Pause", "Shift+P"), ("faster", "Faster (single player)", "="), ("slower", "Slower (single player)", "-"),
     ("borders", "Show borders", "F6"), ("grid", "Show building grid", "F7"), ("small_trees", "Small trees", "F4"), ("ranges", "Range of buildings", "F8"), ("stats", "Performance numbers", "F9"), ("menu", "Game menu", "F10"),
     ("chat", "Chat to everyone", "Enter"), ("chat_allies", "Chat to allies", "Shift+Enter"), ("signal", "Signal a place to allies", "Ctrl+F"),
@@ -53,18 +84,18 @@ pub const GRID: [(&str, &str, &str); 15] = [
     ("slot10", "Bottom row 1", "Z"), ("slot11", "Bottom row 2", "X"), ("slot12", "Bottom row 3", "C"), ("slot13", "Bottom row 4", "V"), ("slot14", "Bottom row 5", "B"),
 ];
 /// Letters by command. Commands never shown together may share one. Those not listed keep their grid key if it is free.
-pub const CLASSIC: [(&str, &str, &str); 70] = [
+pub const CLASSIC: [(&str, &str, &str); 89] = [
     ("cmd:economy", "Economic buildings", "B"), ("cmd:military", "Military buildings", "V"), ("cmd:back", "Back", "Bksp"),
-    ("cmd:attack", "Attack-move", "A"), ("cmd:stop", "Stop", "S"), ("cmd:capture", "Capture villagers", "C"), ("cmd:patrol", "Patrol", "Z"), ("cmd:garrison", "Garrison", "G"), ("cmd:donate", "Give to an ally", "D"),
+    ("cmd:attack", "Attack-move", "A"), ("cmd:stop", "Stop", "S"), ("cmd:capture", "Capture villagers", "C"), ("cmd:patrol", "Patrol", "Z"), ("cmd:garrison", "Garrison", "G"), ("cmd:donate", "Give to an ally", "D"), ("cmd:unload", "Land the passengers", "U"),
     ("cmd:aggressive", "Aggressive", "Q"), ("cmd:defensive", "Defensive", "W"), ("cmd:hold", "Hold ground", "E"), ("cmd:passive", "Passive", "R"), ("cmd:line", "Line formation", "J"), ("cmd:box", "Box formation", "K"), ("cmd:loose", "Loose formation", "L"), ("cmd:scatter", "Scatter", "X"),
     ("cmd:bell", "Town bell", "B"), ("cmd:release", "Let everybody out", "V"), ("cmd:muster", "New units gather inside", "N"),
     ("cmd:House", "Build house", "E"), ("cmd:Mill", "Build mill", "I"), ("cmd:Lumber Camp", "Build lumber camp", "Z"), ("cmd:Mining Camp", "Build mining camp", "G"), ("cmd:Farm", "Build farm", "F"), ("cmd:Pasture", "Build pasture", "P"),
-    ("cmd:Dock", "Build dock", "D"), ("cmd:Market", "Build market", "M"), ("cmd:Blacksmith", "Build blacksmith", "S"), ("cmd:Town Center", "Build town center", "N"), ("cmd:Embassy", "Build embassy", "Y"),
+    ("cmd:Dock", "Build dock", "D"), ("cmd:Market", "Build market", "M"), ("cmd:Blacksmith", "Build blacksmith", "S"), ("cmd:Town Center", "Build town center", "N"), ("cmd:Embassy", "Build embassy", "Y"), ("cmd:University", "Build university", "U"), ("cmd:Feitoria", "Build feitoria", "T"), ("cmd:Caravanserai", "Build caravanserai", "C"), ("cmd:Stronghold", "Build small castle", "S"),
     ("cmd:Barracks", "Build barracks", "B"), ("cmd:Archery Range", "Build archery range", "A"), ("cmd:Stable", "Build stable", "L"), ("cmd:Siege Workshop", "Build siege workshop", "K"), ("cmd:Monastery", "Build monastery", "Y"),
-    ("cmd:Watch Tower", "Build tower", "T"), ("cmd:Castle", "Build castle", "C"), ("cmd:Palisade Wall", "Build palisade", "P"), ("cmd:Stone Wall", "Build stone wall", "W"), ("cmd:Gate", "Build gate", "G"), ("cmd:Palisade Gate", "Build palisade gate", "E"), ("cmd:lock", "Lock or unlock gate", "L"),
+    ("cmd:Watch Tower", "Build tower", "T"), ("cmd:Castle", "Build castle", "C"), ("cmd:Palisade Wall", "Build palisade", "P"), ("cmd:Stone Wall", "Build stone wall", "W"), ("cmd:Gate", "Build gate", "G"), ("cmd:Palisade Gate", "Build palisade gate", "E"), ("cmd:Bombard Tower", "Build bombard tower", "O"), ("cmd:lock", "Lock or unlock gate", "L"), ("cmd:Wonder", "Build Wonder", "N"),
     ("cmd:Villager", "Train villager", "C"), ("cmd:Militia", "Train militia", "S"), ("cmd:Spearman", "Train spearman", "E"), ("cmd:Archer", "Train archer", "A"), ("cmd:Skirmisher", "Train skirmisher", "S"), ("cmd:Horse Archer", "Train horse archer", "C"),
-    ("cmd:Scout Cavalry", "Train scout", "S"), ("cmd:Knight", "Train knight", "T"), ("cmd:Camel Rider", "Train camel rider", "E"), ("cmd:Battering Ram", "Build ram", "R"), ("cmd:Mangonel", "Build mangonel", "G"), ("cmd:Trebuchet", "Build trebuchet", "T"), ("cmd:unique", "Train unique unit", "U"),
-    ("cmd:Monk", "Train monk", "T"), ("cmd:Sheep", "Breed sheep", "S"), ("cmd:Goat", "Breed goat", "G"), ("cmd:Pig", "Breed pig", "P"), ("cmd:Turkey", "Breed turkey", "T"), ("cmd:Llama", "Breed llama", "L"), ("cmd:Cattle", "Breed cow", "C"), ("cmd:Water Buffalo", "Breed water buffalo", "B"), ("cmd:Fishing Ship", "Build fishing ship", "F"), ("cmd:War Galley", "Build galley", "G"), ("cmd:Fire Ship", "Build fire ship", "E"), ("cmd:Demolition Ship", "Build demolition ship", "D"),
+    ("cmd:Scout Cavalry", "Train scout", "S"), ("cmd:Knight", "Train knight", "T"), ("cmd:Camel Rider", "Train camel rider", "E"), ("cmd:Battering Ram", "Build ram", "R"), ("cmd:Mangonel", "Build mangonel", "G"), ("cmd:Trebuchet", "Build trebuchet", "T"), ("cmd:Scorpion", "Build scorpion", "C"), ("cmd:Bombard Cannon", "Build bombard cannon", "B"), ("cmd:Petard", "Train petard", "P"), ("cmd:Siege Tower", "Build siege tower", "T"), ("cmd:Hand Cannoneer", "Train hand cannoneer", "G"), ("cmd:Eagle Warrior", "Train eagle warrior", "G"), ("cmd:Steppe Lancer", "Train steppe lancer", "L"), ("cmd:Camel Archer", "Train camel archer", "M"), ("cmd:Battle Elephant", "Train battle elephant", "P"), ("cmd:Elephant Archer", "Train elephant archer", "P"), ("cmd:unique", "Train unique unit", "U"),
+    ("cmd:Monk", "Train monk", "T"), ("cmd:Sheep", "Breed sheep", "S"), ("cmd:Goat", "Breed goat", "G"), ("cmd:Pig", "Breed pig", "P"), ("cmd:Turkey", "Breed turkey", "T"), ("cmd:Llama", "Breed llama", "L"), ("cmd:Cattle", "Breed cow", "C"), ("cmd:Water Buffalo", "Breed water buffalo", "B"), ("cmd:Fishing Ship", "Build fishing ship", "F"), ("cmd:Galley", "Build galley", "G"), ("cmd:Fire Ship", "Build fire ship", "E"), ("cmd:Demolition Ship", "Build demolition ship", "D"), ("cmd:Transport Ship", "Build transport ship", "T"), ("cmd:Cannon Galleon", "Build cannon galleon", "C"),
     ("cmd:Trade Cart", "Build trade cart", "C"), ("cmd:reseed", "Automatic replanting", "R"),
 ];
 
@@ -179,7 +210,7 @@ fn defaults_are_valid_and_unambiguous() {
         assert_eq!(l.len(), p.len(), "{p:?}");
     }
     // The same for the buttons of soldiers, and of town centers and castles.
-    for ids in [&["attack", "stop", "hold", "capture", "patrol", "garrison", "aggressive", "defensive", "passive", "line", "box", "loose", "scatter", "donate"][..], &["economy", "military", "stop", "garrison", "donate"], &["bell", "release", "muster", "Villager", "unique", "Trebuchet"]] {
+    for ids in [&["attack", "stop", "hold", "capture", "patrol", "garrison", "aggressive", "defensive", "passive", "line", "box", "loose", "scatter", "donate", "unload", "release"][..], &["economy", "military", "stop", "garrison", "donate"], &["bell", "release", "muster", "Villager", "unique", "Trebuchet", "Petard"]] {
         let mut l: Vec<&str> = ids.iter().map(|i| CLASSIC.iter().find(|c| c.0.strip_prefix("cmd:") == Some(i)).unwrap().2).collect();
         l.sort_unstable();
         l.dedup();

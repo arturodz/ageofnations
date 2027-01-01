@@ -1,4 +1,4 @@
-page 2048 1480
+page 2048 1488
 unit bamboo_archer
 cell 269 221 82
 stride 0.838

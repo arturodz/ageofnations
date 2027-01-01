@@ -37,7 +37,7 @@ pub fn fauna(map: MapKind) -> Fauna {
         Nile => (Goat, Buffalo, Ostrich, Ibex, Lion),
         Mesopotamia => (Goat, Buffalo, Ostrich, Boar, Lion),
         Rift => (Goat, Cow, Zebra, Elephant, Lion),
-        Islands | Gorges => (Pig, Buffalo, Deer, Boar, Tiger),
+        Islands | Gorges | Archipelago | Treasure => (Pig, Buffalo, Deer, Boar, Tiger),
         Mekong => (Pig, Buffalo, Deer, Elephant, Tiger),
         Ganges => (Goat, Buffalo, Deer, Elephant, Tiger),
     };
@@ -83,7 +83,7 @@ pub fn stock(m: &Map, kind: MapKind, starts: &[(i32, i32)], seed: u64) -> Vec<De
 }
 
 /// Steps from a place to every tile, far too many where nobody can go.
-fn walk(m: &Map, from: (i32, i32)) -> Vec<i32> {
+pub(crate) fn walk(m: &Map, from: (i32, i32)) -> Vec<i32> {
     let mut steps = vec![i32::MAX; m.terrain.len()];
     steps[m.idx(from.0, from.1)] = 0;
     let mut next = VecDeque::from([from]);

@@ -34,26 +34,29 @@ impl Market {
 impl World {
     pub fn can_trade(&self, p: u8) -> bool { self.count(p, Kind::Market) > 0 }
 
+    /// How far one lot moves the price.
+    fn push(&self, p: u8, r: usize) -> i32 { (self.market.price[r] * (100 - self.players[p as usize].eco.steady) / 3000).max(1) }
+
     pub(crate) fn buy(&mut self, p: u8, r: usize) {
         if r > STONE || r == GOLD || !self.can_trade(p) || self.market.stock[r] < LOT { return }
-        let cost = self.market.buy_cost(r, self.players[p as usize].eco.fee);
+        let (cost, push) = (self.market.buy_cost(r, self.players[p as usize].eco.fee), self.push(p, r));
         let res = &mut self.players[p as usize].res;
         if res[GOLD] < cost { return }
         res[GOLD] -= cost;
         res[r] += LOT;
         self.market.stock[r] -= LOT;
-        self.market.price[r] += (self.market.price[r] / 30).max(1);
+        self.market.price[r] += push;
     }
 
     pub(crate) fn sell(&mut self, p: u8, r: usize) {
         if r > STONE || r == GOLD || !self.can_trade(p) { return }
-        let gain = self.market.sell_gain(r, self.players[p as usize].eco.fee);
+        let (gain, push) = (self.market.sell_gain(r, self.players[p as usize].eco.fee), self.push(p, r));
         let res = &mut self.players[p as usize].res;
         if res[r] < LOT { return }
         res[r] -= LOT;
         res[GOLD] += gain;
         self.market.stock[r] += LOT;
-        self.market.price[r] = (self.market.price[r] - (self.market.price[r] / 30).max(1)).max(8);
+        self.market.price[r] = (self.market.price[r] - push).max(8);
     }
 
     /// Once per game second.

@@ -7,6 +7,7 @@ sys.modules["bpy"] = types.ModuleType("bpy"); sys.path.insert(0, os.path.join(H,
 import numpy as np, numba as nb
 from PIL import Image
 import stage, units
+from butcher import MORE
 from shapes import halfway
 S = 2                       # samples per pixel each way
 SEE = .05                   # metres behind the front surface that still count as seen
@@ -119,7 +120,7 @@ def crisp(o, like):
     gain = (sum(w * e for w, e in L) / sum(w for w, _ in L) / max(np.square(h[m]).mean(), 1e-9)) ** .5 * 1.13 - 1      # some of it is lost again where colours reach black or white
     o = o.copy(); o[..., :3][m] = (o[..., :3] + np.clip(gain, 0, 2.5) * h)[m].clip(0, 1); return o
 
-WALKS, WORKS = ("walk", "wood", "food", "ore", "run"), ("chop", "mine", "farm", "build", "forage", "sow")
+WALKS, WORKS = ("walk", "wood", "food", "ore", "run"), ("chop", "mine", "farm", "build", "forage", "sow", "carve")
 EASE = {4: ((0, 1), (1, 2), (0, 3)), 6: ((0, 1), (1, 2), (2, 3), (2, 4), (1, 4), (0, 5))}     # moments added between the poses of rest; `REST` in motion.rs plays them
 FLAT = {"ram": ("walk", "die"), "war_wagon": ("attack", "die"), "war_elephant": ("attack",), "ballista_elephant": ("attack",)}   # painted without the player's colour, or with it in the wrong place: paint from `idle`
 def targets(c, ms, bodies, first, IDLE):
@@ -135,6 +136,7 @@ def targets(c, ms, bodies, first, IDLE):
             i, t = divmod(k * n / m, 1); i = int(i); body = B[i] if t < 1e-6 else Body(f(k / m)) if f and not isinstance(f(0), dict) else between(B[i - 1], B[i], B[(i + 1) % n], B[(i + 2) % n], t)
             out.append((body, [(1 - .6 * t, col(i), B[i]), (.4 + .6 * t, col(i + 1), pose(i + 1))][:1 if t < 1e-6 else 2]))
         return out
+    if c == "carcass": return [own(i) for i in range(n)]
     if c == "idle": return [own(i) for i in range(n)] + [mid(i, j, i, j) for i, j in EASE.get(n, ())]
     if c in WORKS: return [x for i in range(n) for x in (own(i), (Body(ms.f(i)), [(1, col(i), B[i]), (.3, col(i + 1), B[(i + 1) % n])]))]
     if loops: return [x for i in range(n) for x in (own(i), mid(i, (i + 1) % n, i - 1, (i + 2) % n))]
@@ -150,16 +152,19 @@ def make(name, recipe, folder, out):
     maker, (cw, ch, foot), px, size = recipe; clips, _ = maker(name); W, H_, F = round(cw * px), round(ch * px), round(foot * px); S4 = (W, H_, F, px)
     im = np.asarray(Image.open(f"{folder}/{name}.png").convert("RGBA")).astype(np.float32) / 255; im = np.concatenate([im[..., :3] * im[..., 3:], im[..., 3:]], 2)
     info = [l for l in open(f"{folder}/{name}.txt").read().split("\n") if l and not l.startswith("clip")]; assert info[0] == f"cell {W} {H_} {F}", (name, info[0], W, H_, F)
+    if added := os.path.exists(f"{RAW}/more/{name}.png"):      # movements painted later, art/blender/butcher.py
+        clips += MORE[name](name)[0]; late = np.asarray(Image.open(f"{RAW}/more/{name}.png").convert("RGBA")).astype(np.float32) / 255; im = np.concatenate([im, np.concatenate([late[..., :3] * late[..., 3:], late[..., 3:]], 2)], 1)
     bodies, first, n = {}, {}, 0
     for c, ms in clips: bodies[c] = [Body(m) for m in ms]; first[c] = n; n += len(ms)
     assert im.shape[1] == W * n, (name, im.shape, W * n)
     cell, seen = lambda f, d: im[d * H_:d * H_ + H_, f * W:f * W + W], {}
     def src(f, b, d): return seen.get((f, id(b), d)) or seen.setdefault((f, id(b), d), View(b, d, S4, 1))
-    todo = [(c, 8 if c in WORKS or c == "die" else 16, targets(c, ms, bodies[c], first[c], (.35, first["idle"], bodies["idle"][0]))) for c, ms in clips]
+    todo = [(c, 8 if c in WORKS or c in ("die", "carcass") else 16, targets(c, ms, bodies[c], first[c], (.35, first["idle"], bodies["idle"][0]))) for c, ms in clips]
     for i, (c, dirs, T) in enumerate(todo):
         if c in FLAT.get(name, ()): todo[i] = (c, dirs, [(b, [(1, first["idle"], bodies["idle"][0]), *((.2 * w, f, sb) for w, f, sb in S_), (1e-3, *S_[0][1:])]) for b, S_ in T])
     if name in units.FOLK:
         for c, ms, like in units.more(name): todo = [x for x in todo if x[0] != c]; todo.append((c, 16 if c == "attack" else 8, [(Body(m), [(1, first[l] + i, bodies[l][i]) for l in like for i in range(0, len(bodies[l]), 2)]) for m in ms]))
+        if added: todo = [x for x in todo if x[0] != "carve"] + [x for x in todo if x[0] == "carve"]      # new clips stand last, so that nothing before them moves
     cells, worst = [], (0, "")
     for c, dirs, T in todo:
         info.append(f"clip {c} {len(T)} {dirs}")
@@ -178,10 +183,10 @@ def make(name, recipe, folder, out):
     print(f"{name}: {n * 8} painted, {len(cells)} in all; most of a figure no picture shows: {worst[0]:.1%} ({worst[1]})", flush=True)
 
 def sheets():
-    import specials, wild
+    import specials, wild, later
     try: from upgrades import UPGRADE
     except ImportError: UPGRADE = {}
-    return {n: (r, f"{RAW}/{d}", d) for d, R in (("units", {**units.ALL, "trade_cart": specials.SPECIAL["trade_cart"]}), ("special", {**units.ALL, **specials.SPECIAL, **wild.RECIPES}), ("upgrade", UPGRADE)) for n, r in R.items() if os.path.exists(f"{RAW}/{d}/{n}.png")}
+    return {n: (r, f"{RAW}/{d}", d) for d, R in (("units", {**units.ALL, "trade_cart": specials.SPECIAL["trade_cart"]}), ("special", {**units.ALL, **specials.SPECIAL, **wild.RECIPES, **later.LATER}), ("upgrade", UPGRADE)) for n, r in R.items() if os.path.exists(f"{RAW}/{d}/{n}.png")}
 if __name__ == "__main__":
     from concurrent.futures import ProcessPoolExecutor
     out, *names = sys.argv[1:]; L = sheets()

@@ -1,5 +1,5 @@
 //! Who has played here: accounts and ratings, in one file.
-use net::{account::{self, Key}, decode, encode, Best};
+use net::{account::{self, Key}, decode, encode, Best, ToClient, PAGE};
 use sha2::{Digest, Sha256};
 use serde::{Deserialize, Serialize};
 use std::{collections::{HashMap, HashSet}, io::{self, Write}, path::PathBuf, thread::JoinHandle};
@@ -30,6 +30,9 @@ pub struct Store {
     /// Numbers of the invite codes that made an account.
     used: HashSet<u64>,
     pub changed: bool,
+    /// Everybody who has a place among the best, in order, and that place by number, from 0.
+    board: Vec<u64>,
+    place: HashMap<u64, u32>,
     writing: Option<JoinHandle<()>>,
 }
 
@@ -52,7 +55,9 @@ impl Store {
             },
         };
         let names = players.iter().filter(|(_, p)| p.key.is_some()).filter_map(|(k, p)| Some((account::same(&p.name)?, *k))).collect();
-        Ok(Store { file, seed, players, names, used, changed, writing: None })
+        let mut s = Store { file, seed, players, names, used, changed, board: vec![], place: HashMap::new(), writing: None };
+        s.rank();
+        Ok(s)
     }
 
     pub fn account(&self, name: &str) -> Option<(u64, &Player)> { let id = *self.names.get(&account::same(name)?)?; Some((id, self.players.get(&id)?)) }
@@ -111,11 +116,18 @@ impl Store {
         self.changed = true;
     }
 
-    pub fn best(&self) -> Vec<Best> {
+    /// Puts everybody in order. Sorts them all, so once for all matches that end in the same second.
+    pub fn rank(&mut self) {
         // Old ratings have no name until their owner plays again.
-        let mut v: Vec<&Player> = self.players.values().filter(|p| p.games > 0 && !p.name.is_empty()).collect();
-        v.sort_by(|a, b| (b.rating, &a.name).cmp(&(a.rating, &b.name)));
-        v.into_iter().take(10).map(|p| Best { name: p.name.clone(), rating: p.rating, games: p.games }).collect()
+        let mut v: Vec<(&u64, &Player)> = self.players.iter().filter(|(_, p)| p.games > 0 && !p.name.is_empty()).collect();
+        v.sort_by(|(i, a), (j, b)| (b.rating, &a.name, i).cmp(&(a.rating, &b.name, j)));
+        self.board = v.into_iter().map(|(i, _)| *i).collect();
+        self.place = self.board.iter().enumerate().map(|(n, i)| (*i, n as u32)).collect();
+    }
+    /// A page of the best players for somebody, from any place on.
+    pub fn best(&self, from: u32, who: u64) -> ToClient {
+        let list = self.board.iter().skip(from as usize).take(PAGE).filter_map(|i| self.players.get(i)).map(|p| Best { name: p.name.clone(), rating: p.rating, games: p.games }).collect();
+        ToClient::Top { from, all: self.board.len() as u32, mine: self.place.get(&who).map_or(0, |p| p + 1), list }
     }
 
     /// Writes what has changed, on another thread: a slow disk must not hold up the matches.
@@ -158,7 +170,12 @@ mod tests {
         assert_eq!([1, 2, 3, 4].map(|i| s.rating(i)), [1290, 1090, 1260, 1160]);
         // Beginners move twice as fast, and start at the same place.
         s.settle(&all(&[(8, 0), (9, 1)]), 0);
-        assert_eq!((s.rating(8), s.rating(9), s.best()[0].name.as_str()), (1020, 980, "p1"));
+        assert_eq!((s.rating(8), s.rating(9)), (1020, 980));
+        s.rank();
+        let page = |from, who| match s.best(from, who) { ToClient::Top { all, mine, list, .. } => (all, mine, list.iter().map(|b| b.name.clone()).collect::<Vec<_>>()), _ => unreachable!() };
+        assert_eq!(page(0, 9), (6, 6, ["p1", "p3", "p4", "p2", "p8", "p9"].map(String::from).to_vec()));
+        // Any place may be asked for, and who has none is told so.
+        assert_eq!((page(4, 7), page(6, 1).2.len(), page(u32::MAX, 1).2.len()), ((6, 0, vec!["p8".into(), "p9".into()]), 0, 0));
     }
 
     #[test]

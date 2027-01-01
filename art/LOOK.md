@@ -84,13 +84,16 @@ Light graphics keep all of these in cheaper form: smaller shadow buffer, fewer d
 Take the rendered frames of art/raw/units (work/motion), 8 columns x 4 rows per picture, cropped to 96x128 and enlarged
 to 1536x1024 on light blue (169,212,255); ask for "a finished, detailed figure over each one in place: same position, same size, same
 outline, same limb positions, same turn of head and body". The painter keeps every pose. It drifts from magenta toward
-crimson, so take the team-colour mask from the 3D frame, not from the painting.
+crimson, so take the team-colour mask from the 3D frame, not from the painting. `paint_units.py` does: where the
+figure wears the team colour and the painter chose another (a cream turban, an ochre coat), the cloth is turned back to magenta.
 
 The special units of the later peoples and the trade cart are figures in `art/blender/specials.py` (plain colours, no painted
 cards): render into a folder of your own, `Blender -b -P art/blender/specials.py -- OUT [NAME...]`, then
 `art/kit/paint_units.py OUT PAINTED WORK [NAME...]`. A special unit's sheet goes to `art/raw/special`, the trade cart's to
 `art/raw/units`. What helped: a crop for every picture instead of one for the whole movement, so that a long lance does not
 make all figures small; and telling the painter that figures fill only a part of their cell, or it enlarges the fallen ones.
+An engine with its crew is made by `crewed` in the same file. If one picture of a finished unit is off (paler, other clothes), delete its folder
+in WORK and run with `AGAIN=1`; only that one is painted anew.
 
 ## More pictures for every movement
 
@@ -120,10 +123,19 @@ The herds wear a collar in the owner's colour. The painted card is laid over the
 The game loads only the animals of the map, on a page of units of their own. What an animal is worth and how it behaves is one row each in `BASE` and
 `BEASTS` (`crates/sim/src/data.rs`); which map has which is `fauna` in `crates/sim/src/beasts.rs`.
 
+## Cutting up animals
+
+`art/blender/butcher.py` adds a movement to figures painted before: villagers and captives kneel with knife and basket (`carve`), and every animal
+that is eaten lies opened in four steps, from the first cut to bones on a flat hide (`carcass`). Only this movement is rendered and painted, with the finished
+sheet as the painter's pattern; it lies in `art/raw/more` under the figure's name, and `smooth_units.py` joins it on behind the others.
+A new animal for food needs only its name on that list, which it gets by itself from `WILDS`. Never mention villagers to the painter of a carcass, or he adds them.
+
+    blender -b -P art/blender/butcher.py -- OUT [NAME...]      # paint as above; PAINTED/NAME.png and .txt go to art/raw/more
+
 ## Improved units
 
 Improved units are in `art/blender/upgrades.py`: `GEAR` gives a unit of `units.py` or `specials.py` other clothes and another
 mount, `PARTS` exchanges parts of an engine, elephant or wagon; the movement stays the same, so a sheet has the clips of the
 unit named first. Render and paint as above; the sheets go to `art/raw/upgrade`. Each step needs another outline (helmet,
 plume, shield, cloak, caparison) and brighter metal, because faces and trimmings do not show at the size of the game.
-Patterns on cloth must be broad: the painter washes out small squares.
+Patterns on cloth must be broad: the painter washes out small squares. A step that is also larger stands in `BIGGER` with its own scale.

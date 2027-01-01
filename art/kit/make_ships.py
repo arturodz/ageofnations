@@ -40,7 +40,7 @@ def paint():
     ask=f"Use the built-in image_gen tool exactly once, with the attached picture as its input image, then copy the generated file to ./paint.png. Do not write code, do not post-process, do nothing else. Image prompt: {look} {CAM} Landscape 1536x1024, 4 columns, 2 rows. {WEAR} The ship: {J['desc']}."
     for _ in range(3):
         if os.path.exists(f): os.remove(f)
-        subprocess.run(['codex','exec','--ephemeral','--skip-git-repo-check','-s','workspace-write','-C',W,'-i','guide.png','-'],input=ask,text=True,capture_output=True,timeout=900)
+        subprocess.run(['codex','exec','--ephemeral','--skip-git-repo-check','-s','workspace-write','-C',W,'-i',f'{W}/guide.png','-'],input=ask,text=True,capture_output=True,timeout=900)
         if os.path.exists(f) and alpha(Image.open(f)).min()<40: return
     sys.exit('no transparent painting after 3 tries')
 def fit():

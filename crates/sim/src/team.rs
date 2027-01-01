@@ -55,7 +55,7 @@ impl World {
             Trip::Going => {}
         }
     }
-    fn earn(&mut self, p: u8, gold: i32, (x, y): (i32, i32)) {
+    pub(crate) fn earn(&mut self, p: u8, gold: i32, (x, y): (i32, i32)) {
         if gold == 0 { return }
         let pl = &mut self.players[p as usize];
         pl.res[GOLD] += gold;
@@ -112,7 +112,7 @@ impl World {
     /// Whether `p` could give this unit to `to`, who needs housing for it.
     pub fn may_donate(&self, p: u8, e: &Ent, to: u8) -> bool {
         let q = &self.players[to as usize];
-        self.others(p).any(|o| o == to) && e.owner == p && !e.kind.is_building() && !e.kind.is_livestock() && e.captive == 0 && e.inside == 0
+        self.others(p).any(|o| o == to) && e.owner == p && e.kind != Kind::King && !e.kind.is_building() && !e.kind.is_livestock() && e.captive == 0 && e.inside == 0 && e.guests.is_empty()
             && (q.pop < q.cap || self.lodging(p, e) > 0 && (self.iter().filter(|u| u.owner == to && !u.kind.is_building() && !u.kind.is_livestock()).count() as i32) < self.pop_limit)
             // Nobody gathers more of another people's special unit this way than embassies would allow.
             && (civ_has(q.civ, e.kind) || BASE[e.kind as usize].class & class::UNIQ == 0 || self.legion(to, e.kind, self.embassies(to, e.kind).max(1)) > 0)

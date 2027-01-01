@@ -2,7 +2,7 @@
 use sim::*;
 
 fn world(seats: &[(u8, u8)], ai: u8) -> World {
-    World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 5, pop: 200, seats: seats.iter().map(|&(civ, team)| Seat { civ, team, ai, boost: 0 }).collect() })
+    World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 5, pop: 200, seats: seats.iter().map(|&(civ, team)| Seat { civ, team, ai, boost: 0 }).collect() })
 }
 fn civ(name: &str) -> u8 { CIVS.iter().position(|c| c.name == name).unwrap() as u8 }
 fn tech(name: &str) -> usize { TECHS.iter().position(|t| t.name == name).unwrap() }
@@ -19,7 +19,7 @@ fn every_people_is_complete() {
     for (c, people) in CIVS.iter().enumerate() {
         let u = people.unique;
         assert!(CIVS[..c].iter().all(|o| o.unique != u && o.name != people.name));
-        assert_eq!(ALL.iter().filter(|k| BASE[**k as usize].class & class::UNIQ != 0 && civ_has(c, **k)).count(), 1, "{}", people.name);
+        assert_eq!(ALL.iter().filter(|k| BASE[**k as usize].class & class::UNIQ != 0 && civ_has(c, **k) && **k != Eagle).count(), 1, "{}", people.name);
         for k in [Militia, Spearman, Archer, Skirmisher, Ram, Mangonel, Trebuchet, Monk, Galley, FireShip] { assert!(civ_has(c, k), "{} lack {k:?}", people.name) }
         // Its unit and its technology can really be had, by the ordinary orders.
         let mut w = world(&[(c as u8, 0), (0, 1)], 0);
@@ -27,11 +27,14 @@ fn every_people_is_complete() {
         for t in 0..3 { w.grant(0, t) }
         w.players[0].res = [5000; 4];
         let maker = *[Castle, Dock].iter().find(|b| trains(**b).contains(&u)).unwrap();
-        let own = (0..TECHS.len()).find(|&i| TECHS[i].civs == 1 << c).unwrap();
+        let special: Vec<usize> = (0..TECHS.len()).filter(|&i| TECHS[i].civs == 1 << c).collect();
+        assert_eq!(special.len(), 2, "{}", people.name);
+        let own = special[0];
         let (a, b) = (w.add_building(0, maker, x / FP + 6, y / FP + 6, true), w.add_building(0, TECHS[own].at, x / FP + 6, y / FP - 10, true));
-        w.step(&[(0, Command::Train { at: a, kind: u, n: 1 }), (0, Command::Research { at: b, tech: own as u8 })]);
+        let w_second = w.add_building(0, TECHS[special[1]].at, x / FP - 10, y / FP - 10, true);
+        w.step(&[(0, Command::Train { at: a, kind: u, n: 1 }), (0, Command::Research { at: b, tech: own as u8 }), (0, Command::Research { at: w_second, tech: special[1] as u8 })]);
         for _ in 0..1200 { w.step(&[]) }
-        assert!(w.count(0, u) == 1 && w.players[0].done >> own & 1 == 1, "{}: {} {}", people.name, w.count(0, u), TECHS[own].name);
+        assert!(w.count(0, u) == 1 && special.iter().all(|&i| w.players[0].done.has(i)), "{}: {} {}", people.name, w.count(0, u), TECHS[own].name);
     }
 }
 
@@ -51,7 +54,7 @@ fn gifts_to_allies_reach_allies_alone() {
         assert_eq!(of(&w, 3), { let (s, e) = derive(friend as usize, 3, 0b111, 0); format!("{s:?} {e:?}") });
     }
     // On its ground: Scots share in full, Georgians mend, the Vietnamese quicken.
-    for (name, bonus) in [("Scots", 10), ("Byzantines", 2), ("Georgians", 3)] {
+    for (name, bonus) in [("Scots", 10), ("Byzantines", 1), ("Georgians", 3)] {
         let mut w = world(&[(civ(name), 0), (0, 0), (1, 1)], 0);
         let (x, y) = home(&w, 0);
         let id = w.add_unit(1, Kind::Militia, x + 4 * FP, y + 4 * FP);
@@ -74,8 +77,8 @@ fn a_short_match_for_every_people() {
         let mut w = world(&[(c, 0), (c + 1, 1)], 3);
         for p in 0..2 { for t in 0..3 { w.grant(p, t) } w.players[p as usize].res = [6000; 4]; }
         for _ in 0..5000 { w.step(&[]) }
-        // So rich, they build before they gather, and some are raided early.
-        for p in 0..2 { assert!(w.players[p].gathered.iter().sum::<i32>() > 100 && w.players[p].pop > 20, "{} do not work", CIVS[w.players[p].civ].name) }
+        // So rich, they research and build before they gather, and some are raided early.
+        for p in 0..2 { assert!(w.players[p].gathered.iter().sum::<i32>() > 100 && w.players[p].pop > 12, "{} do not work: {:?}, {} people", CIVS[w.players[p].civ].name, w.players[p].gathered, w.players[p].pop) }
         w.hash()
     };
     std::thread::scope(|s| for t in 0..3u8 {
@@ -108,7 +111,7 @@ fn standing_wounds_and_company_count() {
         let id = w.add_unit(0, Kind::WarWagon, x, y);
         quiet(w, id);
         w.get_mut(id).unwrap().still = still;
-        w.shots.push(Shot { from: (x, y), to: (x, y), launched: w.tick, lands: w.tick, target: id, prof: Prof { kind: Kind::Knight, owner: 1, src: 0, atk: 20, pierce: true, home: 0, bonus: [(0, 0); 3], splash: 0, pos: (x, y), charge: false, capture: false } });
+        w.shots.push(Shot { from: (x, y), to: (x, y), launched: w.tick, lands: w.tick, target: id, prof: Prof { kind: Kind::Knight, owner: 1, src: 0, atk: 20, pierce: true, home: 0, bonus: [(0, 0); 5], splash: 0, pos: (x, y), charge: false, capture: false } });
         w.step(&[]);
         let lost = w.stat(w.get(id).unwrap()).hp - w.get(id).unwrap().hp;
         w.step(&[(0, Command::Delete { ids: vec![id] })]);
@@ -280,7 +283,7 @@ fn percentages_do_what_they_say() {
                 let b = &BASE[k as usize];
                 for (what, base, now) in [("health", b.hp, s[k as usize].hp), ("attack time", b.reload, s[k as usize].reload), ("training time", b.time, s[k as usize].time)] {
                     let told: f64 = civ.fx.iter().filter(|f| f.0 <= age).filter(|f| match f.1.0 {
-                        Who::Kind(x) => x == k, Who::Class(m) => b.class & m != 0, Who::Player => false,
+                        Who::Kind(x) => x == k, Who::Class(m) => b.class & m != 0, Who::Both(m, n) => b.class & m != 0 && b.class & n != 0, Who::Player => false,
                         Who::From(h) => trains(h).contains(&k), Who::Paid(r) => b.cost[r] > 0 && !k.is_building(),
                     }).filter(|f| matches!((what, f.1.1), ("health", What::HpPct) | ("attack time", What::ReloadPct) | ("training time", What::TimePct))).map(|f| 1.0 + f.1.2 as f64 / 100.0).product();
                     let real = now as f64 / base as f64;

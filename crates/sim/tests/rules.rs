@@ -1,7 +1,7 @@
 use sim::*;
 
 fn world(ai: u8) -> World {
-    World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 5, pop: 200, seats: vec![Seat { civ: 0, team: 0, ai, boost: 0 }, Seat { civ: 1, team: 1, ai, boost: 0 }] })
+    World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 5, pop: 200, seats: vec![Seat { civ: 0, team: 0, ai, boost: 0 }, Seat { civ: 1, team: 1, ai, boost: 0 }] })
 }
 fn run(w: &mut World, n: u32) { for _ in 0..n { w.step(&[]) } }
 fn home(w: &World, p: u8) -> (i32, i32) { w.iter().find(|e| e.owner == p && e.kind == Kind::TownCenter).map(|e| (e.x, e.y)).unwrap() }
@@ -37,7 +37,7 @@ fn computer_builds_an_economy() {
 fn computer_economy_grows_past_two_hundred() {
     let pops: Vec<i32> = std::thread::scope(|s| {
         let runs: Vec<_> = (5..9).map(|seed| s.spawn(move || {
-            let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed, pop: 300, seats: (0..2).map(|civ| Seat { civ, team: 0, ai: 3, boost: 0 }).collect() });
+            let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed, pop: 300, seats: (0..2).map(|civ| Seat { civ, team: 0, ai: 3, boost: 0 }).collect() });
             run(&mut w, 28 * 60 * 20);
             for p in &w.players { assert!(p.res.iter().all(|&r| r < 4000), "hoarding {:?}", p.res) }
             w.players.iter().map(|p| p.pop as i32).collect::<Vec<_>>()
@@ -76,7 +76,7 @@ fn position_changes_damage() {
     let id = w.add_unit(1, Kind::Militia, x, y);
     w.get_mut(id).unwrap().face = (1024, 0);
     let t = w.get(id).unwrap();
-    let from = |dx: i32, dy: i32| Prof { kind: Kind::Militia, owner: 0, src: 0, atk: 4, pierce: false, home: 0, bonus: [(0, 0); 3], splash: 0, pos: (x + dx, y + dy), charge: false, capture: false };
+    let from = |dx: i32, dy: i32| Prof { kind: Kind::Militia, owner: 0, src: 0, atk: 4, pierce: false, home: 0, bonus: [(0, 0); 5], splash: 0, pos: (x + dx, y + dy), charge: false, capture: false };
     let front = combat::tactics(&w, t, &from(FP, 0), 1).0;
     let side = combat::tactics(&w, t, &from(0, FP), 1).0;
     let rear = combat::tactics(&w, t, &from(-FP, 0), 1).0;
@@ -162,7 +162,7 @@ fn commands_cannot_touch_other_players() {
 
 #[test]
 fn right_click_on_a_camp_drops_off_and_gates_replace_walls() {
-    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 5, pop: 200, seats: vec![Seat { civ: 0, team: 0, ai: 0, boost: 0 }, Seat { civ: 1, team: 1, ai: 0, boost: 0 }] });
+    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 5, pop: 200, seats: vec![Seat { civ: 0, team: 0, ai: 0, boost: 0 }, Seat { civ: 1, team: 1, ai: 0, boost: 0 }] });
     let (tc, v) = (w.iter().find(|e| e.owner == 0 && e.kind == Kind::TownCenter).unwrap().clone(), w.iter().find(|e| e.owner == 0 && e.kind == Kind::Villager).unwrap().id);
     let (x, y) = (tc.x / FP, tc.y / FP);
     let spot = (0..400).map(|i| (x - 10 + i % 20, y - 10 + i / 20)).find(|&(x, y)| w.can_place(0, Kind::LumberCamp, x, y)).unwrap();
@@ -190,7 +190,7 @@ fn altitude_favours_the_higher_side() {
     let (up, down) = (w.add_unit(0, Kind::Archer, x - 2 * FP, y), w.add_unit(1, Kind::Archer, x + 2 * FP, y));
     let (u, d) = (w.get(up).unwrap(), w.get(down).unwrap());
     assert!(w.reach(u, d) > w.reach(d, u) + FP);
-    let shot = |e: &Ent| Prof { kind: e.kind, owner: e.owner, src: e.id, atk: 4, pierce: true, home: 0, bonus: [(0, 0); 3], splash: 0, pos: (e.x, e.y), charge: false, capture: false };
+    let shot = |e: &Ent| Prof { kind: e.kind, owner: e.owner, src: e.id, atk: 4, pierce: true, home: 0, bonus: [(0, 0); 5], splash: 0, pos: (e.x, e.y), charge: false, capture: false };
     let face = |w: &mut World, id, f| w.get_mut(id).unwrap().face = f;
     let (a, b) = (shot(u), shot(d));
     face(&mut w, up, (1024, 0));
@@ -402,7 +402,7 @@ fn melee_keeps_its_distance() {
 /// Ten people sent to one tree spread out over the wood and do not stand inside each other.
 #[test]
 fn a_crew_spreads_out_at_work() {
-    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 0, boost: 0 }).collect() });
+    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 0, boost: 0 }).collect() });
     let (hx, hy) = w.iter().find(|e| e.owner == 0 && e.kind == Kind::TownCenter).map(|e| (e.x, e.y)).unwrap();
     let at = |w: &World, t: usize| { let (x, y) = w.map.xy(t); (x * FP + FP / 2, y * FP + FP / 2) };
     let tree = (0..w.map.res.len()).filter(|t| w.map.res[*t] == sim::map::R_TREE).min_by_key(|t| { let p = at(&w, *t); dist(p.0 - hx, p.1 - hy) }).unwrap();
@@ -442,7 +442,7 @@ fn miners_stand_all_round_an_outcrop() {
 #[test]
 fn new_villagers_work_at_the_rally_point() {
     for what in 0..3 {
-        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 0, boost: 0 }).collect() });
         let tc = w.iter().find(|e| e.owner == 0 && e.kind == Kind::TownCenter).unwrap();
         let (tc, hx, hy) = (tc.id, tc.x, tc.y);
         let tree = (0..w.map.res.len()).filter(|t| w.map.res[*t] == sim::map::R_TREE).min_by_key(|t| { let (x, y) = w.map.xy(*t); dist(x * FP - hx, y * FP - hy) }).unwrap();
@@ -489,20 +489,25 @@ fn a_farm_is_laid_out_on_foot_and_then_worked() {
 
 #[test]
 fn the_tech_table_is_a_tree() {
-    assert!(TECHS.len() <= 128, "players keep one bit for each");
+    assert!(TECHS.len() <= 256, "players keep one bit for each");
     for (i, t) in TECHS.iter().enumerate() {
-        // Earlier in the table rules out cycles.
-        if let Some(r) = t.req.map(|r| r as usize) { assert!(r < i && TECHS[r].age <= t.age && TECHS[r].at == t.at, "{}", t.name) }
+        // A chain that does not end within a few steps goes round in a circle.
+        assert!(std::iter::successors(Some(i), |&i| TECHS[i].req.map(usize::from)).take(9).count() < 9, "{}", t.name);
+        if let Some(r) = t.req.map(|r| r as usize) { assert!(TECHS[r].age <= t.age && (TECHS[r].at == t.at || r == CHEMISTRY || r == DEEP_MINING), "{}", t.name) }
         assert!(BASE[t.at as usize].age <= t.age || t.at == Kind::TownCenter, "{} comes before its building", t.name);
         if let Some(k) = line(i) { assert!(BASE[k as usize].age <= t.age, "{} comes before its unit", t.name) }
         assert!((0..CIVS.len()).any(|c| civ_tech(c, i)), "nobody gets {}", t.name);
     }
     for (c, civ) in CIVS.iter().enumerate() {
-        assert_eq!((0..TECHS.len()).filter(|&i| TECHS[i].civs == 1 << c && civ_tech(c, i)).count(), 1, "{} need one technology of their own", civ.name);
+        let mut own: Vec<(u8, Kind)> = (0..TECHS.len()).filter(|&i| TECHS[i].civs == 1 << c && civ_tech(c, i)).map(|i| (TECHS[i].age, TECHS[i].at)).collect();
+        own.sort_by_key(|t| t.0);
+        assert_eq!(own, [(2, Kind::Castle), (3, Kind::Castle)], "{} need one technology of their own in the Castle Age and one in the Imperial Age", civ.name);
         assert!(civ_tech(c, ELITE));
         assert!(civ.missing_tech.iter().all(|&i| TECHS[i].civs >> c & 1 == 1), "{} lack something twice", civ.name);
     }
     assert_eq!(tech_name(0, ELITE), "Elite Longbowman");
+    let first = TECHS.iter().filter(|t| t.at == Kind::University && t.req.is_none_or(|r| TECHS[r as usize].at != t.at)).count();
+    assert!(first <= 14, "{first} technologies at once in fourteen cells");
 }
 
 #[test]
@@ -512,11 +517,13 @@ fn the_computer_uses_the_whole_tree() {
     let (x, y) = home(&w, 0);
     // The old lines of the smithy and the range are known already, because one building would not get through them in time.
     for t in (0..3).chain(14..29).chain(34..37) { w.grant(0, t) }
-    for (i, k) in [Kind::Castle, Kind::SiegeWorkshop, Kind::Monastery, Kind::Market, Kind::Tower, Kind::ArcheryRange, Kind::Blacksmith, Kind::Barracks].into_iter().enumerate() { w.add_building(0, k, x / FP - 12 + i as i32 % 5 * 5, y / FP + 5 + i as i32 / 5 * 5, true); }
+    for (i, k) in [Kind::Castle, Kind::SiegeWorkshop, Kind::Monastery, Kind::Market, Kind::Tower, Kind::ArcheryRange, Kind::Blacksmith, Kind::Barracks, Kind::University].into_iter().enumerate() { w.add_building(0, k, x / FP - 12 + i as i32 % 5 * 5, y / FP + 5 + i as i32 / 5 * 5, true); }
     for k in [Kind::Ram, Kind::Mangonel, Kind::Monk, Kind::Longbowman, Kind::Archer] { for i in 0..5 { w.add_unit(0, k, x + i * 700, y - 5 * FP); } }
-    for _ in 0..24_000 { w.players[0].res = [20_000; 4]; w.step(&[]) }
+    // Research goes on after the match is won.
+    for _ in 0..32_000 { w.players[0].res = [20_000; 4]; w.over = None; w.step(&[]) }
     let got = w.players[0].done;
-    for (i, t) in TECHS.iter().enumerate().skip(50).filter(|(i, t)| civ_tech(0, *i) && t.at != Kind::Dock) { assert!(got >> i & 1 == 1, "{} was never researched, only {:?}", t.name, (0..TECHS.len()).filter(|i| got >> i & 1 == 1).map(|i| TECHS[i].name).collect::<Vec<_>>()) }
+    let left: Vec<&str> = TECHS.iter().enumerate().skip(50).filter(|(i, t)| civ_tech(0, *i) && !matches!(t.at, Kind::Dock | Kind::Pasture | Kind::Embassy) && !got.has(*i)).map(|(_, t)| t.name).collect();
+    assert!(left.is_empty(), "never researched: {left:?} {:?} {}", w.over, w.tick);
 }
 
 /// Full range is hard, close up is easy, a target on the move harder, and a technology takes that away again.
@@ -570,7 +577,7 @@ fn a_group_scatters_from_under_a_boulder() {
         let ids: Vec<u32> = (0..9).map(|i| w.add_unit(1, Kind::Archer, x + i % 3 * 700, y + i / 3 * 700)).collect();
         let all = |w: &World| ids.iter().filter_map(|&i| w.get(i)).map(|e| e.hp).sum::<i32>();
         let before = all(&w);
-        let prof = Prof { kind: Kind::Mangonel, owner: 0, src: 0, atk: 30, pierce: false, home: 0, bonus: [(0, 0); 3], splash: 10, pos: (x, y), charge: false, capture: false };
+        let prof = Prof { kind: Kind::Mangonel, owner: 0, src: 0, atk: 30, pierce: false, home: 0, bonus: [(0, 0); 5], splash: 10, pos: (x, y), charge: false, capture: false };
         w.shots.push(Shot { from: (x - 7 * FP, y), to: (x + 700, y + 700), launched: w.tick, lands: w.tick + 18, target: 0, prof });
         if run { w.step(&[(1, Command::Order { ids: ids.clone(), act: Act::Scatter, queued: false })]) }
         for _ in 0..20 { w.step(&[]) }
@@ -620,13 +627,13 @@ fn a_kill_yields_plunder_and_more_from_whoever_is_ahead() {
 #[test]
 fn home_ground_protects_its_people() {
     let hurt = |near: bool| {
-        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 3, pop: 100, seats: vec![Seat { civ: 2, team: 0, ai: 0, boost: 0 }, Seat { civ: 1, team: 1, ai: 0, boost: 0 }] });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 3, pop: 100, seats: vec![Seat { civ: 2, team: 0, ai: 0, boost: 0 }, Seat { civ: 1, team: 1, ai: 0, boost: 0 }] });
         let (x, y) = if near { let (x, y) = home(&w, 0); (x + 4 * FP, y) } else { arena(&mut w) };
         let u = w.add_unit(0, Kind::Knight, x, y);
         let e = w.get(u).unwrap();
         let (x, y, hp) = (e.x, e.y, e.hp);
         run(&mut w, 30);
-        w.shots.push(Shot { from: (x, y), to: (x, y), launched: w.tick, lands: w.tick, target: u, prof: Prof { kind: Kind::Knight, owner: 1, src: 0, atk: 42, pierce: false, home: 0, bonus: [(0, 0); 3], splash: 0, pos: (x, y), charge: false, capture: false } });
+        w.shots.push(Shot { from: (x, y), to: (x, y), launched: w.tick, lands: w.tick, target: u, prof: Prof { kind: Kind::Knight, owner: 1, src: 0, atk: 42, pierce: false, home: 0, bonus: [(0, 0); 5], splash: 0, pos: (x, y), charge: false, capture: false } });
         run(&mut w, 1);
         hp - w.get(u).unwrap().hp
     };
@@ -636,7 +643,7 @@ fn home_ground_protects_its_people() {
 
 #[test]
 fn a_handicap_helps_the_weaker_player() {
-    let of = |boost| { let w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost }).collect() }); (w.players[0].eco.gather[1], w.players[0].stats[Kind::Knight as usize].hp) };
+    let of = |boost| { let w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 3, pop: 100, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost }).collect() }); (w.players[0].eco.gather[1], w.players[0].stats[Kind::Knight as usize].hp) };
     let (plain, helped) = (of(0), of(50));
     assert_eq!((helped.0, helped.1), (plain.0 * 3 / 2, plain.1 * 5 / 4));
 }
@@ -667,4 +674,17 @@ fn the_computer_makes_room_for_soldiers_when_captives_fill_its_town() {
     w.add_building(0, Kind::Barracks, x / FP + 8, y / FP + 8, true);
     for _ in 0..6000 { w.players[0].res = [3000; 4]; w.step(&[]) }
     assert!(w.count(0, Kind::Villager) < 40 && w.iter().filter(|e| e.owner == 0 && e.kind.is_military()).count() > 15, "{}", w.count(0, Kind::Villager));
+}
+
+#[test]
+fn whoever_is_sent_onto_a_castle_stands_before_it() {
+    let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 3, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 0, boost: 0 }).collect() });
+    w.tame();
+    for t in 0..w.map.res.len() { if w.map.res[t] != R_NONE { w.map.clear_res(t) } }
+    let c = w.map.n / 2;
+    w.add_building(0, Kind::Castle, c, c, true);
+    let ids: Vec<u32> = (0..6).map(|i| w.add_unit(0, Kind::Militia, (c - 15) * FP, (c - 2 + i) * FP)).collect();
+    w.step(&[(0, Command::Order { ids: ids.clone(), act: Act::Move { x: (c + 2) * FP, y: (c + 2) * FP, fx: 0, fy: 0, attack: false, width: 0 }, queued: false })]);
+    for _ in 0..800 { w.step(&[]) }
+    for e in ids.iter().map(|&i| w.get(i).unwrap()) { assert!((c - 4..=c).contains(&(e.x / FP)) && (e.y / FP - c - 1).abs() <= 3, "{:?}", (e.x / FP - c, e.y / FP - c)) }
 }

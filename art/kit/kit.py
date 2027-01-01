@@ -63,3 +63,29 @@ def envoy(k,poles=((.2,1.8,'x'),(1.8,.2,'y')),h=1.55,c='timber'):   # the common
 def chest(k,x,y,z=0,w=.24,d=.16,h=.13):
     k.box(x,y,z,x+d,y+w,z+h,'wood'); k.box(x-.01,y-.01,z+h,x+d+.01,y+w+.01,z+h+.05,'timber')
     for u in (.05,w-.08): k.box(x-.014,y+u,z,x+d*.5,y+u+.03,z+h+.055,'dark')
+def turned(k,ax,p,P,c,n=18):              # turned solid lying down: (u, z) is its axis on the face at p of a wall looking to low x or low y, P = (distance out of it, radius)
+    f,u,z=p; a=[2*math.pi*i/n for i in range(n)]; vs=[(f-d,u+r*math.cos(t),z+r*math.sin(t)) if ax=='x' else (u+r*math.cos(t),f-d,z+r*math.sin(t)) for d,r in P for t in a]
+    k.mesh(vs,[tuple(range(n))[::-1],tuple(range(len(vs)-n,len(vs)))]+[(j*n+i,j*n+(i+1)%n,(j+1)*n+(i+1)%n,(j+1)*n+i) for j in range(len(P)-1) for i in range(n)],c)
+def gun(k,ax,p,u,z,r=.075,l=.16,back=.34,c='iron'):   # bombard looking out of a wall
+    turned(k,ax,(p,u,z),[(-back,r*.95),(l*.3,r),(l*.3,r*1.2),(l*.5,r*1.2),(l*.5,r),(l*.72,r),(l*.72,r*1.3),(l,r*1.3)],c); turned(k,ax,(p,u,z),[(l-.01,r*.8),(l+.004,r*.8)],'dark')
+def port(k,ax,p,u,z,r=.06,c='stone'): turned(k,ax,(p,u,z),[(-.12,r*1.7),(.02,r*1.7)],c); turned(k,ax,(p,u,z),[(0,r),(.026,r)],'dark')    # round gun port
+def breastwork(k,x,y,r,z,c,h=.24,t=.13,n=8,w=.33,top=None):   # broad merlons round a gun platform, gaps toward low x, low y and between; top(x,y,z) crowns each
+    for i in range(n):
+        m=2*math.pi*(i+.5)/n; d=2*math.pi/n*w; A=[m-d+2*d*j/4 for j in range(5)]; q=[(x+R*math.cos(a),y+R*math.sin(a)) for R,a in [(r,a) for a in A]+[(r-t,a) for a in A[::-1]]]; e=len(q)
+        k.mesh([(*p,z) for p in q]+[(*p,z+h) for p in q],[tuple(range(e))[::-1],tuple(range(e,2*e))]+[(j,(j+1)%e,e+(j+1)%e,e+j) for j in range(e)],c)
+        if top: top(x+(r-t/2)*math.cos(m),y+(r-t/2)*math.sin(m),z+h)
+# --- places of learning
+COL.update(bronze=(.42,.27,.09),page=(.78,.72,.58))
+def hoop(k,p,n,R,t,c='bronze',m=28):       # ring of square section round the axis n
+    p,n=V(p),V(n).normalized(); u=n.cross(V((0,0,1)) if abs(n.z)<.9 else V((1,0,0))).normalized(); w=n.cross(u)
+    vs=[tuple(p+(u*math.cos(2*math.pi*i/m)+w*math.sin(2*math.pi*i/m))*(R+a*t)+n*b*t) for i in range(m) for a,b in ((-1,-1),(1,-1),(1,1),(-1,1))]
+    k.mesh(vs,[(i*4+j,i*4+(j+1)%4,(i+1)%m*4+(j+1)%4,(i+1)%m*4+j) for i in range(m) for j in range(4)],c)
+def armillary(k,x,y,z=0,r=.28,c='stone',foot=.3):   # globe of bronze rings on a turned stone foot
+    lathe(k,x,y,[(z,.17),(z+.05,.17),(z+.07,.09),(z+foot-.06,.07),(z+foot,.13)],c,12); q=(x,y,z+foot+r+.03)
+    for a in (.5,2.1): k.box(x+r*math.cos(a)*.7-.015,y+r*math.sin(a)*.7-.015,z+foot-.03,x+r*math.cos(a)*.7+.015,y+r*math.sin(a)*.7+.015,z+foot+r*.45,'bronze')
+    hoop(k,q,(0,0,1),r*1.05,.018); hoop(k,q,(.9,-.45,0),r,.02); hoop(k,q,(.35,.6,.72),r*.95,.016); hoop(k,q,(-.5,.5,.7),r*.84,.014)
+    lathe(k,x,y,[(q[2]-.07,.01),(q[2]-.045,.05),(q[2],.07),(q[2]+.045,.05),(q[2]+.07,.01)],'bronze',12)
+def lectern(k,x,y,ax='x',z=0,c='timber'):  # slanted desk with an open book, its reader at low x or low y
+    f=(lambda a,b:(x+a,y+b)) if ax=='x' else (lambda a,b:(x+b,y+a)); P=lambda a,b,h:(*f(a,b),z+h)
+    k.box(*P(-.1,-.1,0),*P(.1,.1,.05),c); k.box(*P(-.03,-.03,.05),*P(.03,.03,.36),c); o=1 if ax=='x' else -1
+    k.slab([P(-.13,-.17*o,.33),P(.13,-.17*o,.47),P(.13,.17*o,.47),P(-.13,.17*o,.33)],.035,c); k.slab([P(-.1,-.14*o,.365),P(.1,-.14*o,.473),P(.1,.14*o,.473),P(-.1,.14*o,.365)],.022,'page')

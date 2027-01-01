@@ -7,11 +7,11 @@ use std::f32::consts::TAU;
 
 /// The movements a unit's sheet can hold. Wood, Food and Ore are the walk with a load, Run is an animal's gallop.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Clip { Idle, Walk, Attack, Die, Wood, Food, Ore, Chop, Mine, Farm, Build, Forage, Sow, Yield, Cheer, Run }
-pub const CLIPS: [(&str, Clip); 16] = [
+pub enum Clip { Idle, Walk, Attack, Die, Wood, Food, Ore, Chop, Mine, Farm, Build, Forage, Sow, Yield, Cheer, Run, Carve, Carcass }
+pub const CLIPS: [(&str, Clip); 18] = [
     ("idle", Clip::Idle), ("walk", Clip::Walk), ("attack", Clip::Attack), ("die", Clip::Die), ("wood", Clip::Wood), ("food", Clip::Food), ("ore", Clip::Ore),
     ("chop", Clip::Chop), ("mine", Clip::Mine), ("farm", Clip::Farm), ("build", Clip::Build), ("forage", Clip::Forage), ("sow", Clip::Sow),
-    ("yield", Clip::Yield), ("cheer", Clip::Cheer), ("run", Clip::Run),
+    ("yield", Clip::Yield), ("cheer", Clip::Cheer), ("run", Clip::Run), ("carve", Clip::Carve), ("carcass", Clip::Carcass),
 ];
 
 /// When each of the sixteen frames of work begins, as a share of the cycle: WORK in art/blender/units.py and the moments between.
@@ -60,10 +60,11 @@ pub struct Gait {
     shift: Vec2,
     lean: f32,
     pub sheet: &'static str,
-    /// When this villager was last taken or freed.
+    /// When this villager was last taken or freed, or this animal found an owner.
     rite: f64,
+    owner: u8,
 }
-const NOBODY: Gait = Gait { id: 0, prev: (0, 0), at: Vec2::ZERO, vel: Vec2::ZERO, heading: 0.0, dir: 0, phase: 0.0, speed: 0.0, walking: false, heat: 0.0, shift: Vec2::ZERO, lean: 0.0, sheet: "", rite: f64::MIN };
+const NOBODY: Gait = Gait { id: 0, prev: (0, 0), at: Vec2::ZERO, vel: Vec2::ZERO, heading: 0.0, dir: 0, phase: 0.0, speed: 0.0, walking: false, heat: 0.0, shift: Vec2::ZERO, lean: 0.0, sheet: "", rite: f64::MIN, owner: sim::NOBODY };
 
 /// Ticks since a fighter's last blow and until his next, and a number that differs from blow to blow.
 #[derive(Clone, Copy)]
@@ -94,7 +95,7 @@ const PUSH: [Vec2; 4] = [vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0
 /// Where a fighter stands and leans at this moment, relative to his place in the simulation.
 fn footwork(w: &World, e: &Ent, alpha: f32, time: f64, heat: f32) -> (Vec2, f32) {
     let class = BASE[e.kind as usize].class;
-    let (rider, siege) = (class & class::CAV != 0, class & class::SIEGE != 0);
+    let (rider, siege) = (class & class::CAV != 0, crate::fray::engine(e.kind));
     let face = vec2(e.face.0 as f32, e.face.1 as f32) / 1024.0;
     let since = |h: u32| if h == 0 { REEL } else { w.tick as f32 - 1.0 - h as f32 + alpha };
     let struck = e.hit_from.iter().zip(PUSH).map(|(h, d)| d * reel(since(*h))).sum::<Vec2>().clamp_length_max(1.0);
@@ -103,7 +104,7 @@ fn footwork(w: &World, e: &Ent, alpha: f32, time: f64, heat: f32) -> (Vec2, f32)
     if heat > 0.0 {
         let b = Blow::of(w, e, alpha);
         let mut own = Vec2::ZERO;
-        if matches!(e.kind, Kind::Mangonel | Kind::Trebuchet) {
+        if matches!(e.kind, Kind::Mangonel | Kind::Trebuchet | Kind::BombardCannon) {
             // The engine jumps back as the arm hits the beam, and rocks until it is still.
             let kick = (-b.since * 0.28).exp() * (b.since * 1.1).cos() * b.since.clamp(0.0, 1.0);
             own -= face * 0.09 * kick;
@@ -144,7 +145,7 @@ pub fn look(w: &World, e: &Ent) -> &'static str {
         (Kind::Villager, false, true) => "villager_f",
         (Kind::Villager, true, false) => "captive_m",
         (Kind::Villager, true, true) => "captive_f",
-        _ => sheet_at(e.kind, w.players.get(e.owner as usize).map_or(0, |p| p.done)),
+        _ => sheet_at(e.kind, w.players.get(e.owner as usize).map_or(Default::default(), |p| p.done)),
     }
 }
 
@@ -169,6 +170,9 @@ fn offing(m: &Map, p: Vec2) -> Vec2 {
 }
 fn wrap(a: f32) -> f32 { (a + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0 }
 
+/// How far a carcass is cut up: 0 whole, 1 opened, 4 little more than bones.
+fn opened(food: i32, full: i32) -> usize { (120 - (food.max(0) / (full / 100).max(1)).min(100)) as usize / 25 }
+
 impl Motion {
     fn get(&self, id: u32) -> Option<&Gait> { self.by_slot.get((id & 0xffff) as usize).filter(|g| g.id == id) }
 
@@ -178,7 +182,7 @@ impl Motion {
             let i = (e.id & 0xffff) as usize;
             if self.by_slot.len() <= i { self.by_slot.resize(i + 1, NOBODY) }
             let g = &mut self.by_slot[i];
-            if g.id != e.id { *g = Gait { id: e.id, prev: (e.x, e.y), at: tiles(e.x, e.y), heading: bearing(e.face), dir: sector(bearing(e.face), sectors(e.kind)), phase: trait_of(e.id, 2), sheet: look(w, e), ..NOBODY } }
+            if g.id != e.id { *g = Gait { id: e.id, prev: (e.x, e.y), at: tiles(e.x, e.y), heading: bearing(e.face), dir: sector(bearing(e.face), sectors(e.kind)), phase: trait_of(e.id, 2), sheet: look(w, e), owner: e.owner, ..NOBODY } }
             g.prev = (e.x, e.y);
         }
     }
@@ -188,7 +192,7 @@ impl Motion {
         for e in w.iter() {
             let Some(g) = self.by_slot.get_mut((e.id & 0xffff) as usize).filter(|g| g.id == e.id) else { continue };
             let sheet = look(w, e);
-            if sheet != g.sheet { (g.sheet, g.rite) = (sheet, time) }
+            if sheet != g.sheet || (e.kind.is_livestock() && e.owner != g.owner) { (g.sheet, g.rite, g.owner) = (sheet, time, e.owner) }
             // Units are pushed about a little every tick; following with a slight delay turns that into a flowing line.
             let mut goal = tiles(g.prev.0, g.prev.1).lerp(tiles(e.x, e.y), alpha);
             if e.kind.is_ship() { goal += offing(&w.map, goal) }
@@ -212,9 +216,11 @@ impl Motion {
                 let past = |p: f32| ((p - PASSING) * 2.0).floor();
                 g.walking = past(g.phase) == past(before) && matches!(e.anim, Anim::Walk | Anim::Idle);
             } else { g.walking = on }
-            let turn = if e.kind.is_ship() { 2.6 } else if BASE[e.kind as usize].class & class::SIEGE != 0 { 4.0 } else { 9.5 } * dt;
+            let turn = if e.kind.is_ship() { 2.6 } else if crate::fray::engine(e.kind) { 4.0 } else { 9.5 } * dt;
             // Who walks looks where he really goes, which bends more gently than the way he is sent from tile to tile.
             let goal = if on && !e.kind.is_ship() && g.vel.length() > 0.3 { way(g.vel) } else { bearing(e.face) };
+            // Ships with guns along the side lie across the line of fire, on the side they have to turn to least.
+            let goal = if e.anim == Anim::Fight && gunship(e.kind) { goal + TAU / 4.0 * wrap(g.heading - goal).signum() } else { goal };
             g.heading = wrap(g.heading + (wrap(goal - g.heading) * (1.0 - (-dt * 8.0).exp())).clamp(-turn, turn));
             // Changing direction takes a little more than half way, so that nobody flickers between two.
             let n = sectors(e.kind);
@@ -234,6 +240,8 @@ impl Motion {
     }
     /// What fighting adds to that for the figure itself, in tiles, and how far it leans. Rings, bars and clicks stay put.
     pub fn poise(&self, e: &Ent) -> (Vec2, f32) { self.get(e.id).map_or((Vec2::ZERO, 0.0), |g| (g.shift, g.lean)) }
+    /// How long ago, in shares of a second and a half, an animal changed hands; None when that is over.
+    pub fn claimed(&self, e: &Ent, time: f64) -> Option<f32> { self.get(e.id).map(|g| ((time - g.rite) / 1.5) as f32).filter(|t| (0.0..1.0).contains(t) && e.owner != sim::NOBODY) }
     /// Tiles per second.
     pub fn speed(&self, e: &Ent) -> f32 { self.get(e.id).map_or(0.0, |g| g.speed) }
     pub fn dir(&self, e: &Ent) -> i32 { self.get(e.id).map_or(sector(bearing(e.face), sectors(e.kind)), |g| g.dir) }
@@ -245,17 +253,19 @@ impl Motion {
         self.by_slot.iter().filter(same).min_by_key(far).filter(|g| far(g) < FP).map(|g| (g.sheet, g.dir, g.at + g.shift))
     }
 
-    /// The movement and frame to show now; `len` gives the number of frames in a clip.
+    /// The movement and frame to show now; `len` gives the number of frames in a clip, 1 for one the sheet does not have.
     pub fn pose(&self, w: &World, e: &Ent, alpha: f32, time: f64, len: impl Fn(Clip) -> usize) -> (Clip, usize) {
         // Game falls when it is struck down, an animal of the herd as the first cut is made: the meat taken since tells how long ago.
         if let Some(b) = e.kind.beast().filter(|_| e.carcass()) {
             let since = if e.hp > 0 { 0 } else { (w.tick.saturating_sub(e.hit_from.iter().max().copied().unwrap_or(0)) / 2) as i32 };
-            return (Clip::Die, (since.max((b.food * SC - e.food) / 750) as usize).min(len(Clip::Die) - 1));
+            let (fall, step) = (since.max((b.food * SC - e.food) / 750) as usize, opened(e.food, b.food * SC));
+            if fall >= len(Clip::Die) && step > 0 && len(Clip::Carcass) > 1 { return (Clip::Carcass, (step - 1).min(len(Clip::Carcass) - 1)) }
+            return (Clip::Die, fall.min(len(Clip::Die) - 1));
         }
         let g = self.get(e.id);
         let salt = trait_of(e.id, 5);
         if let Some(g) = g.filter(|g| g.walking) {
-            let clip = if g.speed > TROT && len(Clip::Run) > 0 { Clip::Run } else if !matches!(e.kind, Kind::Villager | Kind::TradeCart) || e.carry <= SC { Clip::Walk } else { match stock_of(e.carry_res) { WOOD if e.captive == 0 => Clip::Wood, FOOD if e.captive == 0 => Clip::Food, _ => Clip::Ore } };
+            let clip = if g.speed > TROT && len(Clip::Run) > 1 { Clip::Run } else if !matches!(e.kind, Kind::Villager | Kind::TradeCart) || e.carry <= SC { Clip::Walk } else { match stock_of(e.carry_res) { WOOD if e.captive == 0 => Clip::Wood, FOOD if e.captive == 0 => Clip::Food, _ => Clip::Ore } };
             let n = len(clip);
             return (clip, (g.phase.rem_euclid(1.0) * n as f32 + 0.5) as usize % n);
         }
@@ -263,7 +273,7 @@ impl Motion {
             let clip = if e.captive > 0 { Clip::Yield } else { Clip::Cheer };
             return (clip, ((time - g.rite) / RITE * len(clip) as f64) as usize);
         }
-        let siege = BASE[e.kind as usize].class & class::SIEGE != 0;
+        let siege = crate::fray::engine(e.kind);
         let swing = (e.anim == Anim::Fight && e.kind != Kind::Monk).then(|| {
             let (b, class) = (Blow::of(w, e, alpha), BASE[e.kind as usize].class);
             // An archer takes his time to draw; a swordsman winds up now slowly, now fast.
@@ -292,7 +302,7 @@ impl Motion {
                     // The earth is broken first, then sown.
                     Some(b) if b.kind == Kind::Farm && !b.done => if b.work as i64 * 12 / b.need.max(1) as i64 % 2 == 0 || e.captive > 0 { Clip::Farm } else { Clip::Sow },
                     _ => Clip::Build,
-                }, _ => Clip::Forage };
+                }, Order::Butcher(_) if len(Clip::Carve) > 1 => Clip::Carve, _ => Clip::Forage };
                 // The simulation reports a stroke, and the sound plays, when this reaches 0.
                 let p = ((w.tick.wrapping_sub(1).wrapping_add(e.id) % 20) as f32 + alpha) / 20.0;
                 (clip, WORK.iter().rposition(|t| *t <= p).unwrap_or(0))
@@ -344,6 +354,27 @@ mod tests {
         }
     }
     #[test]
+    fn a_carcass_is_whole_until_it_is_cut_and_bones_when_it_is_eaten() {
+        let full = 100 * SC;
+        assert_eq!([100, 96, 95, 71, 70, 45, 20, 0].map(|left| opened(left * SC, full)), [0, 0, 1, 1, 2, 3, 4, 4]);
+    }
+    #[test]
+    fn who_has_no_run_walks_however_fast() {
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let (id, x, y) = w.iter().find(|e| e.owner == 0 && e.kind == Kind::Scout).map(|e| (e.id, e.x, e.y)).unwrap();
+        let go = [(0, Command::Order { ids: vec![id], act: Act::Move { x: x + 9 * FP, y, fx: 0, fy: 0, attack: false, width: 0 }, queued: false })];
+        let mut m = Motion::default();
+        for i in 0..20 {
+            m.remember(&w);
+            w.step(if i == 0 { &go } else { &[] });
+            m.advance(&w, 1.0, 0.05, 0.0, |_| 1.0);
+        }
+        let e = w.get(id).unwrap();
+        assert!(m.speed(e) > TROT);
+        assert_eq!(m.pose(&w, e, 1.0, 0.0, |c| if c == Clip::Run { 1 } else { 20 }).0, Clip::Walk);
+        assert_eq!(m.pose(&w, e, 1.0, 0.0, |_| 20).0, Clip::Run);
+    }
+    #[test]
     fn a_lunge_is_out_when_the_blow_lands_and_never_jumps() {
         let full = 21.0;
         let at = |t: f32| thrust(Blow { since: t, left: full - t, no: 0 });
@@ -353,7 +384,7 @@ mod tests {
     }
     #[test]
     fn ships_are_drawn_clear_of_the_beach_but_stay_in_the_middle_of_a_channel() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let mut sea = |from: i32, to: i32| {
             for t in 0..w.map.terrain.len() { let (x, _) = w.map.xy(t); w.map.terrain[t] = if (from..to).contains(&x) { WATER } else { GRASS } }
             offing(&w.map, vec2(20.5, 20.5))
@@ -368,7 +399,7 @@ mod tests {
         let women = (0..2000).filter(|i| trait_of(1 << 16 | i, 1) < 0.5).count();
         assert!((900..1100).contains(&women), "{women}");
 
-        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let id = w.iter().find(|e| e.kind == Kind::Villager).unwrap().id;
         let (x, y) = (w.get(id).unwrap().x, w.get(id).unwrap().y);
         w.step(&[(w.get(id).unwrap().owner, Command::Order { ids: vec![id], act: Act::Move { x: x + 6 * FP, y: y + 6 * FP, fx: 0, fy: 0, attack: false, width: 0 }, queued: false })]);
@@ -392,7 +423,7 @@ mod tests {
     #[test]
     #[ignore]
     fn smooth() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 3, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 3, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 3, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 3, boost: 0 }).collect() });
         while w.tick < 20 * 60 * 14 { w.step(&[]) }
         let mut m = Motion::default();
         #[derive(Default, Clone, Copy)]

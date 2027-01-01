@@ -16,12 +16,12 @@ pub const LUSH: u8 = 3;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum MapKind {
     Plains, Lake, River, Arabia, Arena, Islands, GoldRush, Hideout, Acropolis, FourLakes, Continental, Panama, Mexico, Alps, Iberia, Italy, Bosphorus, Fjords, Nile, Mesopotamia, Khyber, InlandSea, Gorges, Mekong,
-    Rift, Oases, Crimea, Baltic, Taiga, Andes, GreatLakes, Steppe, Iceland, Danube, Carpathians, SilkRoad, Aegean, Ganges, Yucatan, BlackForest,
+    Rift, Oases, Crimea, Baltic, Taiga, Andes, GreatLakes, Steppe, Iceland, Danube, Carpathians, SilkRoad, Aegean, Ganges, Yucatan, BlackForest, Archipelago, Treasure,
 }
 use MapKind::*;
-pub const MAP_KINDS: [MapKind; 40] = [
+pub const MAP_KINDS: [MapKind; 42] = [
     Plains, Lake, River, Arabia, Arena, Islands, GoldRush, Hideout, Acropolis, FourLakes, Continental, Panama, Mexico, Alps, Iberia, Italy, Bosphorus, Fjords, Nile, Mesopotamia, Khyber, InlandSea, Gorges, Mekong,
-    Rift, Oases, Crimea, Baltic, Taiga, Andes, GreatLakes, Steppe, Iceland, Danube, Carpathians, SilkRoad, Aegean, Ganges, Yucatan, BlackForest,
+    Rift, Oases, Crimea, Baltic, Taiga, Andes, GreatLakes, Steppe, Iceland, Danube, Carpathians, SilkRoad, Aegean, Ganges, Yucatan, BlackForest, Archipelago, Treasure,
 ];
 /// The maps of ranked games and of the balance rounds.
 pub const RANKED: [MapKind; 3] = [Plains, Lake, River];
@@ -67,7 +67,7 @@ const ALL: &[P] = &[(0, 0), (1000, 0), (1000, 1000), (0, 1000)];
 pub struct Scape { pub name: &'static str, pub about: &'static str, climate: u8, shapes: &'static [Shape] }
 const fn scape(name: &'static str, about: &'static str, climate: u8, shapes: &'static [Shape]) -> Scape { Scape { name, about, climate, shapes } }
 
-static SCAPES: [Scape; 40] = [
+static SCAPES: [Scape; 42] = [
     scape("Open Plains", "Open grassland. Armies meet anywhere.", MILD, &[]),
     scape("Great Lake", "A lake full of fish fills the middle.", MILD, &[]),
     scape("River Crossing", "One river, three fords. Hold them.", MILD, &[]),
@@ -193,17 +193,21 @@ static SCAPES: [Scape; 40] = [
         Pond(450, 380, 18, 13), Pond(560, 560, 20, 14), Pond(330, 520, 18, 13), Pond(690, 500, 18, 13), Pond(480, 660, 18, 13), Pond(620, 330, 16, 12), Pond(370, 700, 16, 12), Pond(740, 640, 18, 13), Pond(560, 820, 16, 12), Lode(&[(500, 480)])]),
     scape("Black Forest", "Old dark woods with a few glades. Cut a way, or guard the one there is.", MILD, &[
         Wood(49, ALL), Pass(8, &[(500, 500)]), Pass(4, &[(500, 440), (500, 380), (500, 320), (500, 560), (500, 620), (500, 680), (440, 500), (380, 500), (320, 500), (560, 500), (620, 500), (680, 500)]), Pond(600, 600, 30, 20), Pond(400, 390, 28, 18), Range(3, false, &[(620, 300), (690, 390)]), Range(3, false, &[(310, 610), (380, 700)]), Lode(&[(500, 500)])]),
+    scape("Archipelago", "A home island each and deep water all around it. Whoever wants to fight needs ships, and small islands hold more gold.", LUSH, &[]),
+    scape("Treasure Island", "Deep water around every home. One great island in the middle holds the gold, and nobody can walk there.", LUSH, &[]),
 ];
 
 impl MapKind {
     pub fn scape(self) -> &'static Scape { &SCAPES[self as usize] }
     pub fn name(self) -> &'static str { self.scape().name }
     pub fn about(self) -> &'static str { self.scape().about }
+    /// Whether deep water lies between all towns, so that only ships bring anybody across.
+    pub fn isles(self) -> bool { matches!(self, Archipelago | Treasure) }
 }
 
 /// Lays out the classics around the towns, given by their middle tiles; None for every other map. Returns what `paint` does.
 pub(crate) fn classic(m: &mut Map, kind: MapKind, towns: &[P], seed: u64) -> Option<(Vec<i32>, Vec<P>)> {
-    if !matches!(kind, Arabia | Arena | Islands | GoldRush | Hideout | Acropolis) { return None }
+    if !matches!(kind, Arabia | Arena | Islands | GoldRush | Hideout | Acropolis | Archipelago | Treasure) { return None }
     let (n, c) = (m.n, m.n / 2);
     let (mut high, mut lodes) = (vec![0; m.terrain.len()], vec![]);
     m.climate.fill(kind.scape().climate);
@@ -212,6 +216,15 @@ pub(crate) fn classic(m: &mut Map, kind: MapKind, towns: &[P], seed: u64) -> Opt
     let gap = (1..towns.len()).map(|i| apart(towns[0], towns[i])).min().unwrap_or(n);
     let shore = (n * 27 / 100).min(gap / 2 - 3);
     let turn = (seed % 32) as i32;
+    // Islands nobody lives on, and how far they reach: one in the middle, and one between every two neighbours.
+    let mut spare: Vec<(P, i32)> = vec![((c, c), if kind == Treasure { n * 14 / 100 } else { n * 8 / 100 })];
+    if kind == Archipelago { for (i, &a) in towns.iter().enumerate() {
+        let b = towns[(i + 1) % towns.len()];
+        // Across from the middle where only two share the sea.
+        let (x, y) = if towns.len() > 2 { ((a.0 + b.0) / 2 - c, (a.1 + b.1) / 2 - c) } else { (c - a.1, a.0 - c) };
+        let (far, to) = (apart((0, 0), (x, y)).max(1), if towns.len() > 4 { n * 20 / 100 } else { n * 30 / 100 });
+        spare.push(((c + x * to / far, c + y * to / far), n * 7 / 100));
+    } }
     for t in 0..m.terrain.len() {
         let (x, y) = m.xy(t);
         let fray = (noise(seed ^ 1, x, y, 11) - 512) * 8 / 1024;
@@ -228,6 +241,14 @@ pub(crate) fn classic(m: &mut Map, kind: MapKind, towns: &[P], seed: u64) -> Opt
                 m.terrain[t] = if edge > 0 { if edge <= 1 { SAND } else { m.terrain[t].min(DIRT) } } else if bar { SHALLOW } else { WATER };
                 if edge > 2 && d > 11 && grown < 400 { m.put(x, y, R_TREE); }
             }
+            Archipelago | Treasure => {
+                // How far a place lies inside each island; between two of them there is always a strait.
+                let mut depth: Vec<i32> = towns.iter().map(|&h| n * 25 / 100 - apart(h, (x, y))).chain(spare.iter().map(|&(s, r)| r - apart(s, (x, y)))).collect();
+                depth.sort_unstable_by(|a, b| b.cmp(a));
+                let edge = (depth[0] + fray / 2).min((depth[0] - depth[1]) / 2 - 3);
+                m.terrain[t] = if edge > 0 { if edge <= 1 { SAND } else { m.terrain[t].min(DIRT) } } else { WATER };
+                if edge > 2 && d > 11 && grown < 420 { m.put(x, y, R_TREE); }
+            }
             GoldRush => {
                 high[t] = ((n * 17 / 100 - mid) * 4).clamp(0, 24);
                 if mid + fray < n * 15 / 100 { m.climate[t] = DRY }
@@ -243,6 +264,8 @@ pub(crate) fn classic(m: &mut Map, kind: MapKind, towns: &[P], seed: u64) -> Opt
     match kind {
         GoldRush => lodes = vec![(c, c); towns.len() * 3],
         Islands => lodes = vec![(c, c); towns.len()],
+        Treasure => lodes = vec![(c, c); towns.len() * 2],
+        Archipelago => lodes = spare.iter().map(|s| s.0).collect(),
         _ => {}
     }
     Some((high, lodes))
@@ -438,9 +461,13 @@ mod tests {
             let (m, starts) = generate(kind, size, players, seed);
             let what = format!("{kind:?} {size:?} {players} {seed}");
             assert_eq!((starts.len(), m.n), (players, size.tiles(players)), "{what}");
-            let seen = walkable(&m, starts[0]);
+            let (seen, sea) = (walkable(&m, starts[0]), chart(&m));
             for s in &starts {
-                assert!(seen[m.idx(s.0, s.1)], "{what}: cut off");
+                // Where nobody can walk, every home has a shore on the same sea, and it is nobody else's home.
+                if kind.isles() {
+                    let coast = |l: i16| (0..sea.len()).filter(|&t| sea[t] == l && { let (x, _) = m.xy(t); x > 0 && x < m.n - 1 && (sea[t - 1] == sea[0] || sea[t + 1] == sea[0]) }).count();
+                    assert!(sea[0] < 0 && coast(sea[m.idx(s.0, s.1)]) > 10 && starts.iter().all(|o| o == s || sea[m.idx(o.0, o.1)] != sea[m.idx(s.0, s.1)]), "{what}: no island");
+                } else { assert!(seen[m.idx(s.0, s.1)], "{what}: cut off") }
                 for o in starts.iter().filter(|o| *o != s) { assert!((o.0 - s.0).pow(2) + (o.1 - s.1).pow(2) >= 20 * 20, "{what}: cramped") }
                 let near = |r: u8| (0..m.res.len()).filter(|&t| { let (x, y) = m.xy(t); m.res[t] == r && (x - s.0 - 2).abs() < 26 && (y - s.1 - 2).abs() < 26 }).count();
                 assert!(near(R_TREE) >= 60 && near(R_GOLD) >= 7 && near(R_STONE) >= 5 && near(R_BERRY) >= 6, "{what}: {} trees, {} gold, {} stone, {} berries", near(R_TREE), near(R_GOLD), near(R_STONE), near(R_BERRY));

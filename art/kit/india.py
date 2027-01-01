@@ -271,3 +271,100 @@ def embassy(k):                                         # guest pavilion: high p
     kiosk(k,.8,1.66,1.04,.15,.26); kiosk(k,1.66,.8,1.04,.15,.26); gate(k,'x',1.0,1.2,.24,.42,.3); gate(k,'y',.95,1.4,.22,.4,.3)
     envoy(k,c='teak'); chest(k,.3,.42,0,.24,.15); chest(k,.62,.24,0,.16,.24); pots(k,((.32,1.66,.22),),'clay')
 SHEETS['india_embassy']=[("india_embassy",embassy,2,"graceful guest pavilion of rose-brown carved sandstone on a high moulded plinth with a broad flight of stairs, open hall with slender bracketed pillars on both visible sides, wide sloping stone eave, upper room with carved stone windows and a low stepped roof, two small domed kiosks on the roof corners, not a temple, no spire, no statue; on each side of the front a tall pole with one long narrow flat magenta banner, two closed gift chests in the forecourt; a dignified guest house for foreign envoys, no religious signs, no chimney, no workshop clutter")]
+def gun_tower(k):                                       # round leaning bastion
+    lathe(k,.5,.5,[(0,.5),(.1,.5),(.1,.47),(.5,.44),(.5,.465),(.57,.465),(.57,.43),(.96,.41),(1.02,.48),(1.14,.48)],'sand',32); breastwork(k,.5,.5,.48,1.14,'sand',.2,.12)
+    for i in range(16):                                 # two leaf points on every merlon
+        t=math.radians(45*(i//2)+(15 if i%2 else 30)); x,y=.5+.42*math.cos(t),.5+.42*math.sin(t); pin_(k,x-.05,y-.05,x+.05,y+.05,1.34)
+    for a in ('x','y'): gun(k,a,.04,.5,1.24); port(k,a,.075,.5,.76,c='carved')
+    k.mesh([(.05,.24,.58),(.24,.05,.58),(.24,.05,.95),(.05,.24,.95)],[(0,1,2,3)],'cloth')
+def keep(k):                                            # the watch tower grown up: battlements, corner kiosks, pillared lookout
+    base(k,.08,.08,.92,.92,.26); k.box(.13,.13,.26,.87,.87,1.75,'sand'); k.box(.1,.1,.85,.9,.9,.92,'carved'); k.box(.1,.1,1.4,.9,.9,1.47,'carved'); k.box(.06,.06,1.75,.94,.94,1.87,'sand'); leaf(k,.06,.06,.94,.94,1.87)
+    for x in (.17,.83):
+        for y in (.17,.83): kiosk(k,x,y,1.9,.11,.22)
+    k.box(.3,.3,1.87,.7,.7,2.2,'sand'); eave(k,.3,.3,.7,.7,2.2,.1,.05)
+    for a in (.34,.66):
+        for b in (.34,.66): pillar(k,a,b,2.3,2.6,r=.032)
+    k.box(.27,.27,2.6,.73,.73,2.66,'sand'); eave(k,.3,.3,.7,.7,2.66,.1,.05); layers(k,.34,.34,.66,.66,2.75,3,.1,.06); pot(k,.5,.5,3.05,.06)
+    gate(k,'x',.13,.5,.18,.36,.16); win(k,'y',.13,.3,1.02,.1,.2); win(k,'x',.13,.3,1.02,.1,.2); banner(k,'y',.1,.64,.72,1.66,.24); banner(k,'x',.1,.68,.72,1.66,.22)
+SHEETS['india_towers']=[("india_bombard_tower",gun_tower,1,"squat round leaning gun bastion of carved sandstone with moulded foot and one carved band, very thick walls, flat solid stone gun platform on top ringed by broad low merlons with pointed leaf tops, two short thick dark iron bombards looking out through the gaps, one to the lower left and one to the lower right, one round black gun port in a carved stone ring under each, one clean magenta banner on the near side"),
+    ("india_keep",keep,1,"strong tall tower keep of carved sandstone: moulded foot with a small dark door in a stepped frame, two carved bands, projecting top with leaf-shaped battlements and a small domed stone kiosk on each corner, in the middle a raised open pillared lookout with sloping eaves, a roof of receding stone ledges and a brass finial, carved windows, two long clean magenta banners")]
+# --- buildings of single peoples --------------------------------------------------------------------------------------------
+def harbour(k):                                         # Chola harbour: carved quay on the dock's plan, pillared pavilion store, squat bastion
+    Z=.36
+    for x0,y0,x1,y1 in ((1.0,1.15,2.88,2.88),(.1,1.75,1.0,2.55),(1.75,.1,2.5,1.15)):
+        k.box(x0-.05,y0-.05,0,x1,y1,.09,'sand'); k.box(x0,y0,.09,x1,y1,.16,'sand'); k.box(x0-.03,y0-.03,.16,x1,y1,.21,'carved'); k.box(x0+.01,y0+.01,.21,x1,y1,Z-.07,'sand'); k.box(x0-.05,y0-.05,Z-.07,x1,y1,Z-(x0!=1)*.003,'sand')
+    for x,y in ((.2,1.85),(.2,2.45),(1.85,.2),(2.4,.2),(1.12,1.27)): lathe(k,x,y,[(Z,.07),(Z+.05,.07),(Z+.06,.045),(Z+.13,.045),(Z+.15,.07),(Z+.2,.03)],'grey',12)   # mooring posts
+    for i in range(3): k.box(1.16,1.15-.1*(3-i),0,1.66,1.15,.09*(i+1),'sand')   # steps to the water
+    # bastion
+    x,y=1.42,2.4; lathe(k,x,y,[(Z,.45),(Z+.1,.45),(Z+.12,.41),(Z+.5,.38),(Z+.52,.41),(Z+.58,.41),(Z+.6,.37),(Z+.98,.36),(Z+1.04,.43),(Z+1.14,.43)],'sand',28); breastwork(k,x,y,.43,Z+1.14,'sand',.15,.09,n=10)
+    for i in range(20): t=math.radians(36*(i//2)+(12 if i%2 else 24)); u,v=x+.385*math.cos(t),y+.385*math.sin(t); pin_(k,u-.04,v-.04,u+.04,v+.04,Z+1.29)
+    for t in (188,212,238,262): a=math.radians(t); beam(k,(x+.35*math.cos(a),y+.35*math.sin(a),Z+.68),(x+.35*math.cos(a),y+.35*math.sin(a),Z+.9),.032,'dark')
+    k.box(x-.43,y-.16,Z,x-.36,y+.16,Z+.46,'carved'); k.box(x-.45,y-.1,Z,x-.38,y+.1,Z+.4,'dark')
+    # pavilion store
+    base(k,2.0,1.42,2.84,2.84,.1,z=Z); k.box(2.3,1.72,Z+.1,2.82,2.82,Z+.66,'sand')
+    for v in (1.5,1.93,2.36,2.78): pillar(k,2.07,v,Z+.1,Z+.66,r=.042)
+    for u in (2.43,2.78): pillar(k,u,1.5,Z+.1,Z+.66,r=.042)
+    k.box(2.0,1.43,Z+.66,2.85,2.85,Z+.73,'sand'); eave(k,2.03,1.46,2.83,2.83,Z+.73,.14,.08); z=layers(k,2.12,1.55,2.75,2.75,Z+.86,4,.11,.085)
+    for v in (1.9,2.15,2.4): pot(k,2.435,v,z,.05)
+    gate(k,'x',2.3,2.14,.18,.36,Z+.1); pots(k,((2.18,1.72,.24),(2.18,2.55,.26)),'clay',Z+.1)
+    M=k.M; k.M=M@Matrix.Translation((-.02,-.56,0)); crane(k); k.M=M
+    pots(k,((1.72,1.32,.3),(1.9,1.28,.26)),'clay',Z); basket(k,1.95,.75,'white',.11,.13,Z); k.box(2.15,.5,Z,2.38,.74,Z+.22,'plank'); basket(k,.5,1.95,'red',.11,.15,Z); basket(k,.75,2.0,'straw',.11,.15,Z); nandi(k,.4,2.36,Z)
+    k.mesh([(1.07,2.1,Z+.16),(1.18,1.98,Z+.16),(1.18,1.98,Z+.62),(1.07,2.1,Z+.62)],[(0,1,2,3)],'cloth'); banner(k,'y',1.5,2.6,Z+.14,Z+.6,.22); flag(k,2.82,1.22,1.5,z=Z)
+SHEETS['india_harbour']=[("india_harbour",harbour,3,"fortified stone harbour of a Chola port: solid quay of carved rose-brown sandstone with horizontal mouldings and one band of fine relief, dark and weedy toward its foot, two short stone piers with round granite mooring posts, steps down to the water, squat round leaning defence bastion with narrow dark slits and leaf-shaped battlements, long open pillared pavilion warehouse with a wide sloping stone eave and a low roof of receding ledges with three small brass finials, wooden hoisting crane with a crate on its rope, clay jars, baskets of spice, a small resting granite bull; the three cloths are exactly pure magenta #FF00FF with as much blue as red, never crimson or rose; the quay is solid stone with a paved top; no water, nothing below the foot of the quay, no grass and no loose stones at its foot")]
+# --- places of learning -----------------------------------------------------------------------------------------------------
+def university(k):                                      # court of the stars: giant stone sundial with a stair on its edge, pillared study halls
+    x0,x1,y0,y1,T=.82,1.12,.42,2.02,1.55
+    k.mesh([(x,y,z) for x in (x0,x1) for y,z in ((y0,0),(y1,0),(y1,T),(y0,.1))],[(0,1,2,3),(7,6,5,4),(0,4,5,1),(1,5,6,2),(2,6,7,3),(3,7,4,0)],'sand')
+    for i in range(16): y=y0+(y1-y0)*i/16; z=.1+(T-.1)*i/16; k.box(x0+.07,y,z-.02,x1-.07,y+.1,z+.09,'carved')
+    for x in (x0-.012,x1-.05): k.mesh([(u,v,z) for u in (x,x+.062) for v,z in ((y0,.0),(y1,T-.1),(y1,T+.1),(y0,.2))],[(0,1,2,3),(7,6,5,4),(0,4,5,1),(1,5,6,2),(2,6,7,3),(3,7,4,0)],'sand')
+    k.box(x0-.04,y1,0,x1+.04,y1+.24,T,'sand'); kiosk(k,(x0+x1)/2,y1+.12,T+.02,.17,.28)
+    for z in (.3,.62): k.box(x0-.02,1.5,z,x0+.03,1.72,z+.2,'dark')
+    def quad(x,s,y,r=.56,t=.1,w=.3,n=12):               # quarter hoop that the shadow falls on
+        P=[(x+s*R*math.sin(a),.1+r+.06-R*math.cos(a)) for R in (r,r+t) for a in [math.pi/2*i/n for i in range(n+1)]]; m=n+1
+        k.mesh([(u,v,z) for v in (y,y+w) for u,z in P],[(i,i+1,m+i+1,m+i) for i in range(n)]+[(2*m+i,2*m+i+1,3*m+i+1,3*m+i) for i in range(n)]+[(i,i+1,2*m+i+1,2*m+i) for i in range(n)]+[(m+i,m+i+1,3*m+i+1,3*m+i) for i in range(n)]+[(0,m,3*m,2*m),(n,m+n,3*m+n,2*m+n)],'wash'); k.box(*sorted((x+s*(r-.02),x+s*(r+t+.03)))[:1],y+.06,0,sorted((x+s*(r-.02),x+s*(r+t+.03)))[1],y+w-.06,.1+r,'sand')
+    quad(x0,-1,.95); quad(x1,1,.95)
+    # study halls on two sides with an open upper pavilion where they meet
+    base(k,1.3,2.15,2.88,2.88,.14); base(k,2.15,.25,2.88,2.2,.14); k.box(1.4,2.5,.14,2.86,2.86,.78,'sand'); k.box(2.5,.28,.14,2.86,2.5,.78,'sand')
+    for u in (1.42,1.82): pillar(k,u,2.24,.14,.78,r=.045)
+    for u in (.36,.8,1.24,1.68,2.24): pillar(k,2.24,u,.14,.78,r=.045)
+    k.box(1.32,2.16,.78,2.88,2.88,.86,'sand'); k.box(2.16,.27,.78,2.88,2.2,.859,'sand'); eave(k,1.36,2.2,2.84,2.84,.86,.14,.08); eave(k,2.2,.31,2.84,2.3,.859,.14,.08); leaf(k,2.28,.38,2.8,2.1,.99); leaf(k,1.42,2.28,2.1,2.8,.99)
+    k.box(2.14,2.14,.99,2.86,2.86,1.12,'sand'); [pillar(k,a,b,1.12,1.52,r=.04) for a in (2.22,2.5,2.78) for b in (2.22,2.78)]; k.box(2.14,2.14,1.52,2.86,2.86,1.58,'sand'); eave(k,2.18,2.18,2.82,2.82,1.58,.13,.07); z=layers(k,2.26,2.26,2.74,2.74,1.68,3,.1,.08); pot(k,2.5,2.5,z,.07)
+    for u in (.58,1.02,1.46): door(k,'x',2.5,u,.2,.42,.14)
+    win(k,'y',.28,2.68,.34,.14,.22)
+    # desks, second instrument, wall
+    for p in ((1.55,.5),(1.75,1.0)): lectern(k,*p,c='teak')
+    wall(k,.1,.1,.2,1.9,.22); wall(k,.2,.1,.95,.2,.22); wall(k,1.5,.1,2.1,.2,.22); armillary(k,.5,2.45,0,.24,'grey',.34); pots(k,((1.25,.25,.24),),'clay')
+    banner(k,'y',.27,2.38,.22,.72,.18); flag(k,1.9,.35,1.25); banner(k,'x',.78,2.15,.55,1.2,.18)
+SHEETS['india_university']=[("india_university",university,3,"school with an observatory, a place of learning and not a temple: in its court a giant sundial of smooth stone, a tall thin triangular ramp with a narrow stair climbing its sloping edge to a tiny domed kiosk, and on both sides of the ramp a great upright quarter-circle hoop of pale polished stone with fine scale marks; behind it low study halls of carved rose-brown sandstone with open rows of bracketed pillars, sloping stone eaves and leaf-shaped battlements, an open pillared upper pavilion with a low stepped roof at the corner, armillary sphere of bronze rings on a granite foot, wooden reading desks with open palm-leaf books, low court wall; no temple spire, no statue, no writing; the court is open and transparent")]
+# --- wonder -------------------------------------------------------------------------------------------------------------
+def wonder(k):                                          # temple mountain: great curved spire gathered from smaller ones, stepped halls before it, four corner spires
+    base(k,.25,.25,4.75,4.75,.36); base(k,.72,.72,4.6,4.6,.34,z=.36); Z=.7
+    for a in ('x','y'):                                 # row of small niches along the foot
+        for i in range(13):
+            u=.55+i*.325
+            if abs(u-2.5)>.6: k.box(*((.17,u-.08,.1,.22,u+.08,.27) if a=='x' else (u-.08,.17,.1,u+.08,.22,.27)),'dark')
+    steps(k,'x',.22,2.5,1.0,.355,4,d=.05); steps(k,'x',.72,2.5,.9,.34,4,d=.08); [k.box(.3,2.5+s*.54-.06,.36,.72,2.5+s*.54+.06,Z+.04,'carved') for s in (-1,1)]
+    steps(k,'y',.22,2.95,.9,.355,4,d=.05); steps(k,'y',.72,2.95,.8,.34,4,d=.08)
+    # sanctum and its spires
+    cx,cy=3.05,2.5; k.box(cx-.98,cy-.98,Z,cx+.98,cy+.98,1.75,'sand')
+    for z in (.95,1.2,1.5): k.box(cx-1.03,cy-1.03,z,cx+1.03,cy+1.03,z+.07,'carved')
+    eave(k,cx-.95,cy-.95,cx+.95,cy+.95,1.72,.16,.1)
+    spire(k,cx,cy,1.8,.92,2.35,n=14,shape=.7)
+    for dx,dy in ((-1,0),(0,-1),(1,0),(0,1)): spire(k,cx+dx*.62,cy+dy*.62,1.8,.42,1.35,n=9,shape=.72)
+    for dx in (-1,1):
+        for dy in (-1,1): spire(k,cx+dx*.72,cy+dy*.72,1.8,.27,.85,n=7,shape=.72)
+    for f,p,u in (('y',cy-.98,cx),('x',cx-.98,cy)):
+        if f=='y': k.box(u-.34,p-.2,Z,u+.34,p,1.5,'sand'); gate(k,f,p-.2,u,.3,.56,Z); eave(k,u-.34,p-.2,u+.34,p+.1,1.5,.1,.07); layers(k,u-.3,p-.16,u+.3,p+.2,1.6,3,.1,.07)
+        for e in (-.68,.68): win(k,f,p,u+e,.98,.2,.34)
+    # halls in front, each lower than the one behind
+    k.box(1.35,1.6,Z,2.1,3.4,1.5,'sand'); eave(k,1.35,1.6,2.15,3.4,1.5,.15,.09); z=layers(k,1.42,1.72,2.15,3.28,1.66,5,.13,.1); [pot(k,1.78,y,z,.07) for y in (2.3,2.7)]
+    for u in (1.85,3.15): win(k,'x',1.35,u,.95,.2,.3)
+    win(k,'y',1.6,1.72,.95,.24,.3)
+    k.box(.84,1.9,Z,1.35,3.1,Z+.06,'carved'); [pillar(k,.93,y,Z+.06,1.32,r=.06) for y in (1.98,2.28,2.72,3.02)]; k.box(.82,1.88,1.32,1.4,3.12,1.4,'sand'); eave(k,.86,1.92,1.36,3.08,1.4,.14,.08); layers(k,.92,2.0,1.4,3.0,1.53,3,.11,.09); gate(k,'x',1.35,2.5,.34,.52,Z)
+    # corner shrines, lamp pillars, resting bulls
+    for x,y in ((1.05,4.2),(4.25,4.25),(4.2,1.05),(1.05,1.05)): base(k,x-.25,y-.25,x+.25,y+.25,.1,z=Z); k.box(x-.22,y-.22,Z+.1,x+.22,y+.22,1.15,'sand'); gate(k,'x',x-.22,y,.13,.24,Z+.1); gate(k,'y',y-.22,x,.13,.24,Z+.1); eave(k,x-.21,y-.21,x+.21,y+.21,1.13,.09,.05); spire(k,x,y,1.2,.22,.75,n=7,shape=.72)
+    for y in (1.72,3.28): nandi(k,.38,y,.36,'grey')
+    for y in (2.12,2.88): k.box(.82,y-.1,Z+.1,.84,y+.1,1.26,'cloth')
+    for u in (2.35,3.75): banner(k,'y',cy-1.03,u,1.0,1.66,.22)
+    banner(k,'x',1.33,1.68,.9,1.44,.13); flag(k,.5,.5,1.75,.36,.62,z=.36); flag(k,4.5,.5,1.75,.36,.62,z=.36)
+SHEETS['india_wonder']=[("india_wonder",wonder,5,"the greatest building of the kings, a colossal temple mountain of rose-brown carved sandstone: two high moulded terraces with broad stairs on both fronts, one immense curved and ribbed tower that is gathered from many smaller towers leaning against its sides, crowned by a ribbed stone cushion and a brass finial, in front of it two halls with roofs of receding ledges, each lower than the last, and an open porch of bracketed pillars, four slim corner shrines with their own curved spires, resting granite bulls beside the stair; rich horizontal mouldings and fine rows of small relief, deep shadows between the ledges; crisp and noble; no lotus-bud towers, no human figures, no writing")]

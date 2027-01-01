@@ -11,8 +11,8 @@ pub enum Matter { Steel, Cloth, Wood, Stone, Earth, Water }
 /// What the `no`th blow at one of these meets. Shields and mail catch some of them.
 pub fn matter(kind: Kind, no: u32) -> Matter {
     let s = &BASE[kind as usize];
-    if matches!(kind, Kind::Wall | Kind::Gate | Kind::Castle | Kind::Tower | Kind::TownCenter | Kind::Monastery) { Matter::Stone }
-    else if s.class & (class::BLD | class::SIEGE | class::SHIP) != 0 { Matter::Wood }
+    if matches!(kind, Kind::Wall | Kind::Gate | Kind::Castle | Kind::Wonder | Kind::Stronghold | Kind::TradingPost | Kind::Caravanserai | Kind::Tower | Kind::BombardTower | Kind::TownCenter | Kind::Monastery | Kind::University) { Matter::Stone }
+    else if s.class & (class::BLD | class::SHIP) != 0 || engine(kind) { Matter::Wood }
     else if s.armor != [0; 2] && trait_of(no, 42) < 0.65 { Matter::Steel } else { Matter::Cloth }
 }
 /// A blow that has just landed: `at` and `way` on screen, `age` in ticks, `size` 1 for a sword.
@@ -55,6 +55,8 @@ pub struct Crash {
 impl Crash {
     /// Only dust.
     pub fn dust(at: Vec2, born: f64) -> Crash { Crash { at, high: 0.0, on: Matter::Cloth, mid: at, half: 0.0, way: Vec2::ZERO, force: 0.75, born } }
+    /// The smoke of a gun.
+    pub fn smoke(at: Vec2, force: f32, born: f64) -> Crash { Crash { high: 0.5, force, ..Crash::dust(at, born) } }
     pub fn seed(&self) -> u32 { (self.at.x * 977.0) as u32 ^ (self.at.y * 64.0) as u32 ^ ((self.born * 8.0) as u32) << 12 }
     fn pieces(&self, low: bool) -> usize {
         let n = match self.on { Matter::Cloth => return 0, Matter::Water => 7.0, _ => 11.0 } * self.force.min(2.6);
@@ -159,7 +161,9 @@ pub fn end(w: &World, s: &Shot, mark: Option<Vec2>, down: bool) -> End {
         _ => End { at: to, high: 0.0, stays: true },
     }
 }
-pub fn heavy(p: &Prof) -> bool { p.splash > 0 || matches!(p.kind, Kind::Trebuchet | Kind::Mangonel) }
+/// Timber on wheels; a man with a charge is none.
+pub fn engine(k: Kind) -> bool { BASE[k as usize].class & class::SIEGE != 0 && k != Kind::Petard }
+pub fn heavy(p: &Prof) -> bool { p.splash > 0 || matches!(p.kind, Kind::Trebuchet | Kind::Mangonel | Kind::BombardTower) }
 
 /// A thing in flight or stuck: an arrow, a javelin, or an axe that turns over as it flies. `tip` is its point; `spin` in turns, none once it is stuck.
 pub fn missile(art: &mut Art, kind: Kind, tip: Vec2, way: Vec2, z: f32, light: f32, a: f32, spin: Option<f32>) {
@@ -171,8 +175,10 @@ pub fn missile(art: &mut Art, kind: Kind, tip: Vec2, way: Vec2, z: f32, light: f
         art.poly([tip + d * 0.95, tip + d * 0.60, tip + d * 0.45 + n, tip + d * 1.05 + n], tone(0.46, 0.47, 0.50));
         return;
     }
+    // A ball is too quick to see but for the streak behind it.
+    if BASE[kind as usize].class & class::POWDER != 0 { return art.line(tip - way * 3.0 * z, tip, (1.6 * z).max(1.2), tone(0.16, 0.15, 0.15)) }
     // Javelins and the bolts of ships are longer and thicker, those of crossbows short.
-    let (long, stout) = match kind { Kind::Villager | Kind::Skirmisher | Kind::Jinete | Kind::Tuareg => (24.0, 1.2), Kind::Galley | Kind::BallistaElephant => (30.0, 1.9), Kind::Repeater => (11.0, 1.2), _ => (17.0, 1.0) };
+    let (long, stout) = match kind { Kind::Villager | Kind::Skirmisher | Kind::Jinete | Kind::Tuareg => (24.0, 1.2), Kind::Galley | Kind::BallistaElephant | Kind::Scorpion => (30.0, 1.9), Kind::Repeater => (11.0, 1.2), _ => (17.0, 1.0) };
     let (d, thick) = (way * long * z, (0.9 * stout * z).clamp(1.0, 2.4 * stout));
     art.line(tip - d, tip, thick, tone(0.24, 0.17, 0.10));
     if spin.is_some() { art.line(tip - way * 3.5 * z, tip, thick * 1.7, tone(0.55, 0.56, 0.60)) }
@@ -313,6 +319,8 @@ pub fn draw_crash(art: &mut Art, c: &Crash, now: f64, z: f32, light: f32, kind: 
     }
     if rest { return }
     if c.on == Matter::Water && age < 1.0 { for d in [0.0, 0.22] { let k = (age - d) / 0.78; if k > 0.0 && k < 1.0 { art.ring(on(c.at, 0.0), (8.0 + 42.0 * k) * z, (2.2 * z).max(1.0), Color::new(0.9 * light, 0.97 * light, light, 0.8 * (1.0 - k))) } } }
+    // The flash at the muzzle.
+    if c.on == Matter::Cloth && c.high > 0.0 && age < 0.13 { let r = (26.0 + 30.0 * c.force) * z * (1.0 - age * 4.0); art.puff(on(c.at, c.high), r, r * 0.8, Color::new(1.0, 0.72, 0.30, 0.9 * light), 0.0) }
     // A building brings its own dust, see `fire::ruin`.
     if c.force > 2.0 { return }
     let long = if c.half > 0.0 { 2.4 } else { 1.2 };
@@ -381,7 +389,7 @@ mod tests {
     }
     #[test]
     fn arrows_end_in_the_near_wall_or_by_their_target() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let c = w.map.n / 2;
         let house = w.add_building(1, Kind::House, c, c, true);
         let man = w.add_unit(1, Kind::Militia, (c + 6) * FP, c * FP);

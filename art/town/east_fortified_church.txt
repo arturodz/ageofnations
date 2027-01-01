@@ -1,0 +1,1 @@
+east_fortified_church 3 348.34 459.0 721.5 418.0 208.0

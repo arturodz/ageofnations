@@ -1,14 +1,14 @@
 //! In-match panels: resources, commands, selection, market, tribute, scores and the minimap.
-use crate::{art::*, game::*, keys, sound::*, talk, tree::{Pick, Tree}, ui::*, view::*, Config};
+use crate::{art::*, game::*, guide::{self, Spot}, keys, sound::*, talk, tree::{Pick, Tree}, ui::*, view::*, Config};
 use macroquad::prelude::*;
-use net::Client;
+use net::{Client, LobbyReq};
 use sim::{market::LOT, *};
 
 const RES: [&str; 4] = ["i_food", "i_wood", "i_gold", "i_stone"];
 const RES_NAME: [&str; 4] = ["Food", "Wood", "Gold", "Stone"];
 const RES_COLOR: [Color; 4] = [Color::new(0.95, 0.45, 0.35, 1.0), Color::new(0.75, 0.52, 0.28, 1.0), Color::new(1.0, 0.84, 0.3, 1.0), Color::new(0.75, 0.77, 0.8, 1.0)];
-pub const ECONOMY: [Kind; 11] = [Kind::House, Kind::Mill, Kind::LumberCamp, Kind::MiningCamp, Kind::Farm, Kind::Pasture, Kind::Dock, Kind::Market, Kind::Blacksmith, Kind::TownCenter, Kind::Embassy];
-pub const MILITARY: [Kind; 11] = [Kind::Barracks, Kind::ArcheryRange, Kind::Stable, Kind::SiegeWorkshop, Kind::Monastery, Kind::Tower, Kind::Castle, Kind::Palisade, Kind::Wall, Kind::Gate, Kind::PalisadeGate];
+pub const ECONOMY: [Kind; 14] = [Kind::House, Kind::Mill, Kind::LumberCamp, Kind::MiningCamp, Kind::Farm, Kind::Pasture, Kind::Dock, Kind::Market, Kind::Blacksmith, Kind::TownCenter, Kind::Embassy, Kind::TradingPost, Kind::Caravanserai, Kind::University];
+pub const MILITARY: [Kind; 14] = [Kind::Barracks, Kind::ArcheryRange, Kind::Stable, Kind::SiegeWorkshop, Kind::Monastery, Kind::Tower, Kind::Castle, Kind::Palisade, Kind::Wall, Kind::Gate, Kind::PalisadeGate, Kind::BombardTower, Kind::Stronghold, Kind::Wonder];
 pub const AGES: [&str; 4] = ["Dark Age", "Feudal Age", "Castle Age", "Imperial Age"];
 
 #[derive(Clone, Copy)]
@@ -22,7 +22,7 @@ impl Do {
         match self {
             Do::Page(Page::Main) => "cmd:back", Do::Page(Page::Economy) => "cmd:economy", Do::Page(Page::Military) => "cmd:military",
             Do::Place(k) | Do::Train(k) => return command_name(k),
-            Do::Aim(Aim::Attack) => "cmd:attack", Do::Aim(Aim::Patrol) => "cmd:patrol", Do::Aim(Aim::Garrison) => "cmd:garrison", Do::Aim(Aim::Donate) => "cmd:donate", Do::Stop => "cmd:stop",
+            Do::Aim(Aim::Attack) => "cmd:attack", Do::Aim(Aim::Patrol) => "cmd:patrol", Do::Aim(Aim::Garrison) => "cmd:garrison", Do::Aim(Aim::Donate) => "cmd:donate", Do::Aim(Aim::Unload) => "cmd:unload", Do::Stop => "cmd:stop",
             Do::Stance(Stance::Aggressive) => "cmd:aggressive", Do::Stance(Stance::Defensive) => "cmd:defensive", Do::Stance(Stance::Hold) => "cmd:hold", Do::Stance(Stance::Passive) => "cmd:passive",
             Do::Form(Shape::Line) => "cmd:line", Do::Form(Shape::Box) => "cmd:box", Do::Form(Shape::Loose) => "cmd:loose", Do::Scatter => "cmd:scatter",
             Do::Bell(_) => "cmd:bell", Do::Release(_) => "cmd:release", Do::Muster(_) => "cmd:muster", Do::Capture(_) => "cmd:capture", Do::Reseed => "cmd:reseed", Do::Lock(_) => "cmd:lock",
@@ -83,8 +83,18 @@ pub fn counsel(k: Kind) -> &'static str {
         Hwacha => "Eight rockets at a time, few of which find their mark: aim at crowds. Weak to anyone who gets close.",
         Jaguar => "Cuts down other infantry. Weak to archers and cavalry.",
         SlingGuard => "Slinger with a shield, good against infantry. Weak to cavalry and skirmishers.",
+        Scorpion => "Its bolts fly on through a line of enemies, half as strong. Weak to cavalry.",
+        HandCannoneer => "A gun on a pole that tears through infantry, but often misses from afar. Weak to skirmishers and cavalry.",
+        BombardCannon => "Outranges castles and breaks walls and engines. Slow and helpless up close.",
+        Petard => "Carries a charge that goes off once, in a wall or a building. Send several at the same place, and keep arrows and blades off them.",
+        SiegeTower => "Carries ten people on foot quickly. Right-click an enemy wall: they climb over it, one after the other. Arrows barely scratch it; weak to any melee attack.",
+        Eagle => "Quick on foot, and arrows hardly hurt it. Hunts monks and engines. Weak to swordsmen.",
+        SteppeLancer => "Strikes from behind the front rank with a long lance. Weak to spearmen and camels.",
+        CamelArcher => "Shoots from a camel; good against other mounted archers. Weak to skirmishers and spearmen.",
+        BattleElephant => "Tramples whoever stands close. Slow; weak to spearmen, camels and monks.",
+        ElephantArcher => "Shoots from the back of an elephant, and lasts. Slow; weak to spearmen and skirmishers.",
         Repeater => "Looses heavy volleys at short intervals.",
-        Monk => "Converts enemy units, even ships and siege. Slow and fragile.",
+        Monk => "Converts enemy units, even ships and siege, and carries relics to your monastery. Slow and fragile.",
         Sheep | Goat | Pig | Turkey | Llama => "Send villagers to eat it, or walk it to the town center.",
         Cow | Buffalo => "Costs more food than small livestock and gives far more back.",
         Deer | Ibex | Zebra | Ostrich => "Villagers hunt it with thrown spears. The herd runs from the first one: drop off the food close by.",
@@ -97,6 +107,8 @@ pub fn counsel(k: Kind) -> &'static str {
         Galley => "Ranged warship. Beats fire ships at a distance.",
         FireShip => "Short-ranged; burns galleys up close.",
         DemoShip => "Explodes on contact.",
+        CannonGalleon => "Brings down castles and towers from beyond their reach. Slow, and helpless against ships that come close: give it an escort.",
+        Transport => "Carries people and engines over the water, and loses them all if it sinks. Right-click it to go aboard, and right-click a shore with it to land.",
         House => "Room for 5 people.",
         Mill => "Drop-off for food. Researches farming.",
         LumberCamp => "Drop-off for wood. Place it beside a forest; trees slowly regrow while some still stand.",
@@ -106,10 +118,14 @@ pub fn counsel(k: Kind) -> &'static str {
         Dock => "Builds ships and takes in fish. Must straddle the shore.",
         Market => "Trade goods at prices set by what all players hoard and use, and send carts to the markets of allies.",
         Blacksmith => "Researches weapons and armour.",
+        University => "Researches ballistics, chemistry, stronger walls and towers, and whatever else can be worked out on paper.",
         TownCenter => "Trains villagers, advances ages, takes in everything.",
         Barracks => "Trains infantry.", ArcheryRange => "Trains archers.", Stable => "Trains cavalry.", SiegeWorkshop => "Builds siege engines.",
-        Monastery => "Trains monks.", Tower => "Shoots enemies and claims land.", Castle => "Mighty fortress. Trains your unique unit and trebuchets.",
+        Monastery => "Trains monks. Every relic they bring here earns gold for as long as it stands.", Tower => "Shoots enemies and claims land.", BombardTower => "A gun behind stone: one heavy ball at a time. Good against ships and engines.", Castle => "Mighty fortress. Trains your unique unit, trebuchets and petards.",
+        Stronghold => "A small castle that trains your special unit.", TradingPost => "Brings in goods by itself.", Caravanserai => "Heals units and hurries trade carts.",
         Embassy => "Goes in an ally's town. While it stands, you can train that ally's special unit, up to a limit.",
+        King => "Lose him and you are out. He cannot fight, but castles, towers and town centers take him in.",
+        Wonder => "Finish it and keep it standing for ten minutes to win. Everybody sees where it is, and how long it has left.",
         Camp => "Shelter in an ally's town for up to 20 people. Takes in everything. Build a town center to be on your own again.",
         Palisade => "Cheap early wall. Drag to draw a line.", Wall => "Stone wall. Drag to draw a line.", Gate => "Opens by itself for you and your allies. Place it over your own wall, or on open ground.",
         PalisadeGate => "Timber gate that opens by itself for you and your allies. Place it over your own palisade, or on open ground.",
@@ -126,13 +142,19 @@ pub fn unit_tip(st: &Stats, verb: &str) -> Vec<(String, Color)> {
     v
 }
 
+/// What is missing before a kind can be made.
+fn wants(p: &Player, k: Kind) -> (String, Color) {
+    let age = p.stats[k as usize].age;
+    (format!("Needs {}", match key(k) { Some(t) if age <= p.age => tech_name(p.civ, t), _ => format!("the {}", AGES[age as usize]) }), BAD)
+}
+
 fn slots(g: &Game, art: &Art) -> Vec<Slot> {
     let mut v: Vec<Slot> = vec![];
     let p = g.mine();
     let blds = &art.buildings[p.civ];
-    let spr = |k: Kind| if k == Kind::Farm { art.get("i_plough") } else if k.is_building() { blds[&k] } else { portrait(art, sheet_at(k, p.done), k) };
+    let spr = |k: Kind| if k == Kind::Tower { front(art, &g.w, k, g.me, 0, 0) } else if k == Kind::Farm { art.get("i_plough") } else if k.is_building() { blds[&k] } else { portrait(art, sheet_at(k, p.done), k) };
     let line = |s: &str| (s.to_string(), DIM);
-    let garrison = |at: usize| Slot { at, spr: blds[&Kind::Tower], tip: vec![("Garrison".into(), GOLD_C), line("Click one of your town centers, castles or watch towers, or right-click it with Alt held. Units inside are safe and heal; archers and villagers add arrows. Riders fit only in castles, siege nowhere")], on: true, lit: g.aiming == Some(Aim::Garrison), cost: [0; 4], act: Do::Aim(Aim::Garrison) };
+    let garrison = |at: usize| Slot { at, spr: blds[&Kind::Tower], tip: vec![("Garrison".into(), GOLD_C), line("Click one of your town centers, castles or watch towers, or right-click it with Alt held. Units inside are safe and heal; archers and villagers add arrows. Riders fit only in castles, siege nowhere. People on foot can ride in a siege tower")], on: true, lit: g.aiming == Some(Aim::Garrison), cost: [0; 4], act: Do::Aim(Aim::Garrison) };
     let give = |v: &mut Vec<Slot>| if g.allies() { v.push(Slot { at: 9, spr: art.get("i_give"), tip: vec![("Give to an ally".into(), GOLD_C), line("Click a unit or building of an ally, or its name in the list. The units are theirs for good, and need housing there")], on: true, lit: g.aiming == Some(Aim::Donate), cost: [0; 4], act: Do::Aim(Aim::Donate) }) };
     let vills = g.own(|e| e.kind == Kind::Villager);
     let units = g.own(|e| !e.kind.is_building());
@@ -149,12 +171,12 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
             }
             pg => {
                 let list = if pg == Page::Economy { &ECONOMY[..] } else { &MILITARY[..] };
-                for (i, &k) in list.iter().enumerate().filter(|x| civ_has(p.civ, *x.1)) {
+                for (i, &k) in list.iter().enumerate().filter(|x| civ_has(p.civ, *x.1) && (*x.1 != Kind::Wonder || g.w.rules.victory == Victory::Standard)) {
                     let st = &p.stats[k as usize];
                     let mut tip = unit_tip(st, "Build");
-                    tip.push((counsel(k).into(), INK));
+                    tip.push((own_of(p.civ, k).map_or(counsel(k), |o| o.about).into(), INK));
                     let early = g.w.early(g.me, k);
-                    if early { tip.push((format!("Needs the {}", AGES[st.age as usize]), BAD)) }
+                    if early { tip.push(wants(p, k)) }
                     v.push(Slot { at: i, spr: spr(k), tip, on: !early, lit: g.placing == Some(k), cost: st.cost, act: Do::Place(k) });
                 }
                 v.push(Slot { at: 14, spr: art.get("i_back"), tip: vec![("Back".into(), GOLD_C)], on: true, lit: false, cost: [0; 4], act: Do::Page(Page::Main) });
@@ -177,6 +199,12 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
         v.push(Slot { at: 4, spr: art.get("i_rotate"), tip: vec![("Patrol".into(), GOLD_C), line("Click a place: the troops go back and forth between here and there, fighting whatever they meet")], on: true, lit: g.aiming == Some(Aim::Patrol) || every(&|e| e.patrol), cost: [0; 4], act: Do::Aim(Aim::Patrol) });
         v.push(garrison(5));
         give(&mut v);
+        let (holds, aboard) = units.iter().map(|i| g.w.get(*i).unwrap()).fold((0, 0), |n, e| (n.0 + g.w.room(e), n.1 + e.guests.len()));
+        if holds > 0 {
+            let places = || (format!("{aboard} of {holds} places taken"), INK);
+            v.push(Slot { at: 3, spr: art.get(crate::orders::ASHORE), tip: vec![("Land the passengers".into(), GOLD_C), places(), line("Click a place on land: the ship sails to the nearest shore and lets everybody off. Right-clicking the land does the same")], on: aboard > 0, lit: g.aiming == Some(Aim::Unload), cost: [0; 4], act: Do::Aim(Aim::Unload) });
+            if units.len() == 1 { v.push(Slot { at: 12, spr: art.get(crate::orders::ABOARD), tip: vec![("Everybody off here".into(), GOLD_C), places(), line("Only beside open land. Click a picture in the panel to let off just one")], on: aboard > 0 && !g.w.shore(g.w.get(units[0]).unwrap()).is_empty(), lit: false, cost: [0; 4], act: Do::Release(0) }) }
+        }
         if units.len() > 1 {
             for (at, s, name, what) in [
                 (10, Shape::Line, "Line formation", "A broad front: melee first, then archers, siege last. Every group marches at the speed of its slowest member"),
@@ -185,7 +213,9 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
             ] { v.push(Slot { at, spr: art.get("i_hold"), tip: vec![(name.into(), GOLD_C), line(what)], on: true, lit: every(&|e| e.shape == s), cost: [0; 4], act: Do::Form(s) }) }
             v.push(Slot { at: 13, spr: art.get("i_back"), tip: vec![("Scatter".into(), GOLD_C), line("Everybody runs outward at once, out from under boulders and volleys already in the air")], on: true, lit: false, cost: [0; 4], act: Do::Scatter });
         }
-        if melee {
+        if let Some(n) = units.iter().map(|i| g.w.get(*i).unwrap()).filter(|e| room(e.kind) > 0).map(|e| e.guests.len()).reduce(|a, b| a + b) {
+            v.push(Slot { at: 3, spr: art.get("i_back"), tip: vec![("Let everybody out".into(), GOLD_C), (format!("{n} on board"), INK), line("They step out here. To take them over an enemy wall, right-click the wall")], on: n > 0, lit: false, cost: [0; 4], act: Do::Release(0) });
+        } else if melee {
             let c = portrait(art, "captive_m", Kind::Villager);
             v.push(Slot { at: 3, spr: c, tip: vec![("Capture villagers".into(), GOLD_C), line("Instead of killing villagers, melee troops carry them off to work for you, 30% less effective. Needs free housing; also takes some of the owner's resources")], on: true, lit: cap, cost: [0; 4], act: Do::Capture(!cap) });
         }
@@ -204,26 +234,16 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
         if embassies == 0 && !civ_has(p.civ, k) { continue }
         let left = if embassies == 0 { 1 } else { g.w.legion(g.me, k, embassies) };
         let st = &p.stats[k as usize];
+        let early = g.w.early(g.me, k);
         let mut tip = unit_tip(st, "Train");
         tip.push((counsel(k).into(), INK));
-        if st.age > p.age { tip.push((format!("Needs the {}", AGES[st.age as usize]), BAD)) } else { tip.push(line("Shift-click for five. They queue up, and right-click sets where they gather")) }
+        if early { tip.push(wants(p, k)) } else { tip.push(line("Shift-click for five. They queue up, and right-click sets where they gather")) }
         if embassies > 0 { tip.push((format!("Through your embassy: {} of {}", embassies * p.eco.legion - left, embassies * p.eco.legion), if left > 0 { GOOD } else { BAD })) }
         if k == Kind::TradeCart {
             let best = g.w.iter().filter(|m| m.kind == Kind::Market && m.done && m.owner != g.me && !g.w.hostile(m.owner, g.me)).map(|m| (g.w.worth(g.me, e, m), m.owner)).max();
             tip.push(match best { Some((n, q)) if n > 0 => (format!("From here to {}: {n} gold a trip", g.name(q)), GOOD), Some(_) => ("The markets of your allies are too close to trade with".into(), BAD), None => ("No ally has a market yet".into(), BAD) });
         }
-        v.push(Slot { at, spr: spr(k), tip, on: st.age <= p.age && left > 0, lit: false, cost: st.cost, act: Do::Train(k) });
-        at += 1;
-    }
-    at = if at > 0 { 5 } else { 0 };
-    for (i, t) in TECHS.iter().enumerate() {
-        let taken = (p.done | p.pending) >> i & 1 == 1;
-        if t.at != e.kind || taken || !civ_tech(p.civ, i) || t.req.is_some_and(|r| p.done >> r & 1 == 0) || (i < 3 && p.age as usize != i) { continue }
-        if at > 13 { break }
-        let mut tip = vec![(tech_name(p.civ, i), GOLD_C), (cost_text(&p.price(i)), INK), (t.desc.into(), INK)];
-        if i < 3 { tip.push((format!("Needs two different {} buildings (you have {})", AGES[i], g.w.age_buildings(g.me).min(2)), if g.w.age_buildings(g.me) >= 2 { GOOD } else { BAD })) }
-        else if t.age > p.age { tip.push((format!("Needs the {}", AGES[t.age as usize]), BAD)) }
-        v.push(Slot { at, spr: art.get(t.icon), tip, on: g.w.can_research(g.me, i), lit: i < 3, cost: p.price(i), act: Do::Research(i) });
+        v.push(Slot { at, spr: spr(k), tip, on: !early && left > 0, lit: false, cost: st.cost, act: Do::Train(k) });
         at += 1;
     }
     if room(e.kind) > 0 {
@@ -236,9 +256,9 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
     }
     match e.kind {
         Kind::TownCenter => v.push(Slot { at: 11, spr: art.get("i_bell"), tip: if p.bell { vec![("Back to work".into(), GOLD_C), line("Sends every villager back to what he was doing when the bell rang")] } else { vec![("Ring the town bell".into(), GOLD_C), line("Villagers drop their work and run to the nearest town center, castle or tower with room. Ring again to send them back to it")] }, on: true, lit: p.bell, cost: [0; 4], act: Do::Bell(!p.bell) }),
-        Kind::MiningCamp if p.done >> DEEP_MINING & 1 == 1 => {
+        Kind::MiningCamp if p.done.has(DEEP_MINING) => {
             let seams = g.w.deep_seams(e.id).len();
-            let tip = vec![("Sink a deep mine".into(), GOLD_C), (cost_text(&DEEP_COST), INK), (format!("Triples {seams} active seams near this camp. A seam mined out before the work ends is lost."), INK)];
+            let tip = vec![("Sink a deep mine".into(), GOLD_C), (cost_text(&DEEP_COST), INK), (format!("{} {seams} active seams near this camp. A seam mined out before the work ends is lost.", if p.eco.drain > 0 { "Quadruples" } else { "Triples" }), INK)];
             v.push(Slot { at: 10, spr: art.get("i_pick"), tip, on: g.w.can_deep_mine(g.me, e.id), lit: true, cost: DEEP_COST, act: Do::Deep(e.id) });
         }
         Kind::Farm | Kind::Mill => v.push(Slot { at: 10, spr: art.get("i_reseed"), tip: vec![("Automatic replanting".into(), GOLD_C), line("Exhausted farms replant themselves while you have wood")], on: true, lit: p.reseed, cost: [0; 4], act: Do::Reseed }),
@@ -250,12 +270,44 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
         }
         _ => {}
     }
+    // Technologies take the cells that are left: those to be had now first, then those of later ages.
+    let open = |i: &usize| { let t = &TECHS[*i]; t.at == e.kind && !p.done.has(*i) && !p.pending.has(*i) && civ_tech(p.civ, *i) && t.req.is_none_or(|r| p.done.has(r as usize)) && (*i > 2 || p.age as usize == *i) };
+    let mut techs: Vec<usize> = (0..TECHS.len()).filter(open).collect();
+    techs.sort_by_key(|&i| TECHS[i].age > p.age);
+    let free: Vec<usize> = (if at > 0 { 5 } else { 0 }..14).chain(0..5).filter(|c| !v.iter().any(|s| s.at == *c)).collect();
+    for (i, at) in techs.into_iter().zip(free) {
+        let t = &TECHS[i];
+        let mut tip = vec![(tech_name(p.civ, i), GOLD_C), (cost_text(&p.price(i)), INK), (t.desc.into(), INK)];
+        tip.extend(crowned(i).map(|c| (c.1.to_string(), c.0)));
+        if i < 3 { tip.push((format!("Needs two different {} buildings (you have {})", AGES[i], g.w.age_buildings(g.me).min(2)), if g.w.age_buildings(g.me) >= 2 { GOOD } else { BAD })) }
+        else if t.age > p.age { tip.push((format!("Needs the {}", AGES[t.age as usize]), BAD)) }
+        v.push(Slot { at, spr: art.get(t.icon), tip, on: g.w.can_research(g.me, i), lit: i < 3, cost: p.price(i), act: Do::Research(i) });
+    }
     v.push(Slot { at: 14, spr: art.get("i_delete"), tip: vec![("Demolish".into(), GOLD_C)], on: true, lit: false, cost: [0; 4], act: Do::Delete });
     v
 }
 
+/// The mark of a people's own two technologies: a silver crown in the Castle Age, a gold one in the Imperial Age.
+pub fn crowned(i: usize) -> Option<(Color, &'static str)> {
+    let t = &TECHS[i];
+    (t.civs.count_ones() == 1).then(|| if t.age < 3 { (SILVER_C, "Silver crown: your people's own technology of the Castle Age") } else { (GOLD_C, "Gold crown: your people's own technology of the Imperial Age") })
+}
+
+/// Draws that crown in the upper left corner of the picture `r`, if `i` wears one.
+pub fn crown(art: &mut Art, r: Rect, i: usize) {
+    let Some((c, _)) = crowned(i) else { return };
+    let k = r.w / 46.0;
+    for (grow, c) in [(1.6, BLACK), (0.0, c)] {
+        let at = |x: f32, y: f32| vec2(r.x + x * k, r.y + y * k);
+        for (x, top) in [(5.0, 4.0), (11.0, 2.0), (17.0, 4.0)] {
+            art.poly([at(x, top - grow * 1.6), at(x + 3.5 + grow, 14.0), at(x, 14.0), at(x - 3.5 - grow, 14.0)], c);
+        }
+        art.rect(r.x + (2.5 - grow) * k, r.y + (11.5 - grow) * k, (17.0 + 2.0 * grow) * k, (4.0 + 2.0 * grow) * k, c);
+    }
+}
+
 fn perform(g: &mut Game, act: Do, audio: &mut Audio) {
-    let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+    let shift = keys::shift();
     audio.play(Sfx::Click, 0.5);
     match act {
         Do::Page(p) => g.page = p,
@@ -263,7 +315,7 @@ fn perform(g: &mut Game, act: Do, audio: &mut Audio) {
         Do::Train(kind) => {
             // Spread orders over the selected buildings with the shortest queues.
             let mut at: Vec<(usize, u32)> = g.own(|e| e.done && trains(e.kind).contains(&kind)).iter().map(|i| (g.w.get(*i).unwrap().prod.len(), *i)).collect();
-            if !g.afford(&g.mine().stats[kind as usize].cost) { return g.say(format!("Not enough resources for a {}", kind.name()), BAD) }
+            if !g.afford(&g.mine().stats[kind as usize].cost) { return g.say(format!("Not enough resources: {}", called(g.mine().civ, kind)), BAD) }
             for _ in 0..if shift { 5 } else { 1 } {
                 at.sort_unstable();
                 if let Some(b) = at.first_mut() { b.0 += 1; g.out.push(Command::Train { at: b.1, kind, n: 1 }) }
@@ -308,6 +360,10 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     let rep = g.mine().res;
     let (counts, idle) = g.counts;
 
+    // Where the guide of the first match points, below all panels.
+    let spot = g.guide.as_ref().filter(|_| g.ended.is_none()).map_or(Spot::Nothing, |u| u.spot(g));
+    if let Spot::Place(p) = spot { guide::point(art, g, p, s); art.layer() }
+
     // ---- Top bar ----
     let bar_h = 38.0 * s;
     ui.panel(art, Rect::new(0.0, 0.0, sw, bar_h));
@@ -333,9 +389,10 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     if idle > 0 { art.text(&idle.to_string(), x + 32.0 * s, 26.0 * s, 18.0 * s, GOLD_C, true); }
     ui.hint(r, [("Idle villagers".to_string(), GOLD_C), (format!("Press {} to cycle through them", keys::label(cfg, "idle")), INK)]);
     x += 62.0 * s;
+    let named = (art.width(AGES[age as usize], 19.0 * s, true) + 12.0 * s).max(132.0 * s);
     art.text(AGES[age as usize], x, 26.0 * s, 19.0 * s, GOLD_C, true);
-    ui.hint(Rect::new(x, 0.0, 120.0 * s, bar_h), std::iter::once((CIVS[done].name.to_string(), GOLD_C)).chain(CIVS[done].bonuses.iter().map(|b| (b.to_string(), INK))).chain([(format!("Lacks {}", crate::civs::lacks(done)), DIM)]));
-    x += 132.0 * s;
+    ui.hint(Rect::new(x, 0.0, named - 12.0 * s, bar_h), std::iter::once((CIVS[done].name.to_string(), GOLD_C)).chain(CIVS[done].bonuses.iter().map(|b| (b.to_string(), INK))).chain([(format!("Lacks {}", crate::civs::lacks(done)), DIM)]));
+    x += named;
     // Who holds the land, as one strip.
     let menu_w = 74.0 * s;
     let right = sw - menu_w - 118.0 * s;
@@ -368,7 +425,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     ui.panel(art, grid);
     let acts = if g.viewer() { vec![] } else { slots(g, art) };
     let typing = ui.focus != 0;
-    let mut chosen = None;
+    let (mut chosen, now) = (None, get_time());
     // Special units share one letter: the first keeps it.
     let mut names: Vec<(usize, String)> = vec![];
     for a in &acts { let n = a.act.name(); let n = if names.iter().any(|m| m.1 == n) { String::new() } else { n }; names.push((a.at, n)) }
@@ -386,6 +443,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
             }
             hit
         } else { ui.icon(art, r, a.spr, team, a.on, a.lit) };
+        if let Do::Research(i) = a.act { crown(art, r, i) }
         if hit { chosen = Some(a.act) }
         if a.on && !rich { art.rect(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 4.0, Color::new(0.35, 0.0, 0.0, 0.35)) }
         art.text(label, r.x + 4.0 * s, r.y + r.h - 4.0 * s, 13.0 * s, GOLD_C, false);
@@ -394,6 +452,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         if !label.is_empty() { tip[0].0 += &format!("  ({label})") }
         if a.on && !rich { tip.push(("Not enough resources".into(), BAD)) }
         ui.hint(r, tip);
+        if matches!(spot, Spot::Button(n) if n == a.act.name() || n == guide::AGE_UP && matches!(a.act, Do::Research(0))) { art.frame_rect(r, (3.0 + 2.0 * (now * 5.0).sin() as f32) * s, GOLD_C) }
     }
     if let Some(a) = chosen { perform(g, a, audio) }
 
@@ -401,7 +460,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     let info = Rect::new(grid.w + 4.0 * s, sh - h, (mini_box.x - grid.w - 8.0 * s).min(620.0 * s), h);
     group_chips(g, ui, art, info);
     let groups = by_kind(g);
-    if g.market && g.w.can_trade(g.me) { market_panel(g, ui, art, audio, info) } else if !groups.is_empty() { selection_panel(g, ui, art, audio, info, &groups) } else if g.market {
+    if g.market && g.w.can_trade(g.me) { market_panel(g, ui, art, audio, info) } else if !groups.is_empty() { selection_panel(g, ui, art, audio, info, &groups) } else if let Some(t) = g.sel_res { seam_panel(g, ui, art, info, t) } else if g.market {
         g.market = false;
         g.say("Build a market to trade".into(), BAD);
     }
@@ -420,6 +479,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         let a = (g.view.time - t) as f32;
         if a < 4.0 { art.ring(to_mini(x, y), 4.0 + (a * 3.0).fract() * 12.0, 2.0, BAD) }
     }
+    if let Spot::Place(p) = spot { art.ring(to_mini(p.x, p.y), (8.0 + 4.0 * (now * 5.0).sin() as f32) * s, 2.0 * s, GOLD_C) }
     for (born, at, c) in g.signals() { art.ring(to_mini(at.x, at.y), 3.0 + ((g.view.time - born) as f32 * 1.4).fract() * 16.0, 2.5, c) }
     let flag = Rect::new(mini_box.x + 8.0 * s, mini_box.y + 8.0 * s, 34.0 * s, 34.0 * s);
     if !g.viewer() {
@@ -427,7 +487,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         if ui.icon(art, flag, i, team, true, g.talk.aiming) { g.talk.aiming = !g.talk.aiming }
         ui.hint(flag, [(format!("Signal  ({})", keys::label(cfg, "signal")), GOLD_C), ("Then click a place on the map or here: your allies see it flash and hear a horn".to_string(), INK)]);
     }
-    if matches!(g.link, Link::Net { .. }) {
+    if matches!(g.link, Link::Net { .. }) && !g.viewer() {
         let b = Rect::new(mini_box.x + mini_box.w - 58.0 * s, mini_box.y + 8.0 * s, 50.0 * s, 28.0 * s);
         if ui.button(art, b, "Chat", true) { talk::open(g, ui, false) }
         ui.hint(b, [(format!("Chat  ({}, to allies {})", keys::label(cfg, "chat"), keys::label(cfg, "chat_allies")), GOLD_C), ("Also shows what was said, and mutes players".to_string(), INK)]);
@@ -439,7 +499,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         // On release, or the button still held would move the view next.
         if g.talk.aiming { if is_mouse_button_released(MouseButton::Left) { g.signal(vec2(tx, ty), audio) } } else if is_mouse_button_down(MouseButton::Left) { g.focus(tx, ty) }
         if is_mouse_button_pressed(MouseButton::Right) && !g.viewer() {
-            let shift = is_key_down(KeyCode::LeftShift);
+            let shift = keys::shift();
             g.order(Act::Move { x: (tx * FP as f32) as i32, y: (ty * FP as f32) as i32, fx: 0, fy: 0, attack: g.aiming == Some(Aim::Attack), width: 0 }, shift);
         }
     }
@@ -484,6 +544,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         if let Some(h) = &wealth { wealth_row(g, art, vec2(r.x, r.y + 15.5 * s), s, p, h[p as usize]) }
         let mut tip = vec![(format!("{}, {} (team {})", g.name(p), CIVS[civ].name, tm + 1), GOLD_C), (format!("Controls {:.1}% of the land", control as f32 / 10.0), INK)];
         if let Some(x) = seat.filter(|x| x.ping > 0) { tip.push((format!("Connection: {} ms to the server and back", x.ping), INK)) }
+        if g.w.treasure(p) > 0 { tip.push((format!("Keeps {} of {} relics", g.w.treasure(p), g.w.relics.len()), INK)) }
         if g.w.exile(p) { tip.push(("Lost the last town: lives with an ally until it has a town center again".into(), INK)) }
         tip.push((if g.aiming == Some(Aim::Donate) && ally { "Click to give the selected units" } else if g.viewer() { "Click to see what this player sees, again to go to the town" } else if p == g.me { "Click for your technology tree" } else if ally { "Click for your ally's technology tree" } else { "Click for what this people can develop and how to counter it" }.into(), GOOD));
         ui.hint(r, tip);
@@ -513,8 +574,9 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         }
     }
 
+    let below = countdowns(g, ui, art, bar_h);
+
     // ---- Messages ----
-    let now = get_time();
     g.log.retain(|l| now - l.0 < 9.0);
     let (x, mut y) = (14.0 * s, bar_h + if g.viewer() { 84.0 } else { 26.0 } * s);
     for (t, m, c) in &g.log {
@@ -528,7 +590,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     let mut note = String::new();
     match &g.link {
         _ if g.viewer() => {}
-        Link::Local { paused: true, .. } => note = format!("Paused. {} to go on", keys::label(cfg, "pause")),
+        Link::Local { paused: true, .. } if g.trial.is_none() || g.w.tick > 0 => note = format!("Paused. {} to go on", keys::label(cfg, "pause")),
         Link::Local { speed, .. } if *speed != 1.0 => note = format!("Speed {speed}x"),
         _ => {}
     }
@@ -541,11 +603,12 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         if !n.connected() { note = "Connection lost. Reconnecting...".into() }
         if n.desync { note = "This match has drifted out of step. Please report it.".into() }
     }
-    if g.talk.aiming { note = "Signal which place?".into() } else if g.placing.is_some_and(Kind::is_gate) { note = format!("{} or dragging turns the gate", keys::label(cfg, "rotate")) } else if g.placing.is_some_and(Kind::is_wall) { note = "Drag to draw the wall".into() } else if let Some(a) = g.aiming { note = match a { Aim::Attack => "Attack where?", Aim::Patrol => "Patrol to where?", Aim::Garrison => "Garrison which building?", Aim::Donate => "Give to which ally?" }.into() }
+    if g.talk.aiming { note = "Signal which place?".into() } else if g.placing.is_some_and(Kind::is_gate) { note = format!("{} or dragging turns the gate", keys::label(cfg, "rotate")) } else if g.placing.is_some_and(Kind::is_wall) { note = "Drag to draw the wall".into() } else if let Some(a) = g.aiming { note = match a { Aim::Attack => "Attack where?", Aim::Patrol => "Patrol to where?", Aim::Garrison => "Garrison which building or ship?", Aim::Unload => "Land the passengers where?", Aim::Donate => "Give to which ally?" }.into() }
     if !note.is_empty() {
-        let w = art.width(&note, 24.0 * s, true);
-        art.text(&note, (sw - w) / 2.0 + 1.5, bar_h + 41.5 * s, 24.0 * s, BLACK, true);
-        art.text(&note, (sw - w) / 2.0, bar_h + 40.0 * s, 24.0 * s, GOLD_C, true);
+        // Below the bar of who only watches.
+        let (w, y) = (art.width(&note, 24.0 * s, true), bar_h + if g.viewer() { 84.0 } else { 40.0 } * s);
+        art.text(&note, (sw - w) / 2.0 + 1.5, y + 1.5 * s, 24.0 * s, BLACK, true);
+        art.text(&note, (sw - w) / 2.0, y, 24.0 * s, GOLD_C, true);
     }
     if g.stats {
         let mut l = vec![format!("{} fps, tick {:.1} ms, {} sprites, {} entities", get_fps(), g.step_ms, art.drawn, g.w.iter().count())];
@@ -555,9 +618,10 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     }
     art.drawn = 0;
     if g.viewer() { watch_bar(g, ui, art, cfg, bar_h) }
-    if g.ended.is_some() && !g.hide_end { end_panel(g, ui, art) }
+    if g.ended.is_none() { guide::panel(g, ui, art, cfg, below); crate::trials::panel(g, ui, art, cfg, below) }
+    if g.ended.is_some() && !g.hide_end { end_panel(g, ui, art, net) }
     talk::panel(g, ui, art, cfg, sh - h);
-    if g.menu { menu_panel(g, ui, art, audio, cfg, net.is_some()) }
+    if g.menu { menu_panel(g, ui, art, audio, cfg, net) }
 }
 
 const HIGH_GROUND: &str = "High ground: +20% damage and longer shots against enemies below";
@@ -596,12 +660,33 @@ fn group_chips(g: &mut Game, ui: &mut Ui, art: &mut Art, below: Rect) {
     }
 }
 
+/// A tree, seam, bush or shoal picked with a click: what is left and how many of ours are at it.
+fn seam_panel(g: &Game, ui: &mut Ui, art: &mut Art, r: Rect, t: usize) {
+    use sim::map::*;
+    ui.panel(art, r);
+    let (s, m) = (ui.s, &g.w.map);
+    let (name, tip) = match m.res[t] {
+        R_TREE => ("Trees", "Select villagers and right-click it to cut wood."), R_GOLD => ("Gold", "Select villagers and right-click it to mine gold."),
+        R_STONE => ("Stone", "Select villagers and right-click it to mine stone."), R_BERRY => ("Berries", "Select villagers and right-click it to gather food."),
+        _ => ("Fish", "Select fishing ships and right-click it to fish."),
+    };
+    let pic = Rect::new(r.x + 12.0 * s, r.y + 12.0 * s, 78.0 * s, 78.0 * s);
+    art.rect(pic.x, pic.y, pic.w, pic.h, Color::new(0.16, 0.14, 0.11, 1.0));
+    art.icon(art.get(crate::orders::goods(m.res[t])), pic, WHITE, 1.0);
+    let hands = g.w.iter().filter(|e| e.owner == g.me && matches!(e.order, Order::Gather { t: at, .. } if at as usize == t)).count();
+    let x = pic.x + pic.w + 14.0 * s;
+    art.text(name, x, r.y + 30.0 * s, 22.0 * s, GOLD_C, true);
+    for (i, (l, c)) in [(format!("{} left", m.amount[t] / SC), INK), (match hands { 0 => "Nobody at work here".to_string(), n => format!("{n} at work here") }, if hands > 0 { GOOD } else { DIM }), (tip.to_string(), DIM)].into_iter().enumerate() {
+        art.text(&l, x, r.y + (52.0 + 20.0 * i as f32) * s, 15.0 * s, c, false);
+    }
+}
+
 fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, r: Rect, groups: &[(Kind, Vec<u32>)]) {
     ui.panel(art, r);
     let s = ui.s;
     let total: usize = groups.iter().map(|x| x.1.len()).sum();
     if total > 1 {
-        let shift = is_key_down(KeyCode::LeftShift);
+        let shift = keys::shift();
         let cell = 60.0 * s;
         let mut pick = None;
         for (i, (k, ids)) in groups.iter().enumerate().take(((r.w - 20.0 * s) / cell) as usize * 2) {
@@ -668,6 +753,10 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
         art.text(if e.locked { "Locked: nobody passes" } else if e.ajar > 0 { "Open" } else { "Closed, opens for you and your allies" }, tx + 25.0 * s, y, 15.0 * s, if e.locked { BAD } else { GOOD }, false);
         y += 21.0 * s;
     }
+    if e.kind == Kind::Monastery {
+        let n = g.w.relics.iter().filter(|r| r.by == e.id).count();
+        if n > 0 { art.text(&format!("{n} {} here: {} gold a minute", if n == 1 { "relic" } else { "relics" }, n as u32 * 1200 / sim::victory::TITHE), tx, y, 15.0 * s, GOLD_C, false); y += 19.0 * s }
+    }
     if let (Kind::Embassy, Some(q)) = (e.kind, e.host.checked_sub(1)) {
         let k = CIVS[g.w.players[q as usize].civ].unique;
         art.text(&format!("With {}: {}", g.name(q), k.name()), tx, y, 15.0 * s, TEAM[q as usize % 8], false);
@@ -683,6 +772,7 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
             if b.x + q > r.x + r.w - 6.0 * s { break }
             let (spr, name) = match item { Item::Unit(k) => (portrait(art, sheet_at(*k, g.mine().done), *k), k.name().to_string()), Item::Tech(t) => (art.get(TECHS[*t as usize].icon), tech_name(g.mine().civ, *t as usize)), Item::DeepMine => (art.get("i_pick"), "Deep mine".into()) };
             if ui.icon(art, b, spr, tint(owner), true, i == 0) { cancel = Some(i) }
+            if let Item::Tech(t) = item { crown(art, b, *t as usize) }
             ui.hint(b, [(name, GOLD_C), ("Click to cancel for a full refund".to_string(), DIM)]);
         }
         if let Some(i) = cancel { g.out.push(Command::Cancel { at: e.id, slot: i as u8 }) }
@@ -690,17 +780,9 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
         bar(art, tx, y + q + 6.0 * s, 200.0 * s, k, Some(GOLD_C));
         let blocked = matches!(e.prod[0], Item::Unit(k) if !k.is_livestock()) && g.mine().pop >= g.mine().cap && e.prog == 0;
         if blocked { art.text(if g.w.exile(g.me) { "Your host has room for no more" } else { "Build more houses" }, tx + 208.0 * s, y + q + 13.0 * s, 15.0 * s, BAD, false); }
-    } else if !guests {
+    } else if !guests || e.kind.is_ship() && e.guests.is_empty() {
         // A line or two of advice fills the space.
-        let mut cur = String::new();
-        let mut lines = vec![];
-        for w in counsel(e.kind).split(' ') {
-            if art.width(&format!("{cur} {w}"), 15.0 * s, false) > r.x + r.w - tx - 14.0 * s { lines.push(std::mem::take(&mut cur)) }
-            if !cur.is_empty() { cur.push(' ') }
-            cur.push_str(w);
-        }
-        lines.push(cur);
-        for l in lines { art.text(&l, tx, y + 4.0 * s, 15.0 * s, DIM, false); y += 18.0 * s }
+        for l in wrap(art, counsel(e.kind), 15.0 * s, r.x + r.w - tx - 14.0 * s) { art.text(&l, tx, y + 4.0 * s, 15.0 * s, DIM, false); y += 18.0 * s }
     }
 }
 
@@ -711,10 +793,10 @@ fn garrison_row(g: &mut Game, ui: &mut Ui, art: &mut Art, r: Rect, b: &Ent) -> b
     for e in b.guests.iter().filter_map(|i| g.w.get(*i)) {
         match kinds.iter_mut().find(|k| k.0 == e.kind) { Some(k) => k.2 += 1, None => kinds.push((e.kind, e.id, 1)) }
     }
-    if kinds.is_empty() { return false }
+    if kinds.is_empty() && !b.kind.is_ship() || g.w.room(b) == 0 { return false }
     let q = 34.0 * s;
     let y = r.y + r.h - q - 6.0 * s;
-    art.text(&format!("Inside {}/{}", b.guests.len(), room(b.kind)), r.x + 12.0 * s, y + 22.0 * s, 15.0 * s, GOLD_C, false);
+    art.text(&format!("{} {}/{}", if b.kind.is_ship() { "Aboard" } else { "Inside" }, b.guests.len(), g.w.room(b)), r.x + 12.0 * s, y + 22.0 * s, 15.0 * s, GOLD_C, false);
     for (i, (k, id, n)) in kinds.into_iter().enumerate() {
         let c = Rect::new(r.x + 104.0 * s + i as f32 * (q + 4.0 * s), y, q, q);
         if c.x + q > r.x + r.w - 6.0 * s { break }
@@ -727,7 +809,7 @@ fn garrison_row(g: &mut Game, ui: &mut Ui, art: &mut Art, r: Rect, b: &Ent) -> b
 
 fn tribute_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, r: Rect, to: u8) {
     let s = ui.s;
-    let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+    let shift = keys::shift();
     let amount = if shift { 500 } else { 100 };
     art.text("Send at once (Shift for 500)", r.x, r.y + 4.0 * s, 15.0 * s, INK, false);
     let w = 74.0 * s;
@@ -753,9 +835,9 @@ fn market_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, r: 
     ui.panel(art, r);
     let s = ui.s;
     art.text("Market", r.x + 14.0 * s, r.y + 26.0 * s, 21.0 * s, GOLD_C, true);
-    art.text("Prices follow what every player hoards and spends", r.x + 92.0 * s, r.y + 25.0 * s, 14.0 * s, DIM, false);
+    art.text("Prices follow what every player hoards and spends", r.x + (26.0 * s + art.width("Market", 21.0 * s, true)).max(92.0 * s), r.y + 25.0 * s, 14.0 * s, DIM, false);
     if ui.button(art, Rect::new(r.x + r.w - 34.0 * s, r.y + 8.0 * s, 26.0 * s, 24.0 * s), "X", true) { g.market = false }
-    let times = if is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift) { 5 } else { 1 };
+    let times = if keys::shift() { 5 } else { 1 };
     for (row, res) in [FOOD, WOOD, STONE].into_iter().enumerate() {
         let y = r.y + 40.0 * s + row as f32 * 42.0 * s;
         let i = art.get(RES[res]);
@@ -820,6 +902,47 @@ fn wealth_row(g: &Game, art: &mut Art, at: Vec2, s: f32, p: u8, [folk, army]: [i
     }
 }
 
+/// What is running out, at the upper right: the truce, and whoever is about to win. A click goes there.
+/// Returns where the next panel can begin.
+fn countdowns(g: &mut Game, ui: &mut Ui, art: &mut Art, top: f32) -> f32 {
+    let (s, w) = (ui.s, &g.w);
+    let team = g.mine().team;
+    let left = |t: u32| clock(t.saturating_sub(w.tick));
+    let at = |x: i32, y: i32| Some(vec2(x as f32, y as f32) / FP as f32);
+    // Icon, what, how long or how much, colour, what it means, where.
+    let mut rows: Vec<(&str, String, String, Color, String, Option<Vec2>)> = vec![];
+    if w.tick < w.truce() { rows.push(("i_hold", "Truce".into(), left(w.truce()), GOOD, "Nobody can hurt another player until it ends.".into(), None)) }
+    let hill = w.hill.and_then(|h| at(h.0, h.1));
+    if hill.is_some() && w.clocks.is_empty() { rows.push(("i_flag", "Nobody holds the hill".into(), clock(sim::victory::HOLD), DIM, w.rules.victory.about().into(), hill)) }
+    for c in &w.clocks {
+        let (who, what) = (g.side(c.team), match c.how { How::Wonder => "a Wonder", How::Relics => "every relic", _ if c.stays => "the hill, on hold", _ => "the hill" });
+        let (icon, place) = match c.how { How::Wonder => ("i_trowel", w.get(c.of).and_then(|e| at(e.x, e.y))), How::Relics => (crate::orders::RELIC, None), _ => ("i_flag", hill) };
+        rows.push((icon, format!("{who}: {what}"), left(c.ends), if c.stays { DIM } else if c.team == team { GOOD } else { BAD }, format!("{who} will win when this runs out. {}.", w.rules.victory.about()), place));
+    }
+    if let Victory::Points(_) | Victory::Time(_) = w.rules.victory {
+        let (mine, best) = (w.standing(team), w.players.iter().filter(|p| p.alive && p.team != team).map(|p| w.standing(p.team)).max().unwrap_or(0));
+        let (what, much) = match w.rules.victory { Victory::Time(m) => ("Highest score wins".to_string(), left(m as u32 * 1200)), _ => (format!("First to {}", w.rules.victory.name()), mine.max(best).to_string()) };
+        rows.push(("i_age", what, much, if mine > best { GOOD } else { BAD }, format!("Your side has {mine}, the best of the others {best}. {}.", w.rules.victory.about()), None));
+    }
+    if rows.is_empty() { return top }
+    let (row, wide) = (26.0 * s, 330.0 * s);
+    let r = Rect::new(screen_width() - wide - 8.0 * s, top + 8.0 * s, wide, row * rows.len() as f32 + 10.0 * s);
+    ui.panel(art, r);
+    let mut go = None;
+    for (i, (icon, what, much, c, tip, place)) in rows.into_iter().enumerate() {
+        let b = Rect::new(r.x + 6.0 * s, r.y + 5.0 * s + i as f32 * row, r.w - 12.0 * s, row);
+        art.icon(art.get(icon), Rect::new(b.x + 2.0 * s, b.y + 3.0 * s, 20.0 * s, 20.0 * s), WHITE, 1.0);
+        let end = art.width(&much, 18.0 * s, true);
+        let size = (16.0 * s).min(16.0 * s * (b.w - 40.0 * s - end) / art.width(&what, 16.0 * s, false));
+        art.text(&what, b.x + 28.0 * s, b.y + 19.0 * s, size, INK, false);
+        art.text(&much, b.x + b.w - 4.0 * s - end, b.y + 19.5 * s, 18.0 * s, c, true);
+        ui.hint(b, [(what, GOLD_C), (tip, INK)].into_iter().chain(place.map(|_| ("Click to go there".to_string(), DIM))));
+        if let (Some(p), true) = (place, ui.over(b) && ui.click) { ui.click = false; go = Some(p) }
+    }
+    if let Some(p) = go { g.focus(p.x, p.y) }
+    r.y + r.h
+}
+
 /// Speed and point of view while watching a match.
 fn watch_bar(g: &mut Game, ui: &mut Ui, art: &mut Art, cfg: &Config, top: f32) {
     let s = ui.s;
@@ -827,6 +950,10 @@ fn watch_bar(g: &mut Game, ui: &mut Ui, art: &mut Art, cfg: &Config, top: f32) {
     let (w, h) = if ends.is_some() { (640.0, 56.0) } else { (512.0, 46.0) };
     let r = Rect::new((screen_width() - w * s) / 2.0, top + 6.0 * s, w * s, h * s);
     ui.panel(art, r);
+    let seeing = Rect::new(r.x + 292.0 * s, r.y + 9.0 * s, 210.0 * s, 28.0 * s);
+    if ui.toggle(art, seeing, &if g.watch { "Seeing: everything".to_string() } else { format!("Seeing: as {who}") }, true, !g.watch) { g.look_as(g.me, !g.watch) }
+    ui.hint(seeing, [("What you see".to_string(), GOLD_C), ("Everything, or only what one player sees. Click a player in the list to look through their eyes.".to_string(), INK)]);
+    if matches!(g.link, Link::Net { .. }) { art.text("Watching, three minutes behind", r.x + 14.0 * s, r.y + 29.0 * s, 17.0 * s, GOLD_C, false); }
     let Link::Local { speed, paused, .. } = &mut g.link else { return };
     let b = Rect::new(r.x + 10.0 * s, r.y + 9.0 * s, 74.0 * s, 28.0 * s);
     if ui.toggle(art, b, if *paused { "Play" } else { "Pause" }, true, *paused) { *paused = !*paused }
@@ -836,9 +963,6 @@ fn watch_bar(g: &mut Game, ui: &mut Ui, art: &mut Art, cfg: &Config, top: f32) {
         if ui.toggle(art, b, &format!("{v}x"), true, *speed == v) { *speed = v }
         ui.hint(b, [(format!("Speed  ({} and {})", keys::label(cfg, "slower"), keys::label(cfg, "faster")), GOLD_C)]);
     }
-    let b = Rect::new(r.x + 292.0 * s, r.y + 9.0 * s, 210.0 * s, 28.0 * s);
-    if ui.toggle(art, b, &if g.watch { "Seeing: everything".to_string() } else { format!("Seeing: as {who}") }, true, !g.watch) { g.look_as(g.me, !g.watch) }
-    ui.hint(b, [("What you see".to_string(), GOLD_C), ("Everything, or only what one player sees. Click a player in the list to look through their eyes.".to_string(), INK)]);
     let Some(ends) = ends else { return };
     art.text(&format!("{} of {}", clock(g.w.tick), clock(ends)), r.x + 514.0 * s, r.y + 29.0 * s, 16.0 * s, INK, false);
     bar(art, r.x + 10.0 * s, r.y + 43.0 * s, r.w - 20.0 * s, g.w.tick as f32 / ends.max(1) as f32, Some(GOLD_C));
@@ -850,11 +974,11 @@ fn dim(ui: &mut Ui, art: &mut Art) {
     ui.block(Rect::new(0.0, 0.0, screen_width(), screen_height()));
 }
 
-fn end_panel(g: &mut Game, ui: &mut Ui, art: &mut Art) {
+fn end_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, net: Option<&Client>) {
     dim(ui, art);
     let s = ui.s;
     let np = g.w.players.len();
-    let (w, h) = (760.0 * s, (300.0 + 26.0 * np as f32) * s);
+    let (w, h) = (760.0 * s, (320.0 + 26.0 * np as f32) * s);
     let r = Rect::new((screen_width() - w) / 2.0, (screen_height() - h) / 2.0, w, h);
     ui.panel(art, r);
     let won = g.ended == Some(true);
@@ -862,6 +986,17 @@ fn end_panel(g: &mut Game, ui: &mut Ui, art: &mut Art) {
     let t = if g.replay.is_some() { "End of the replay" } else if g.viewer() { "The match is over" } else if won { "Victory" } else if g.w.over.is_none() && g.allies() { "You are out, your allies fight on" } else { "Defeat" };
     let tw = art.width(t, 46.0 * s, true);
     art.text(t, r.x + (w - tw) / 2.0, r.y + 54.0 * s, 46.0 * s, if won { GOLD_C } else { BAD }, true);
+    let why = match (g.w.over, g.w.won) {
+        (None, _) if g.w.rules.victory == Victory::Regicide && !g.mine().alive => "Your king has fallen".to_string(),
+        (None, _) => String::new(),
+        (Some(team), how) => format!("{}: {}", g.side(team), match how {
+            How::Conquest => "the last side left", How::Wonder => "a Wonder that stood for ten minutes", How::Relics => "every relic held for ten minutes", How::Regicide => "the last side with a king", How::Hill => "the hill held for eight minutes", How::Score => "the highest score",
+        }),
+    };
+    let tw = art.width(&why, 18.0 * s, false);
+    art.text(&why, r.x + (w - tw) / 2.0, r.y + 76.0 * s, 18.0 * s, INK, false);
+    // Everything else stands below that line.
+    let (r, h) = (Rect::new(r.x, r.y + 20.0 * s, r.w, r.h), h - 20.0 * s);
     let cols = [0.0, 190.0, 280.0, 370.0, 470.0, 570.0, 660.0].map(|c| r.x + 24.0 * s + c * s);
     for (c, t) in cols.iter().zip(["Player", "Score", "Land", "Gathered", "Destroyed", "Lost", "Age"]) { art.text(t, *c, r.y + 86.0 * s, 15.0 * s, DIM, false); }
     for p in 0..np as u8 {
@@ -882,11 +1017,22 @@ fn end_panel(g: &mut Game, ui: &mut Ui, art: &mut Art) {
         for q in pts.windows(2) { art.line(q[0], q[1], 1.8, TEAM[p % 8]) }
     }
     let by = r.y + h - 52.0 * s;
-    if ui.button(art, Rect::new(r.x + w / 2.0 - 210.0 * s, by, 200.0 * s, 38.0 * s), "Keep watching", true) { g.hide_end = true }
-    if ui.button(art, Rect::new(r.x + w / 2.0 + 10.0 * s, by, 200.0 * s, 38.0 * s), "Leave", true) { g.leave = true }
+    // Online everybody is asked whether to go on; the seats say who is still there.
+    let room = net.and_then(|n| n.room.as_ref()).filter(|m| !m.watch && m.game.is_some());
+    let n = if matches!(g.link, Link::Net { .. }) && !g.viewer() { 3.0 } else { 2.0 };
+    let b = |i: f32| Rect::new(r.x + w / 2.0 + (i * 220.0 - n * 110.0 + 5.0) * s, by, 210.0 * s, 38.0 * s);
+    if ui.button(art, b(n - 2.0), "Keep watching", true) { g.hide_end = true }
+    if ui.button(art, b(n - 1.0), "Leave", true) { g.leave = true }
+    if n > 2.0 {
+        let again = room.and_then(|m| m.seats.get(g.me as usize)).is_some_and(|x| x.again);
+        let others = room.is_some_and(|m| g.w.over.is_some() && m.seats.iter().enumerate().any(|(i, x)| i != m.me as usize && x.online));
+        let wanted = room.is_some_and(|m| m.seats.iter().enumerate().any(|(i, x)| x.again && i != m.me as usize));
+        if ui.toggle(art, b(0.0), if again { "Waiting for the others..." } else if wanted { "Accept the rematch" } else { "Rematch" }, others, again || wanted) { g.talk.out.push(LobbyReq::Rematch(!again)) }
+        ui.hint(b(0.0), [(if others { "Back to the lobby together" } else if g.w.over.is_none() { "The match is not over yet" } else { "Nobody else is here any more" }.to_string(), GOLD_C), ("When everybody who is still here agrees. A rematch does not count for the ratings.".to_string(), INK)]);
+    }
 }
 
-fn menu_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mut Config, online: bool) {
+fn menu_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mut Config, net: Option<&Client>) {
     dim(ui, art);
     let s = ui.s;
     if let Some(mut e) = g.settings.take() {
@@ -897,15 +1043,18 @@ fn menu_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: 
         ui.s = s;
         return;
     }
+    let online = net.is_some();
+    let code = net.and_then(|n| n.room.as_ref()).filter(|m| !m.watch && m.game.is_some()).map(|m| m.code.clone());
     let out = g.viewer() || g.ended.is_some() || !g.mine().alive;
     let local = matches!(g.link, Link::Local { .. });
     let pauses = local || (g.mine().alive && g.ended.is_none());
-    let (w, h) = (360.0 * s, (if pauses { 306.0 } else { 260.0 } + if out { 0.0 } else { 46.0 }) * s);
+    let (w, h) = (360.0 * s, (if pauses { 306.0 } else { 260.0 } + if out { 0.0 } else { 46.0 } + if code.is_some() { 24.0 } else { 0.0 }) * s);
     let r = Rect::new((screen_width() - w) / 2.0, (screen_height() - h) / 2.0, w, h);
     ui.panel(art, r);
     art.text("Game menu", r.x + 24.0 * s, r.y + 40.0 * s, 22.0 * s, GOLD_C, true);
     let row = |i: usize| Rect::new(r.x + 24.0 * s, r.y + (60.0 + 46.0 * i as f32) * s, w - 48.0 * s, 38.0 * s);
     if ui.toggle(art, row(0), "Return to the game", true, true) { g.menu = false }
+    if let Some(c) = code { art.text(&format!("Friends can watch, three minutes late: code {c}"), r.x + 24.0 * s, r.y + h - 16.0 * s, 15.0 * s, DIM, false); }
     let mut at = 1;
     if let Link::Local { paused, .. } = &mut g.link {
         // The match rests while the menu is open; this keeps it so, to look around and give orders.
@@ -918,16 +1067,16 @@ fn menu_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: 
         at += 1;
     }
     if ui.button(art, row(at), "Settings", true) { g.settings = Some(Default::default()); audio.play(Sfx::Click, 0.5) }
-    if ui.button(art, row(at + 1), if online { "Save (single player only)" } else { "Save the match" }, !online && !out) { (g.save_now, g.menu) = (true, false) }
+    if ui.button(art, row(at + 1), if online { "Save (single player only)" } else { "Save the match" }, !online && !out && g.trial.is_none()) { (g.save_now, g.menu) = (true, false) }
     if ui.button(art, row(at + 2), if out { "Leave" } else if online { "Resign" } else { "Resign the match" }, true) { if out { g.leave = true } else { g.out.push(Command::Resign); g.menu = false } }
-    if !out && ui.button(art, row(at + 3), if online { "Leave (you can rejoin)" } else { "Save and quit to the main menu" }, true) { g.leave = true }
+    if !out && ui.button(art, row(at + 3), if online { "Leave (you can rejoin)" } else if g.trial.is_some() { "Leave the challenge" } else { "Save and quit to the main menu" }, true) { g.leave = true }
 }
 
 #[cfg(test)]
 #[test]
 fn a_watcher_sees_what_everybody_has() {
     let seats = (0..3).map(|i| sim::world::Seat { civ: i, team: i, ai: 1, boost: 0 }).collect();
-    let w = World::new(&sim::world::Setup { map: sim::lands::MapKind::Plains, size: Default::default(), seed: 5, pop: 200, seats });
+    let w = World::new(&sim::world::Setup { map: sim::lands::MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 5, pop: 200, seats });
     let all = holdings(&w);
     for (p, [folk, army]) in all.iter().enumerate() {
         let of = |f: fn(Kind) -> bool| w.iter().filter(|e| e.owner as usize == p && f(e.kind)).count() as i32;

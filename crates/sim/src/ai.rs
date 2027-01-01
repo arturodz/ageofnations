@@ -86,14 +86,18 @@ pub(crate) struct Town {
     pub men: Vec<Man>,
     pub army: Vec<Body>,
     pub boats: Vec<u32>,
+    /// Transports, and the soldiers aboard them.
+    pub ferries: Vec<Body>,
+    pub aboard: Vec<Body>,
     pub herd: i32,
     pub carts: Vec<(i32, i32)>,
     pub villagers: i32,
     pub home: (i32, i32),
-    /// Enemy soldiers in sight.
+    /// Enemy soldiers in sight, and the ships that may bring some.
     pub foes: Vec<Body>,
     /// Those of them close to our buildings: nearest first.
     pub threat: Vec<Body>,
+    pub king: Option<u32>,
 }
 pub(crate) fn body(e: &Ent) -> Body { Body { id: e.id, kind: e.kind, owner: e.owner, x: e.x, y: e.y, hp: e.hp, target: e.target, order: e.order } }
 impl Town {
@@ -159,23 +163,28 @@ impl World {
                 else if e.kind == FishingShip { if e.order == Order::Idle { t.boats.push(e.id) } }
                 else if e.kind.is_livestock() { t.herd += 1 }
                 else if e.kind == TradeCart { t.carts.push((e.x, e.y)) }
-                else if e.inside == 0 { t.army.push(body(e)) }
-            } else if e.kind.is_military() && self.hostile(p, e.owner) && self.sees(p, e) { t.foes.push(body(e)) }
+                else if e.kind == Transport { t.ferries.push(body(e)) }
+                else if e.kind == King { t.king = Some(e.id) }
+                // Those in a siege tower are still with the army.
+                else if e.inside == 0 || self.get(e.inside).is_some_and(|b| b.kind == SiegeTower) { t.army.push(body(e)) }
+                else if self.get(e.inside).is_some_and(|b| b.kind.is_ship()) { t.aboard.push(body(e)) }
+            } else if (e.kind.is_military() || e.kind == Transport) && self.hostile(p, e.owner) && self.sees(p, e) { t.foes.push(body(e)) }
         }
         let Some(home) = t.sites.iter().find(|s| s.kind == TownCenter && s.done).or(t.sites.first()).map(|s| (s.x, s.y)) else {
-            if t.villagers == 0 { self.fall(p) }
+            if t.villagers == 0 { self.fall(p) } else if !self.players[me].settled { self.settle(p, &t) }
             return None;
         };
         t.home = home;
         // A handful of people who cannot found a new town have lost; nobody should have to hunt them down.
-        let lost = (0..4).any(|r| self.players[me].res[r] < self.players[me].stats[TownCenter as usize].cost[r]) && t.villagers + (t.army.len() as i32) < 12;
-        if t.any(TownCenter) == 0 && t.army.len() < 4 && (t.villagers < 3 || lost) && !self.exile(p) { self.fall(p); return None }
+        let lost = (0..4).any(|r| self.players[me].res[r] < self.players[me].stats[TownCenter as usize].cost[r]) && t.villagers + ((t.army.len() + t.aboard.len()) as i32) < 12;
+        if t.any(TownCenter) == 0 && t.army.len() + t.aboard.len() < 4 && (t.villagers < 3 || lost) && !self.exile(p) { self.fall(p); return None }
 
         if self.due(ai, 200) { ai.seen.iter_mut().for_each(|s| *s = *s * 15 / 16) }
         let mut now = [0; KINDS];
         ai.foe.resize(self.players.len(), (0, 0));
         let mut shown = vec![0; self.players.len()];
         let mut near: Vec<(i32, Body)> = vec![];
+        let truce = self.tick < self.truce();
         for e in &t.foes {
             now[e.kind as usize] += 16;
             shown[e.owner as usize] += self.price(e);
@@ -188,7 +197,9 @@ impl World {
         for (f, n) in ai.foe.iter_mut().zip(shown) {
             if n > 0 && n >= AiState::remembered(*f, self.tick) { *f = (n, self.tick) }
         }
-        ai.worth = t.army.iter().filter(|e| !e.kind.is_ship()).map(|e| self.price(e)).sum();
+        // Nobody can do anything to anybody yet.
+        if truce { (t.foes, t.threat) = (vec![], vec![]) }
+        ai.worth = t.army.iter().chain(&t.aboard).filter(|e| !e.kind.is_ship()).map(|e| self.price(e)).sum();
         Some(t)
     }
 

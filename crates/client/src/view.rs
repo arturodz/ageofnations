@@ -1,5 +1,5 @@
 //! Draws the world: ground, sprites, effects. Reads the simulation and never changes it.
-use crate::{relief::Relief, art::*, fire, fray::{self, Matter, Sort}, orders, motion::*, town::{self, Part, RAY, UP}, walls::{self, Ground, Walls}, water};
+use crate::{relief::Relief, art::*, fire, hues, fray::{self, Matter, Sort}, orders, motion::*, town::{self, Part, RAY, UP}, walls::{self, Ground, Walls}, water};
 use macroquad::{models::Vertex, prelude::*};
 use sim::*;
 use std::collections::{HashMap, HashSet};
@@ -61,7 +61,7 @@ impl Camera {
 
 /// What is left of the dead: a unit falls (`fall`: its sheet and direction), a `ship` sinks (its kind and direction), a building becomes `rubble` of its size.
 /// `push` is how far, in tiles, the last blow throws the fallen.
-pub struct Body { spr: Spr, x: f32, y: f32, ship: Option<(Kind, i32)>, team: Color, born: f64, until: f64, rubble: f32, fall: Option<(&'static str, i32)>, push: Vec2 }
+pub struct Body { spr: Spr, x: f32, y: f32, ship: Option<(Kind, i32)>, team: Color, born: f64, until: f64, rubble: f32, fall: Option<(&'static str, i32)>, push: Vec2, charge: bool }
 /// A shot in the air: its place and direction on screen, the ground under it and its shadow in tiles, and how many tiles up it is.
 struct Flight { at: Vec2, way: Vec2, over: Vec2, shade: Vec2, high: f32 }
 impl Body {
@@ -70,15 +70,19 @@ impl Body {
     /// How a fallen unit is seen: picture, place and size. The blow carries it off its feet while it drops.
     fn lying(&self, art: &Art, name: &str, dir: i32, now: f64) -> (Spr, Vec2, f32) {
         let (u, age) = (&art.units[name], (now - self.born) as f32);
+        // Livestock and game are gone when they are eaten up: their bones stay for a while.
+        if u.len(Clip::Carcass) > 1 { return (u.at(dir, Clip::Carcass, 99), vec2(self.x, self.y), u.scale) }
         (u.at(dir, Clip::Die, (age / 0.05) as usize), vec2(self.x, self.y) + self.push * (1.0 - (1.0 - (age / 0.5).min(1.0)).powi(2)), u.scale)
     }
 }
+/// An animal falls over to one side; it is drawn where the simulation has it, among those who cut it up.
+fn centred(art: &Art, spr: Spr, p: Vec2, scale: f32) -> Vec2 { let c = art.bounds(spr, p, scale, false).center(); vec2(2.0 * p.x - c.x, p.y.min(2.0 * p.y - c.y)) }
 /// The way someone faces as he falls: a step round towards the blow if he drops on his back, away from it if on his face.
 fn topple(sheet: &str, dir: i32, push: Vec2) -> i32 {
     // Horses do not turn, they go down where they stand.
     let sheet = sheet.trim_start_matches("elite_");
-    let on_face = matches!(sheet, "militia" | "man_at_arms" | "long_swordsman" | "berserk" | "axe_thrower" | "skirmisher" | "villager_f" | "captive_f");
-    if push == Vec2::ZERO || !(on_face || matches!(sheet, "champion" | "spearman" | "pikeman" | "halberdier" | "archer" | "crossbowman" | "arbalester" | "longbowman" | "samurai" | "repeater" | "monk" | "villager_m" | "captive_m")) { return dir }
+    let on_face = matches!(sheet, "militia" | "man_at_arms" | "long_swordsman" | "berserk" | "axe_thrower" | "skirmisher" | "villager_f" | "captive_f" | "eagle_warrior");
+    if push == Vec2::ZERO || !(on_face || matches!(sheet, "champion" | "spearman" | "pikeman" | "halberdier" | "archer" | "crossbowman" | "arbalester" | "longbowman" | "samurai" | "repeater" | "monk" | "villager_m" | "captive_m" | "hand_cannoneer")) { return dir }
     let to = if on_face { push } else { -push } * 1024.0;
     let want = (bearing((to.x as i32, to.y as i32)) / std::f32::consts::FRAC_PI_8).round() as i32;
     (dir + ((want - dir + 8).rem_euclid(16) - 8).clamp(-2, 2)) & 15
@@ -135,8 +139,8 @@ pub struct View {
     pub time: f64,
 }
 
-#[derive(Clone, Copy)]
-enum Thing { Ent(u32), Grazing(u32, u8), Fence(u32), Wall(usize), Res(usize), Body(usize), Deco(usize), Crop(u32, u8), Prop(u32, u8), Tuft(u32, u8), Spent(usize), Rock(usize) }
+#[derive(Clone, Copy, PartialEq)]
+enum Thing { Ent(u32), Grazing(u32, u8), Fence(u32), Wall(usize), Res(usize), Body(usize), Deco(usize), Crop(u32, u8), Prop(u32, u8), Tuft(u32, u8), Spent(usize), Rock(usize), Relic(usize), Monument }
 
 /// Decoration only: never blocks, never simulated. `fine` pieces are left out when zoomed out or in light graphics.
 #[derive(Clone, Copy)]
@@ -254,6 +258,7 @@ fn plot(x: i32, y: i32) -> u32 { scatter(x / FP, y / FP, 51) }
 /// The finished building.
 pub fn front(art: &Art, w: &World, kind: Kind, owner: u8, x: i32, y: i32) -> Spr {
     let p = &w.players[owner as usize];
+    if kind == Kind::Tower && p.done.has(KEEP) { return art.keeps[p.civ] }
     art.building(p.civ, kind, p.age, plot(x, y))
 }
 /// How a building looks now, finished or not.
@@ -269,6 +274,13 @@ fn props(k: Kind) -> &'static [&'static str] {
     }
 }
 
+/// The picture, place and scale of a relic on the ground or of the monument.
+fn landmark(art: &Art, w: &World, thing: Thing) -> Option<(Spr, Vec2, f32)> {
+    let (name, size, (x, y)) = match thing { Thing::Relic(i) => ("relic", 0.8, w.relics.get(i).map(|r| (r.x, r.y))?), _ => ("monument", sim::victory::MONUMENT as f32, w.hill?) };
+    let spr = art.get(name);
+    Some((spr, vec2(x as f32, y as f32) / FP as f32, art.fit(spr, size)))
+}
+
 /// What the renderer needs to know about the player's interaction.
 pub struct Scene<'a> {
     pub w: &'a World,
@@ -277,6 +289,8 @@ pub struct Scene<'a> {
     pub alpha: f32,
     pub sel: &'a HashSet<u32>,
     pub hover: u32,
+    /// Trees and seams under the cursor or selected, which stand out.
+    pub lit: [Option<usize>; 2],
     pub ghost: Option<(Kind, Vec<(i32, i32)>)>,
     /// Direction of the gate being placed.
     pub ghost_dir: u8,
@@ -350,11 +364,13 @@ impl View {
     fn flight(&self, m: &Map, s: &Shot, end: fray::End, k: f32) -> Flight {
         let mut from = vec2(s.from.0 as f32, s.from.1 as f32) / FP as f32;
         // The siphon sticks out over the bow.
-        if s.prof.kind == Kind::FireShip { from += (end.at - from).clamp_length_max(1.2) }
+        // Barrels and troughs reach ahead as well.
+        let ahead = match s.prof.kind { Kind::FireShip => 1.2, Kind::BombardCannon => 0.7, Kind::Scorpion => 0.4, _ => 0.0 };
+        from += (end.at - from).clamp_length_max(ahead);
         let (far, kind) = ((end.at - from).length(), s.prof.kind);
-        let arc = match kind { Kind::FireShip => 4.0, Kind::Trebuchet => 30.0, _ if fray::heavy(&s.prof) => 26.0, Kind::AxeThrower | Kind::Mameluke => 7.0, Kind::Repeater | Kind::Galley => 6.0, _ => 13.0 } * far;
+        let arc = match kind { Kind::FireShip => 4.0, Kind::Trebuchet => 30.0, _ if BASE[kind as usize].class & class::POWDER != 0 => 2.0, _ if fray::heavy(&s.prof) => 26.0, Kind::Scorpion => 4.0, Kind::AxeThrower | Kind::Mameluke => 7.0, Kind::Repeater | Kind::Galley => 6.0, _ => 13.0 } * far;
         // From the battlements, from the saddle, or from the shoulder.
-        let high = match kind { Kind::Castle => 118.0, Kind::Tower => 104.0, Kind::TownCenter => 64.0, _ if BASE[kind as usize].class & class::CAV != 0 => 36.0, _ => 24.0 };
+        let high = match kind { Kind::Castle => 118.0, Kind::Tower => 104.0, Kind::BombardTower => 84.0, Kind::TownCenter => 64.0, Kind::ElephantArcher => 48.0, Kind::CamelArcher => 42.0, Kind::Scorpion => 20.0, Kind::BombardCannon => 16.0, _ if BASE[kind as usize].class & class::CAV != 0 => 36.0, _ => 24.0 };
         if kind.is_building() { let r = |n| trait_of(s.launched ^ s.prof.src << 7, n) - 0.5; from += vec2(r(46), r(47)) * BASE[kind as usize].size as f32 * 0.5 }
         let low = if kind == Kind::FireShip { 24.0 } else { end.high * UP * TW / ART };
         let at = |k: f32| { let d = from.lerp(end.at, k); let h = high + (low - high) * k + arc * 4.0 * k * (1.0 - k); (self.cam.project(m, d.x, d.y) - vec2(0.0, h * self.cam.zoom), d, h) };
@@ -376,7 +392,7 @@ impl View {
             if kind.is_ship() { ship = Some((kind, dir)); (px, py) = at.into() } else {
                 push = self.blow_at(w, owner, vec2(px, py));
                 (px, py) = at.into();
-                fall = Some((sheet, topple(sheet, dir, push)));
+                fall = Some((sheet, if art.units[sheet].len(Clip::Carcass) > 1 { dir } else { topple(sheet, dir, push) }));
             }
         }
         let spr = if size > 0.0 { front(art, w, kind, owner, x, y) } else { art.white };
@@ -386,7 +402,7 @@ impl View {
             self.fray.crash(fray::Crash { at, high: 0.4, on: fray::matter(kind, 0), mid: at, half: size / 2.0, way: Vec2::ZERO, force: if size > 1.0 { 1.4 + 0.6 * size } else { 0.9 }, born: self.time });
         }
         if self.bodies.len() > 400 { self.bodies.remove(0); }
-        self.bodies.push(Body { spr, x: px, y: py, ship, team: tint(owner), born: self.time, until: self.time + if kind.is_ship() { 5.0 } else if size > 0.0 { fire::RUBBLE } else { 14.0 }, rubble: size, fall, push });
+        self.bodies.push(Body { spr, x: px, y: py, ship, team: tint(owner), born: self.time, until: self.time + if kind.is_ship() { water::WRECK } else if size > 0.0 { fire::RUBBLE } else { 14.0 }, rubble: size, fall, push, charge: BASE[kind as usize].once });
     }
 
     /// How far the blow that has just killed someone of `owner`'s at `p` throws him, in tiles.
@@ -450,7 +466,7 @@ impl View {
             }
             // Streets: every building is joined to the nearest one that lies closer to its town centre.
             let heart: Vec<Option<(i32, i32)>> = (0..w.players.len()).map(|p| towns.iter().find(|e| e.owner as usize == p && e.kind == Kind::TownCenter).map(|e| (e.x, e.y))).collect();
-            towns.retain(|e| e.done && !e.kind.is_wall() && !matches!(e.kind, Kind::Dock | Kind::Tower) && heart[e.owner as usize].is_some());
+            towns.retain(|e| e.done && !e.kind.is_wall() && !matches!(e.kind, Kind::Dock | Kind::Tower | Kind::BombardTower) && heart[e.owner as usize].is_some());
             let far = |a: (i32, i32), b: (i32, i32)| (((a.0 - b.0) as f32).hypot((a.1 - b.1) as f32)) / FP as f32;
             for e in &towns {
                 let h = heart[e.owner as usize].unwrap();
@@ -551,7 +567,7 @@ impl View {
         let team = s.w.players[s.me as usize].team;
         let screen = Rect::new(-260.0 * z, -120.0 * z, sw + 520.0 * z, sh + 520.0 * z);
         let shown = |e: &Ent| e.inside == 0 && (s.reveal || s.w.sees(s.me, e) || !s.w.hostile(s.me, e.owner) || (e.kind.is_building() && e.seen >> team & 1 == 1));
-        self.walls.update(art, s.w, s.w.iter().filter(|e| (e.kind.is_wall() || e.kind == Kind::Tower) && shown(e)), dt);
+        self.walls.update(art, s.w, s.w.iter().filter(|e| (e.kind.is_wall() || matches!(e.kind, Kind::Tower | Kind::BombardTower)) && shown(e)), dt);
         for (i, p, key) in self.walls.list() {
             if self.light(map, p.x, p.y) > 0.02 && screen.contains(self.cam.flat(p.x, p.y)) { list.push((key, Thing::Wall(i))) }
         }
@@ -593,6 +609,10 @@ impl View {
                 if screen.contains(self.cam.flat(p.x, p.y)) { list.push((((p.x + p.y) * FP as f32) as i32 + (a.who != 0) as i32, Thing::Spent(i))) }
             }
         }
+        for (i, r) in s.w.relics.iter().enumerate().filter(|(_, r)| r.by == 0 && (s.reveal || r.seen >> team & 1 == 1)) {
+            if screen.contains(self.cam.flat(r.x as f32 / FP as f32, r.y as f32 / FP as f32)) { list.push((r.x + r.y, Thing::Relic(i))) }
+        }
+        if let Some((x, y)) = s.w.hill.filter(|h| self.light(map, h.0 as f32 / FP as f32, h.1 as f32 / FP as f32) > 0.02) { list.push((x + y, Thing::Monument)) }
         list.sort_unstable_by_key(|l| l.0);
         self.settle(art, s, &list, scale);
         // What lies on the ground but belongs to the interface, above shadows and below everything standing.
@@ -603,7 +623,7 @@ impl View {
 
         self.under(art, s, &list, scale);
         let above = |p: Vec2, high: f32| self.cam.project(map, p.x, p.y) - vec2(0.0, high * UP * scale);
-        for c in self.fray.crashes.iter().filter(|c| screen.contains(self.cam.flat(c.at.x, c.at.y))) {
+        for c in self.fray.crashes.iter().filter(|c| c.born <= now && screen.contains(self.cam.flat(c.at.x, c.at.y))) {
             let light = self.light(map, c.at.x, c.at.y);
             if light < 0.6 { continue }
             if c.on == Matter::Earth { fray::scar(art, above(c.at, 0.0), now - c.born, z, light) }
@@ -623,7 +643,7 @@ impl View {
                 let q = [(-size, -size), (size, -size), (size, size), (-size, size)].map(|(a, b)| self.cam.project(map, p.x + a, p.y + b));
                 for i in 0..4 { art.line(q[i], q[(i + 1) % 4], 2.0, c) }
             } else if e.kind.is_ship() {
-                self.ship(art, e, self.cam.project(map, p.x, p.y), scale, 1.0).ring(art, if z > 0.42 { 1.8 } else { 1.2 }, c);
+                self.ship(art, s.w, e, self.cam.project(map, p.x, p.y), scale, 1.0).ring(art, if z > 0.42 { 1.8 } else { 1.2 }, c);
             } else {
                 art.ring(self.cam.project(map, p.x, p.y), TW * z * units::body(e.kind) as f32 / FP as f32 * 0.7, if z > 0.42 { 1.8 } else { 1.2 }, c);
             }
@@ -639,7 +659,12 @@ impl View {
         for &(_, thing) in &list {
             art.snow = self.snow_on(s, thing);
             match thing {
-                Thing::Res(t) => self.draw_res(art, s.w, t, scale),
+                Thing::Res(t) => self.draw_res(art, s.w, t, scale, if s.lit.contains(&Some(t)) { 1.45 } else { 1.0 }),
+                Thing::Relic(_) | Thing::Monument => if let Some((spr, p, k)) = landmark(art, s.w, thing) {
+                    let (at, light) = (self.cam.project(map, p.x, p.y), self.light(map, p.x, p.y).max(0.35));
+                    if thing != Thing::Monument { art.ring(at, 30.0 * z, 2.2, Color { a: 0.75 + 0.2 * (self.time as f32 * 2.4).sin(), ..crate::ui::GOLD_C }) }
+                    if art.plot(spr).is_some() { art.block(spr, at, scale * k, WHITE, light, 0.0, Part::Whole) } else { art.stand(spr, at, scale * k, false, WHITE, light, ground_kind(map, p.x, p.y)) }
+                },
                 Thing::Rock(t) => self.relief.draw(art, map, t, scale, |p| self.cam.project(map, p.x, p.y), |p| self.dimmed(map, p), self.pixels[t * 4 + SNOW as usize] as f32 / 255.0),
                 Thing::Deco(t) => { let (spr, p, k) = self.deco_pose(art, map, t); let (x, y) = map.xy(t); if map.terrain[t] >= WATER { self.plant(t, spr, p, scale * k, |a| a.draw(art)); continue } set(art, spr, p, scale * k, self.fog[t] * self.deco[t].unwrap().light, ground_kind(map, x as f32, y as f32)) }
                 Thing::Crop(id, i) => {
@@ -657,6 +682,7 @@ impl View {
                 Thing::Ent(id) => {
                     let e = s.w.get(id).unwrap();
                     self.draw_ent(art, s, e, scale);
+                    if e.kind == Kind::Monk && s.w.carries(id) { let p = self.motion.at(e); art.icon(art.get("relic"), { let (c, k) = (self.cam.project(map, p.x, p.y), 30.0 * z.max(0.6)); Rect::new(c.x - k / 2.0, c.y - 56.0 * z - k, k, k) }, WHITE, 1.0) }
                     if !e.kind.is_building() && self.relief.hides(self.motion.at(e)) {
                         let ((spr, k), p) = (self.pose(art, s, e), self.motion.at(e));
                         behind.push((art.bounds(spr, self.cam.project(map, p.x, p.y), scale * k, false), spr, tint(e.owner)));
@@ -700,11 +726,12 @@ impl View {
                     let p = self.cam.project(map, b.x, b.y);
                     if light < 0.6 { continue }
                     if let Some((kind, dir)) = b.ship {
-                        let k = 1.0 - ((b.until - now) / 5.0) as f32;
-                        let color = Color { a: (1.6 - k * 1.6).min(1.0), ..b.team };
-                        water::Ship { kind, id: 0, spr: art.ships[sheet(kind)][dir as usize], dir, at: p, scale, color, light }.sink(art, k, vec2(b.x, b.y));
+                        let (k, q) = (((now - b.born) / water::SINKS) as f32, vec2(b.x, b.y));
+                        water::wreck(art, b.seed(), p, scale, (now - b.born) as f32, now, light);
+                        let color = Color { a: (1.6 - k * 1.6).clamp(0.0, 1.0), ..b.team };
+                        if k < 1.0 { water::Ship { harm: 1.0, kind, id: b.seed(), spr: art.ships[sheet(kind)][dir as usize], dir, at: p, scale, color, light }.sink(art, k, q) }
                         // Barrels of powder go up whatever set them off.
-                        if kind == Kind::DemoShip { fire::blast(art, b.seed(), p, z, (now - b.born) as f32, now, light) }
+                        if b.charge { fire::blast(art, b.seed(), p, z, (now - b.born) as f32, now, light) }
                         continue;
                     }
                     if b.rubble > 0.0 {
@@ -728,10 +755,12 @@ impl View {
                         let (spr, d, k) = b.lying(art, name, dir, now);
                         let kind = ground_kind(map, d.x, d.y);
                         let p = self.cam.project(map, d.x, d.y);
+                        let p = if art.units[name].len(Clip::Carcass) > 1 { centred(art, spr, p, scale * k) } else { p };
                         // The dead lie in the shade of the living, so that these stand out.
                         let shade = 0.92 - 0.10 * (((now - b.born) as f32 - 0.6) / 2.0).clamp(0.0, 1.0);
                         art.stand(spr, p, scale * k, false, Color { a, ..b.team }, light * shade, kind);
-                        if fine { fray::thud(art, b.seed(), p, (now - b.born) as f32, art.frame(spr).w > 95.0, z, light, kind) }
+                        if b.charge { fire::blast(art, b.seed(), p, z, (now - b.born) as f32, now, light) }
+                        if fine && art.units[name].len(Clip::Carcass) == 1 { fray::thud(art, b.seed(), p, (now - b.born) as f32, art.frame(spr).w > 95.0, z, light, kind) }
                     }
                 }
             }
@@ -744,6 +773,7 @@ impl View {
             match thing {
                 Thing::Ent(id) => {
                     let e = s.w.get(id).unwrap();
+                    if e.kind.is_ship() { let q = self.motion.at(e); self.ship(art, s.w, e, self.cam.project(map, q.x, q.y), scale, self.light(map, q.x, q.y)).smoke(art, now); continue }
                     let Some((spr, foot, k, size)) = self.burning(art, s, e, scale) else { continue };
                     let light = self.light(map, e.x as f32 / FP as f32, e.y as f32 / FP as f32);
                     fire::smoke(art, id, spr, foot, k, size, fire::harm(e.hp, s.w.stat(e).hp), now, light);
@@ -763,11 +793,11 @@ impl View {
         for c in &self.fray.clashes { fray::draw_clash(art, c, z) }
         if z > 0.42 {
             for h in self.fray.hits.iter().take(if art.low() { 16 } else { 40 }) {
-                let c = fray::Clash { at: above(h.at, h.high), way: h.way, age: (now - h.born) as f32 * TICKS_PER_SEC as f32, no: h.no, on: h.on, light: self.light(map, h.at.x, h.at.y), size: 0.62 };
+                let c = fray::Clash { at: above(h.at, h.high), way: h.way, age: (now - h.born) as f32 * TICKS_PER_SEC as f32, no: h.no, on: h.on, light: self.light(map, h.at.x, h.at.y), size: if h.on == Matter::Water { 1.0 } else { 0.62 } };
                 if c.light > 0.6 && screen.contains(c.at) { fray::draw_clash(art, &c, z) }
             }
         }
-        for c in self.fray.crashes.iter().filter(|c| screen.contains(self.cam.flat(c.at.x, c.at.y))) {
+        for c in self.fray.crashes.iter().filter(|c| c.born <= now && screen.contains(self.cam.flat(c.at.x, c.at.y))) {
             let light = self.light(map, c.at.x, c.at.y);
             if light > 0.6 { fray::draw_crash(art, c, now, z, light, ground_kind(map, c.at.x, c.at.y), false, above) }
         }
@@ -775,16 +805,17 @@ impl View {
         self.snowfall(art, map);
         self.draw_signs(art, s);
 
+        let mut taken = vec![];
         if let Some((kind, spots)) = s.ghost.as_ref().filter(|g| g.0.is_wall()) {
             // The tiles say what is free; the picture on top, what will stand there.
             let tiles: Vec<(i32, i32)> = if kind.is_gate() { spots.iter().flat_map(|&(x, y)| gate_tiles(s.ghost_dir, x, y)).collect() } else { spots.clone() };
             let free = |x: i32, y: i32| if kind.is_gate() { s.w.gate_ground(s.me, *kind, x, y) } else { s.w.can_place(s.me, *kind, x, y) };
             for &(x, y) in &tiles {
                 let t = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(i, j)| self.cam.project(map, (x + i) as f32, (y + j) as f32));
-                art.poly(t, if free(x, y) { Color::new(0.3, 1.0, 0.4, 0.30) } else { Color::new(1.0, 0.2, 0.15, 0.48) });
+                art.poly(t, Color { a: if free(x, y) { 0.32 } else { taken.push(t); 0.48 }, ..hues::mark(if free(x, y) { 0 } else { 2 }) });
             }
             let ok = tiles.iter().all(|&(x, y)| free(x, y));
-            if kind.is_gate() { for (a, b) in walls::outline(&tiles) { art.line(self.cam.project(map, a.x, a.y), self.cam.project(map, b.x, b.y), 2.0, if ok { GREEN } else { RED }) } }
+            if kind.is_gate() { for (a, b) in walls::outline(&tiles) { art.line(self.cam.project(map, a.x, a.y), self.cam.project(map, b.x, b.y), 2.0, hues::mark(if ok { 0 } else { 2 })) } }
             // A line of wall leaves out the tiles that are taken.
             let spots: Vec<(i32, i32)> = if kind.is_gate() { spots.clone() } else { spots.iter().copied().filter(|&(x, y)| free(x, y)).collect() };
             self.walls.ghost(art, &Ground { cam: &self.cam, map }, s.w, s.me, *kind, s.ghost_dir, &spots, Color { a: 0.7, ..TEAM[s.me as usize % 8] }, if ok { 1.0 } else { 0.75 });
@@ -796,10 +827,10 @@ impl View {
                 for (a, b) in (0..size).flat_map(|b| (0..size).map(move |a| (a, b))) {
                     let free = ok || (*kind != Kind::Dock && map.inside(x + a, y + b) && s.w.can_place(s.me, Kind::Palisade, x + a, y + b));
                     let t = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(i, j)| self.cam.project(map, (x + a + i) as f32, (y + b + j) as f32));
-                    art.poly(t, if free { Color::new(0.3, 1.0, 0.4, 0.30) } else { Color::new(1.0, 0.2, 0.15, 0.48) });
+                    art.poly(t, Color { a: if free { 0.32 } else { taken.push(t); 0.48 }, ..hues::mark(if free { 0 } else { 2 }) });
                 }
                 let q = [(0, 0), (size, 0), (size, size), (0, size)].map(|(a, b)| self.cam.project(map, (x + a) as f32, (y + b) as f32));
-                for i in 0..4 { art.line(q[i], q[(i + 1) % 4], 2.0, if ok { GREEN } else { RED }) }
+                for i in 0..4 { art.line(q[i], q[(i + 1) % 4], 2.0, hues::mark(if ok { 0 } else { 2 })) }
                 if *kind == Kind::Farm {
                     for (a, b) in (0..5).flat_map(|b| (0..5).map(move |a| (a, b))) { art.put(art.crops[0], self.cam.project(map, x as f32 + 0.3 + a as f32 * 0.6, y as f32 + 0.3 + b as f32 * 0.6), scale * 0.8, false, Color { a: 0.6, ..WHITE }, if ok { 1.0 } else { 0.6 }) }
                 } else {
@@ -810,6 +841,7 @@ impl View {
                 }
             }
         }
+        for t in taken { cross(art, t) }
         for p in &self.pings {
             let at = self.cam.project(map, p.x, p.y);
             let Some(icon) = p.icon else {
@@ -846,6 +878,7 @@ impl View {
                 let spr = facade(art, w, e);
                 vec![(spr, vec2(e.x as f32, e.y as f32) / FP as f32, art.fit(spr, BASE[e.kind as usize].size as f32))]
             }
+            Thing::Relic(_) | Thing::Monument => landmark(art, w, thing).filter(|p| art.plot(p.0).is_some()).into_iter().collect(),
             Thing::Prop(id, i) => prop(&w.map, w.get(id).unwrap(), i).map(|(n, p)| (art.get(n), p, SMALL)).filter(|p| art.plot(p.0).is_some()).into_iter().collect(),
             Thing::Body(i) if self.bodies[i].rubble > 0.0 && self.light(&w.map, self.bodies[i].x, self.bodies[i].y) >= 0.6 => { let b = &self.bodies[i]; fire::heap(b.seed(), b.rubble).into_iter().map(|(n, o, k, _)| (art.get(n), vec2(b.x, b.y) + o, k)).filter(|p| art.plot(p.0).is_some()).collect() }
             Thing::Tuft(id, i) => tuft(&w.map, w.get(id).unwrap(), i).map(|(n, p, k)| (art.get(n), p, k)).filter(|p| art.plot(p.0).is_some()).into_iter().collect(),
@@ -922,6 +955,7 @@ impl View {
                 (art.get(d.name), vec2(x as f32 + d.dx, y as f32 + d.dy), d.k, false)
             }
             Thing::Prop(id, i) => { let (n, p) = prop(map, s.w.get(id).unwrap(), i)?; (art.get(n), p, 0.85, false) }
+            Thing::Relic(_) => { let (spr, p, k) = landmark(art, s.w, thing)?; (spr, p, k, false) }
             Thing::Grazing(id, i) => { let (spr, p, k) = self.grazing(art, s.w, s.w.get(id).unwrap(), i); (spr, p, k, false) }
             Thing::Ent(id) => {
                 let e = s.w.get(id).unwrap();
@@ -1057,6 +1091,11 @@ impl View {
                 if r > 0.0 { ring(art, vec2(e.x as f32, e.y as f32) / FP as f32, r, Color { a: 0.65, ..tint(e.owner) }) }
             }
         }
+        // Who stands in here holds the hill.
+        if let Some((x, y)) = s.w.hill.filter(|_| list.iter().any(|l| l.1 == Thing::Monument)) {
+            let c = s.w.clocks.first().and_then(|c| s.w.players.iter().position(|p| p.team == c.team)).map_or(WHITE, |p| TEAM[p % 8]);
+            ring(art, vec2(x as f32, y as f32) / FP as f32, sim::victory::HILL_REACH as f32 / FP as f32, Color { a: 0.8, ..c });
+        }
         if let Some((kind, spots)) = &s.ghost {
             let (r, half) = (s.w.players[s.me as usize].stats[*kind as usize].range as f32 / 10.0, BASE[*kind as usize].size as f32 / 2.0);
             if r > 0.0 { for &(x, y) in spots { ring(art, vec2(x as f32, y as f32) + half, r, Color::new(1.0, 1.0, 0.92, 0.8)) } }
@@ -1159,12 +1198,12 @@ impl View {
         Some((spr, self.cam.project(m, px + sink, py + sink), k, salt % 2 == 1 && r == R_FISH))
     }
 
-    fn draw_res(&self, art: &mut Art, w: &World, t: usize, scale: f32) {
+    fn draw_res(&self, art: &mut Art, w: &World, t: usize, scale: f32, glow: f32) {
         let (m, r) = (&w.map, w.map.res[t]);
         let Some((spr, p, k, flip)) = self.res_pose(art, w, t) else { return };
         let (x, y) = m.xy(t);
-        if r == R_FISH { self.shoal(t, spr, p, scale * k, flip, |a| a.draw(art)); return }
-        if matches!(r, R_GOLD | R_STONE) { art.block(spr, p, scale * k, WHITE, self.fog[t].max(0.02), 0.0, Part::Whole) } else { art.stand(spr, p, scale * k, flip, WHITE, self.fog[t].max(0.02), ground_kind(m, x as f32, y as f32)) }
+        if r == R_FISH { self.shoal(m, t, p, scale, glow).leap(art, spr); return }
+        if matches!(r, R_GOLD | R_STONE) { art.block(spr, p, scale * k, WHITE, self.fog[t].max(0.02) * glow, 0.0, Part::Whole) } else { art.stand(spr, p, scale * k, flip, WHITE, self.fog[t].max(0.02) * glow, ground_kind(m, x as f32, y as f32)) }
         if m.deep[t] && matches!(r, R_GOLD | R_STONE) { art.ring(p, 30.0 * self.cam.zoom, 2.0, Color::new(1.0, 0.8, 0.3, 0.7)) }
     }
 
@@ -1184,12 +1223,8 @@ impl View {
         then(&water::Afloat { spr, at, scale: k, flip: false, color: WHITE, light, lean, charred: 0.0, cuts: 2, line: &|x| Some(at.y - (sink - 3.0 * (1.0 - (x / half).powi(2)).max(0.0)) * k) });
     }
 
-    /// Fish break the surface together and fall back.
-    fn shoal(&self, t: usize, spr: Spr, p: Vec2, k: f32, flip: bool, then: impl FnOnce(&water::Afloat)) {
-        let own = self.time as f32 * 1.5 + t as f32 * 0.61;
-        let up = own.sin().max(-0.4);
-        let at = p + vec2((own * 0.5).sin() * 5.0, 36.0 - 14.0 * up) * k;
-        then(&water::Afloat { spr, at, scale: k, flip, color: WHITE, light: 0.78 * self.fog[t].max(0.02), lean: 0.0, charred: 0.0, cuts: 2, line: &|_| Some(p.y) });
+    fn shoal(&self, m: &Map, t: usize, at: Vec2, scale: f32, glow: f32) -> water::Shoal {
+        water::Shoal { id: t as u32, sort: m.species(t), at, scale, left: (m.amount[t] as f32 / m.fill(t) as f32).min(1.0), light: self.fog[t].max(0.02) * glow, time: self.time }
     }
 
     /// Sprite, middle of the plan, scale and width of a building that can burn.
@@ -1217,7 +1252,7 @@ impl View {
                         let speed = self.wakes.note(id, pos, self.time);
                         let p = self.cam.project(map, pos.x, pos.y);
                         self.wakes.draw(art, id, pos, self.time, light, |q| self.cam.project(map, q.x, q.y));
-                        self.ship(art, e, p, scale, light).under(art, self.time, speed, pos, sea);
+                        self.ship(art, s.w, e, p, scale, light).under(art, self.time, speed, pos, sea);
                     } else if wading(map, pos) && !e.kind.is_building() {
                         let (spr, k) = self.pose(art, s, e);
                         let (p, r) = (self.cam.project(map, pos.x, pos.y), units::body(e.kind) as f32 / FP as f32 * 62.0 * scale);
@@ -1241,10 +1276,11 @@ impl View {
                     water::around(art, p - vec2(0.0, up * k), vec2(r * k, 0.0), vec2(0.0, r * k * 0.5), vec2(x as f32 + d.dx, y as f32 + d.dy), 0.0, self.fog[t], if d.name == "reeds" { 0.7 } else { 0.5 });
                 }
                 Thing::Res(t) if map.res[t] == R_FISH => {
-                    let Some((_, p, k, _)) = self.res_pose(art, s.w, t) else { continue };
-                    let (x, y) = map.xy(t);
-                    let r = 40.0 * k * scale;
-                    water::around(art, p, vec2(r, 0.0), vec2(0.0, r * 0.5), vec2(x as f32, y as f32), 0.2, self.fog[t], 0.45);
+                    let Some((_, p, ..)) = self.res_pose(art, s.w, t) else { continue };
+                    // Broken water shows from afar where they are.
+                    let ((x, y), r) = (map.xy(t), 34.0 * scale);
+                    water::around(art, p, vec2(r, 0.0), vec2(0.0, r * 0.5), vec2(x as f32, y as f32), 0.25, self.fog[t], 0.5);
+                    self.shoal(map, t, p, scale, if s.lit.contains(&Some(t)) { 1.45 } else { 1.0 }).swim(art);
                 }
                 _ => {}
             }
@@ -1272,7 +1308,7 @@ impl View {
                 art.block(spr, p, k, color, light, harm, match e.kind { Kind::Dock if e.done => Part::Wet, Kind::Pasture if e.done => Part::Back, _ => Part::Whole });
                 let built = e.work as f32 / e.need.max(1) as f32;
                 // First the ground is laid out.
-                if !e.done && built > 0.08 && (!e.kind.is_wall() || e.kind == Kind::Tower) {
+                if !e.done && built > 0.08 && (!e.kind.is_wall() || matches!(e.kind, Kind::Tower | Kind::BombardTower)) {
                     let whole = front(art, s.w, e.kind, e.owner, e.x, e.y);
                     art.rising(whole, p, scale * art.fit(whole, size as f32), color, light, (built - 0.08) / 0.92);
                 }
@@ -1283,9 +1319,10 @@ impl View {
             let (spr, k) = self.pose(art, s, e);
             let base = scale;
             let scale = scale * k;
+            let p = if e.carcass() { centred(art, spr, p, scale) } else { p };
             if e.kind.is_ship() {
                 let speed = self.wakes.note(e.id, pos, self.time);
-                self.ship(art, e, p, scale, light).draw(art, self.time, speed);
+                self.ship(art, s.w, e, p, scale, light).draw(art, self.time, speed);
             } else if wading(map, pos) { wader(spr, p, scale, base, color, light, |a| a.draw(art)) } else {
                 let ((shift, lean), kind) = (self.motion.poise(e), ground_kind(map, pos.x, pos.y));
                 let (feet, face) = (pos + shift, vec2(e.face.0 as f32, e.face.1 as f32) / 1024.0);
@@ -1293,7 +1330,7 @@ impl View {
                 let fine = z > 0.42 && screen.contains(p);
                 let (rider, speed) = (BASE[e.kind as usize].class & class::CAV != 0, self.motion.speed(e));
                 if fine && !art.low() && rider && speed > 0.8 && self.fray.room(Sort::Hooves, e.id) { fray::hooves(art, e.id, self.time, speed, z, light, kind, |back, side| on(feet - face * back + face.perp() * side, 0.0)) }
-                art.stand_charred(spr, on(feet, 0.0), scale, false, color, light, kind, 0.0, lean);
+                art.stand_charred(spr, if e.carcass() { p } else { on(feet, 0.0) }, scale, false, color, light, kind, 0.0, lean);
                 if fine && e.anim == Anim::Fight && e.kind.is_military() && st.range == 0 {
                     let b = Blow::of(s.w, e, s.alpha);
                     let (t, no) = if b.left < 2.0 { (-b.left, b.no.wrapping_add((b.since + b.left).round() as u32)) } else { (b.since, b.no) };
@@ -1313,9 +1350,15 @@ impl View {
             // Workers crowd on one spot; their outlines would add up to a solid block. Neighbours are drawn in succession.
             let b = art.bounds(spr, p, scale, false);
             if !self.painted.iter().rev().take(12).any(|q| q.0.center().distance_squared(b.center()) < 60.0 * z * z) { self.painted.push((b, spr, color)) }
+            if e.kind.is_livestock() && e.owner != NOBODY && !e.carcass() {
+                // Shepherds mark the fleece with dye, and a ring spreads when an animal is found or stolen.
+                let back = p - vec2(0.0, b.h * 0.62);
+                art.puff(back, 12.0 * scale, 8.0 * scale, Color { r: color.r * light, g: color.g * light, b: color.b * light, a: 0.8 }, 1.0);
+                if let Some(t) = self.motion.claimed(e, self.time) { art.ring(p, (12.0 + 26.0 * t) * z, 2.5, Color { a: 1.0 - t, ..color }) }
+            }
             bounds = if e.kind.is_ship() { Rect { h: p.y + 26.0 * scale - b.y, ..b } } else {
-                // From the standing figure, so that health bars and clicks do not follow every swing of a weapon.
-                art.bounds(art.units[look(s.w, e)].at(self.motion.dir(e), Clip::Idle, 0), p, scale, false)
+                // From the standing figure, so that health bars and clicks do not follow every swing of a weapon. What lies is clicked where it lies.
+                if e.carcass() { b } else { art.bounds(art.units[look(s.w, e)].at(self.motion.dir(e), Clip::Idle, 0), p, scale, false) }
             };
             if e.capture && e.owner == s.me { art.ring(p, 15.0 * z, 1.5, Color::new(1.0, 0.6, 0.1, 0.9)) }
         }
@@ -1362,9 +1405,9 @@ impl View {
         }
     }
 
-    fn ship(&self, art: &Art, e: &Ent, at: Vec2, scale: f32, light: f32) -> water::Ship {
+    fn ship(&self, art: &Art, w: &World, e: &Ent, at: Vec2, scale: f32, light: f32) -> water::Ship {
         let dir = self.motion.dir(e);
-        water::Ship { kind: e.kind, id: e.id, spr: art.ships[sheet(e.kind)][dir as usize], dir, at, scale, color: tint(e.owner), light }
+        water::Ship { harm: fire::harm(e.hp, w.stat(e).hp), kind: e.kind, id: e.id, spr: art.ships[sheet(e.kind)][dir as usize], dir, at, scale, color: tint(e.owner), light }
     }
 
     /// Sprite and size for what a unit is doing.
@@ -1415,11 +1458,14 @@ impl View {
     }
 }
 
+/// Crosses out a tile that is taken, so that the colour is not all there is to see.
+fn cross(art: &mut Art, t: [Vec2; 4]) { for i in 0..2 { for (w, c) in [(3.5, Color::new(0.0, 0.0, 0.0, 0.6)), (2.0, hues::mark(2))] { art.line(t[i].lerp(t[i + 2], 0.25), t[i].lerp(t[i + 2], 0.75), w, c) } } }
+
 pub fn bar(art: &mut Art, x: f32, y: f32, w: f32, k: f32, c: Option<Color>) { strip(art, x, y, w, 4.0, 1.0, k, c) }
 fn strip(art: &mut Art, x: f32, y: f32, w: f32, h: f32, edge: f32, k: f32, c: Option<Color>) {
     let k = k.clamp(0.0, 1.0);
     art.rect(x - edge, y - edge, w + 2.0 * edge, h + 2.0 * edge, Color::new(0.0, 0.0, 0.0, 0.75));
-    let c = c.unwrap_or(if k > 0.6 { Color::new(0.25, 0.85, 0.3, 1.0) } else if k > 0.3 { Color::new(0.95, 0.75, 0.2, 1.0) } else { Color::new(0.95, 0.25, 0.2, 1.0) });
+    let c = c.unwrap_or_else(|| hues::mark(if k > 0.6 { 0 } else if k > 0.3 { 1 } else { 2 }));
     art.rect(x, y, w * k, h, c);
 }
 
@@ -1473,6 +1519,8 @@ impl Mini {
                     if w.map.inside(tx, ty) { let i = w.map.idx(tx, ty) * 4; self.bytes[i..i + 3].copy_from_slice(&[(k.r * 255.0) as u8, (k.g * 255.0) as u8, (k.b * 255.0) as u8]) }
                 } }
             }
+            let gold = w.relics.iter().filter(|r| r.by == 0 && (reveal || r.seen >> team & 1 == 1)).map(|r| (r.x, r.y)).chain(w.hill.filter(|h| reveal || vis[w.map.tile_at(h.0, h.1)] > 0));
+            for (x, y) in gold { for (a, b) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] { if w.map.inside(x / FP + a, y / FP + b) { let i = w.map.idx(x / FP + a, y / FP + b) * 4; self.bytes[i..i + 3].copy_from_slice(&[255, 236, 140]) } } }
             match &self.tex {
                 Some(t) => t.update_from_bytes(n as u32, n as u32, &self.bytes),
                 None => self.tex = Some(Texture2D::from_rgba8(n as u16, n as u16, &self.bytes)),
@@ -1486,14 +1534,13 @@ impl Mini {
     }
 }
 
-/// Finds the thing under the cursor: units first, then whatever building or resource stands there.
-pub fn under(v: &View, w: &World, me: u8, mouse: Vec2) -> (u32, Option<usize>) {
-    let mut best: Option<u32> = None;
-    for (r, id) in v.boxes.iter().rev() {
-        if !r.contains(mouse) { continue }
-        let Some(e) = w.get(*id) else { continue };
-        if !e.kind.is_building() { best = Some(*id); break }
-    }
+/// Finds the thing under the cursor: units first, then whatever building or resource stands there. Where several overlap, the
+/// one whose middle is nearest; for `workers`, the animal they crowd around before any of them.
+pub fn under(v: &View, w: &World, me: u8, mouse: Vec2, workers: bool) -> (u32, Option<usize>) {
+    let best = v.boxes.iter().filter(|b| b.0.contains(mouse)).filter_map(|(r, id)| {
+        let e = w.get(*id).filter(|e| !e.kind.is_building())?;
+        Some((!(workers && e.carcass()), (mouse - r.center()).length() / r.w.max(r.h), *id))
+    }).min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).map(|x| x.2);
     if let Some(id) = best { return (id, None) }
     let g = v.cam.pick(&w.map, mouse);
     let t = w.map.idx(g.x as i32, g.y as i32);
@@ -1651,7 +1698,7 @@ mod tests {
     }
     #[test]
     fn a_building_has_two_different_props_and_no_weeds_in_them() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let c = w.map.n / 2;
         for (x, y) in (-6..6).flat_map(|y| (-6..6).map(move |x| (c + x, c + y))) { let t = w.map.idx(x, y); (w.map.terrain[t], w.map.res[t]) = (GRASS, R_NONE) }
         let first = w.add_building(0, Kind::Barracks, c, c, true);
@@ -1665,7 +1712,7 @@ mod tests {
     }
     #[test]
     fn fields_differ_and_stay_inside_their_farm() {
-        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let mut w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let mut seen = HashSet::new();
         for i in 0..12 {
             let id = w.add_building(0, Kind::Farm, 10 + i * 4, 10, true);
@@ -1686,7 +1733,7 @@ mod tests {
     }
     #[test]
     fn ground_is_level_under_buildings_only() {
-        let w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
+        let w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 1, pop: 50, seats: (0..2).map(|i| Seat { civ: 0, team: i, ai: 0, boost: 0 }).collect() });
         let (m, row) = (&w.map, w.map.n as usize + 1);
         let i = (0..m.height.len()).find(|i| i % row + 6 < row && i / row + 6 < row && m.height[*i] != m.height[i + 3]).unwrap();
         let (x, y) = (i % row, i / row);

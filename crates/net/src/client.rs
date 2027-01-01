@@ -40,8 +40,14 @@ pub struct Client {
     salt: Option<(Salt, Key, Instant)>,
     /// A key being made from the password.
     making: Option<Receiver<Key>>,
+    /// A page of the best players, the place it begins at, how many there are, and one's own place.
     pub top: Vec<Best>,
+    pub top_from: u32,
+    pub top_all: u32,
+    pub top_mine: u32,
     top_asked: Option<Instant>,
+    /// Ranked matches that can be watched.
+    pub matches: Vec<Running>,
     cookie: u64,
     token: u64,
     start: Instant,
@@ -92,7 +98,7 @@ impl Client {
         sock.set_nonblocking(true)?;
         let now = Instant::now();
         Ok(Client {
-            sock, server: addr, secret, session: random(), name: name.chars().take(20).collect(), address: account::address(server).unwrap_or_else(|| server.into()), gate: false, door: Door::Open, refused: String::new(), login: None, salt: None, making: None, top: vec![], top_asked: None, cookie: 0, token: 0, start: now, last_send: None, last_heard: now,
+            sock, server: addr, secret, session: random(), name: name.chars().take(20).collect(), address: account::address(server).unwrap_or_else(|| server.into()), gate: false, door: Door::Open, refused: String::new(), login: None, salt: None, making: None, top: vec![], top_from: 0, top_all: 0, top_mine: 0, top_asked: None, matches: vec![], cookie: 0, token: 0, start: now, last_send: None, last_heard: now,
             reqs: VecDeque::new(), next_req: 1, seen: 0, room: None, rating: 1000, waiting: 0, error: String::new(), cmds: VecDeque::new(), next_cmd: 1,
             entries: vec![], turns: 0, playout: Playout::default(), held: false, hash: (0, 0), winner: None, online: 0, desync: false, rtt_ms: 0.0,
             traffic: (0, 0), chaos: Chaos::default(), dice: secret | 1, held_in: vec![], held_out: vec![],
@@ -119,6 +125,8 @@ impl Client {
         self.next_req += 1;
         self.last_send = None;
     }
+    /// Turns the list of the best players to the page that begins with this place.
+    pub fn page(&mut self, from: u32) { (self.top_from, self.top_asked, self.last_send) = (from, None, None) }
     pub fn command(&mut self, c: Command) {
         self.cmds.push_back((self.next_cmd, c));
         self.next_cmd += 1;
@@ -200,7 +208,8 @@ impl Client {
         let mut out = vec![];
         if self.room.is_none() && self.top_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(if self.top.is_empty() { 2 } else { 20 })) {
             self.top_asked = Some(Instant::now());
-            out.push(ToServer::Top { token: self.token });
+            out.push(ToServer::Top { token: self.token, from: self.top_from });
+            out.push(ToServer::Matches { token: self.token });
         }
         if self.in_game() {
             let mut size = 60;
@@ -230,7 +239,9 @@ impl Client {
                 if !why.is_empty() { (self.login, self.salt, self.making, self.refused) = (None, None, None, why) }
             }
             ToClient::Salt { salt, nonce } => if self.entering() && self.salt.is_none() { (self.salt, self.last_send) = (Some((salt, nonce, Instant::now())), None) },
-            ToClient::Top(t) => self.top = t,
+            // An answer about a page already turned over is late.
+            ToClient::Top { from, all, mine, list } => if from == self.top_from { (self.top_all, self.top_mine, self.top) = (all, mine, list) },
+            ToClient::Matches(m) => self.matches = m,
             ToClient::Info { .. } => {}
             ToClient::Reject(why) => { self.error = why; if self.token != 0 { self.token = 0 } }
             ToClient::Lobby { seq, ack, clock, rating, waiting, room, error } => {
@@ -239,7 +250,7 @@ impl Client {
                 self.time(clock);
                 while self.reqs.front().is_some_and(|r| r.0 <= ack) { self.reqs.pop_front(); }
                 // A new match (or none) means the old log is meaningless.
-                let game = |r: &Option<RoomView>| r.as_ref().and_then(|r| r.game.as_ref().map(|g| (r.code.clone(), g.seed)));
+                let game = |r: &Option<RoomView>| r.as_ref().and_then(|r| r.game.as_ref().map(|g| g.seed));
                 if game(&room) != game(&self.room) {
                     self.entries.clear();
                     self.turns = 0;

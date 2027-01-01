@@ -157,7 +157,6 @@ impl Nav {
 
     /// The tile nearest to (gx, gy) among those that can be reached from `start` without diagonal steps.
     pub fn closest(&mut self, m: &Map, start: usize, dom: u8, gx: i32, gy: i32) -> usize {
-        if self.areas.0 != m.version { self.areas = (m.version, vec![]) }
         // Somebody built over may be standing between two areas; what is reached from there holds for nobody else.
         let own = (!m.open(start, dom)).then(|| area(m, start, dom));
         let seen = own.as_ref().unwrap_or_else(|| self.known(m, start, dom));
@@ -176,7 +175,9 @@ impl Nav {
         best.1
     }
 
-    fn known(&mut self, m: &Map, start: usize, dom: u8) -> &Vec<bool> {
+    /// Everything connected to an open tile.
+    pub(crate) fn known(&mut self, m: &Map, start: usize, dom: u8) -> &Vec<bool> {
+        if self.areas.0 != m.version { self.areas = (m.version, vec![]) }
         let i = self.areas.1.iter().position(|a| a.0 == dom && a.1[start]).unwrap_or_else(|| {
             self.areas.1.push((dom, area(m, start, dom)));
             self.areas.1.len() - 1

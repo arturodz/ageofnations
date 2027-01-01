@@ -1,4 +1,4 @@
-"""The special units of the 24 later peoples, and the trade cart. Same skeletons, wardrobe parts and movements as units.py.
+"""The special units of the 24 later peoples, later units of everybody, and the trade cart. Same skeletons, wardrobe parts and movements as units.py.
 
   Blender -b -P specials.py -- OUT [NAME...]     plain sheets, OUT/NAME.png and NAME.txt, for art/kit/paint_units.py"""
 import sys, os
@@ -42,6 +42,18 @@ def tail_helm(col=STEEL, plume=None):
     def f(m, h, R, s, cover, J):
         cone_helm(col, "steel", plume, (col, "steel"), .17)(m, h, R, s, cover, J); m.turned(h + R @ V(.035, 0, .035) * s, R @ pitch(10), [(.09, .008), (.145, -.004), (.143, .006), (.09, .016)], col, "steel", 18)
     return f
+def eagle_head(m, h, R, s, cover, J):
+    """An eagle's head of white feathers; the face looks out of the open beak."""
+    cover(-.85, WHITE, "hair", 1.24, front=.40); p = at_head(h, R, s)
+    m.ball(p(.02, 0, .135), V(.125, .088, .075) * s, WHITE, "hair", R, 14, 9); m.tube([p(.10, 0, .150), p(.175, 0, .150), p(.235, 0, .115), p(.245, 0, .045)], [(.058, .050), (.042, .042), (.026, .030), (.004, .004)], (.72, .44, .08), "horn", side=R @ V(0, 1, 0), n=10)
+    m.tube([p(.06, 0, -.125), p(.13, 0, -.118), p(.175, 0, -.100)], [(.060, .018), (.040, .016), (.006, .005)], (.72, .44, .08), "horn", side=R @ V(0, 1, 0), n=8)
+    for k in (-1, 1): m.ball(p(.095, k * .066, .155), V(.020, .014, .018) * s, NIGHT, "horn", R, 7, 5)
+    for i, a in enumerate((-.7, -.35, 0, .35, .7)): d = R @ unit(V(-1, np.sin(a) * .7, .42)); o = p(-.06, np.sin(a) * .07, .15); m.tube([o, o + d * .12, o + d * .22, o + d * .28], [(.012, .008), (.034, .008), (.030, .007), (.004, .003)], (.16, .09, .05) if i % 2 else WHITE, "hair", side=R @ V(0, 1, 0), n=6)
+def nomad_hat(m, h, R, s, cover, J):
+    """A tall pointed cap of felt with a thick brim of fur."""
+    p = at_head(h, R, s); m.tube([p(0, 0, .05), p(-.005, 0, .13), p(-.02, 0, .22), p(-.05, 0, .29)], [(.095, .100), (.082, .086), (.045, .048), (.008, .008)], T, "wool", side=R @ V(0, 1, 0), n=14)
+    m.tube([p(.115 * np.cos(a) - .005, .108 * np.sin(a), .055 - .015 * np.cos(a)) for a in around], .046, (.15, .085, .04), "hair", n=9, cap=False)
+    m.tube([p(-.09, 0, .03), p(-.115, 0, -.05), p(-.115, 0, -.13)], [(.085, .035), (.085, .030), (.050, .012)], (.15, .085, .04), "hair", side=R @ V(0, 1, 0), n=10)
 
 # --- Arms and clothes ----------------------------------------------------------------------------------------------
 
@@ -72,6 +84,27 @@ def musket(m, at, W, J):
     m.tube([p(-.03, 0, .035), p(.95, 0, .035)], [.019, .015], IRON, "steel", n=9)
     for x in (.12, .38, .62): m.tube([p(x - .012, 0, .028), p(x + .012, 0, .028)], .027, GOLD, "gold", n=8)
     m.tube([p(.02, -.025, .03), p(.0, -.03, .10), p(.05, -.03, .115)], .008, IRON, "steel", n=5)
+def handgun(m, at, W, J):
+    """A short iron tube on a long pole, which goes back under the arm."""
+    p = lambda *q: at + W @ V(*q)
+    m.tube([p(-.66, 0, 0), p(-.1, 0, 0), p(.46, 0, 0)], [.020, .023, .027], WOODC, "wood", n=8)
+    m.tube([p(.34, 0, .012), p(.38, 0, .012), p(.60, 0, .012), p(.88, 0, .012), p(.89, 0, .012), p(.94, 0, .012)], [.044, .050, .044, .042, .056, .056], (.20, .20, .22), "steel", n=12)
+    for x in (.40, .62): m.tube([p(x - .018, 0, .010), p(x + .018, 0, .010)], .056, IRON, "steel", n=10)
+    m.ball(p(.935, 0, .012), .032, (.01, .01, .01), "wood", W, 8, 5)
+def glass_spear(m, at, W, J):
+    """A short spear whose broad wooden blade is edged with black glass."""
+    shaft(m, at, W, -.62, .72, .017); c = at + W @ V(.70, 0, 0); m.plate([(0, -.03), (.10, -.070), (.30, -.050), (.44, 0), (.30, .050), (.10, .070), (0, .03)], .030, (.34, .20, .09), "wood", c, W)
+    for k in (-1, 1):
+        for i in range(4): m.plate([(-.040, 0), (.040, 0), (.018, .034 * k), (-.022, .034 * k)], .014, (.03, .03, .035), "steel", c + W @ V(.10 + .078 * i, 0, k * (.066 - .010 * i)), W)
+def kontos(m, at, W, J):
+    """A lance for both hands, longer than any other, with a horse's tail under the blade; `draw` is how far it slides back."""
+    back = 1.35 + J["pose"]["draw"]; lance(4.3, back)(m, at, W, J); a = at + W @ V(4.21 - back, 0, 0); d = W[:, 0]; side = unit(V(-.35, .15 * J["pose"]["sway"], -1)); m.tube([a, a + side * .10, a + side * .24 - d * .03, a + side * .36 - d * .06], [.020, .045, .038, .006], T, "hair", n=8)
+def feather_shield(face, r=.28, rim=(.55, .42, .20), fringe=(WHITE, (.16, .09, .05))):
+    """A round shield with long feathers hanging from its lower rim."""
+    def f(m, at, J):
+        round_shield(face, r, rim)(m, at, J); n = unit(J["C"] @ V(.55, .83, .05)); x = unit(np.cross(V(0, 0, 1), n)); up = np.cross(n, x)
+        for i, a in enumerate(np.linspace(-.95, .95, 7)): o = at + n * .045 + (x * np.sin(a) - up * np.cos(a)) * r * .92; d = unit(-up + x * .30 * np.sin(a)); m.tube([o, o + d * .09, o + d * .18, o + d * .23], [(.016, .006), (.034, .006), (.030, .006), (.005, .003)], fringe[i % 2], "hair", side=x, n=6)
+    return f
 def club(m, at, W, J):
     """A flat club edged with black glass."""
     m.tube([at + W @ V(-.12, 0, 0), at + W @ V(.12, 0, 0)], .020, WOODC, "wood", n=7); m.box(at + W @ V(.38, 0, 0), (.54, .030, .095), (.34, .20, .09), "wood", W)
@@ -118,7 +151,18 @@ def crosses(m, J):
 def skull(col, lo=.05, front=.28): return lambda m, h, R, s, cover, J: cover(lo, col, "steel", 1.18, front=front)
 
 BLACK = (.07, .07, .08)
+PLUMES = lambda i, j: (.17, .10, .055) if (int(i * 8) + int(j * 9)) % 3 == 0 else (.64, .58, .47)
+def powder(m, J): m.tube([J["chest"] + J["C"] @ V(*q) for q in ((-.14, .13, .17), (-.02, .12, .215), (.12 + J["pad"], .05, .10), (.14 + J["pad"], -.08, -.12), (.03, -.19, -.28))], (.013, .024), DARK, "leather", n=6); m.ball(J["chest"] + J["C"] @ V(.02, -.21 - J["pad"], -.33), V(.075, .045, .085), BROWN, "leather", J["C"], 10, 7)
 WEAR.update({
+    "hand_cannoneer": dict(top=T, topmat="cloth", sleeve=(.45, .36, .23), skirt=(.46, T, "cloth", .185), belt=DARK, legs=(.38, .31, .21), hat=[coif((.45, .38, .27), "cloth"), kettle], beard=.6, bulk=1.06, pad=.024, extra=[powder], tool=handgun),
+    "eagle_warrior": dict(top=PLUMES, topmat="hair", sleeve=PLUMES, sleevemat="hair", cuff=.9, skirt=(.60, T, "cloth", .160), belt=(.62, .40, .10), pouch=False, legs=EARTH, greaves="skin", barefoot=True, hat=[eagle_head], hair=NIGHT, skin=EARTH, extra=[sash, cape(lambda i, j: (.16, .09, .05) if i > .74 or .40 < i < .52 else WHITE, .62, "hair", .24)], tool=glass_spear, off=feather_shield(lambda j: T if int(j * 4) % 2 == 0 else (.64, .58, .47))),
+    "steppe_lancer": dict(top=(.36, .34, .31), topmat="scale", sleeve=T, skirt=(.46, T, "cloth", .185), belt=DARK, legs=(.24, .15, .08), hat=[nomad_hat], skin=(.46, .27, .15), hair=NIGHT, beard=.7, pad=.012, extra=[sash], tool=kontos),
+    "camel_archer": dict(top=WHITE, sleeve=WHITE, cuff=.8, skirt=(.34, WHITE, "cloth", .185), flare=.34, belt=DARK, pouch=False, legs=LINEN, hat=[turban(T)], beard=1, skin=(.38, .21, .12), extra=[quiver, sash, ring_(T, "cloth", .045, (.12, .16), .18)], off=bow(.60, (.30, .15, .06))),
+    "driver": dict(top=LINEN, sleeve=LINEN, cuff=.4, skirt=(1.34, T, "cloth", .160), flare=.10, belt=DARK, pouch=False, legs=LINEN, barefoot=True, hat=[turban(T)], skin=(.32, .18, .10), beard=.6),
+    "elephant_warrior": dict(top=(.30, .17, .09), topmat="scale", sleeve=T, skirt=(.56, T, "cloth", .175), belt=DARK, legs=LINEN, barefoot=True, hat=[coif(IRON), skull(STEEL)], beard=1.2, skin=(.32, .18, .10), pad=.012, tool=lance(2.3, .95)),
+    "elephant_bowman": dict(top=(.46, .38, .25), sleeve=EARTH, sleevemat="skin", cuff=.2, skirt=(.50, T, "cloth", .165), belt=(.45, .28, .08), pouch=False, legs=LINEN, barefoot=True, hat=[turban(WHITE)], beard=.8, hair=NIGHT, skin=(.32, .18, .10), extra=[quiver, sash], off=bow(.62, BAMBOO)),
+    "engineer": dict(top=T, sleeve=LINEN, cuff=.6, skirt=(.56, T, "cloth", .165), belt=DARK, legs=WOOLB, hat=[coif((.45, .38, .27), "cloth")], beard=.9),
+    "gunner": dict(top=T, topmat="cloth", sleeve=T, skirt=(.56, T, "cloth", .175), belt=DARK, legs=(.38, .31, .21), hat=[coif((.45, .38, .27), "cloth"), kettle], beard=.8, pad=.014),
     "brother_knight": dict(top=T, sleeve=IRON, sleevemat="mail", cuff=.9, greaves="mail", legs=IRON, boots=IRON, glove=IRON, skirt=(.30, T, "cloth", .18), flare=.24, belt=DARK, pouch=False, hairy=False, hat=[great_helm], bulk=1.20, pad=.02, extra=[cape(WHITE, .98, width=.23)], tool=lambda m, a, W, J: sword(m, a, W, J, .86, .036), off=board(HEATER, WHITE, 1.0, [(bar(.04, .22), T), ([(-.15, .10), (.15, .10), (.15, .02), (-.15, .02)], T)])),
     "reislaufer": dict(top=T, sleeve=T, skirt=(.74, T, "cloth", .175), belt=DARK, legs=(.40, .30, .16), hat=[beret], beard=.8, bulk=1.10, pad=.018, extra=[breastplate], tool=lance(3.5, 1.35)),
     "schiltron_spearman": dict(top=T, topmat="cloth", sleeve=(.42, .33, .18), skirt=(.50, T, "cloth", .185), belt=DARK, legs=(.36, .24, .15), hair=(.34, .13, .04), hat=[coif((.42, .35, .24), "cloth"), kettle], beard=1.3, bulk=1.08, pad=.024, extra=[plaid], tool=lance(3.0, 1.2)),
@@ -143,6 +187,8 @@ WEAR.update({
     "carter": dict(top=T, sleeve=LINEN, cuff=.6, skirt=(.58, T, "cloth", .165), belt=DARK, legs=WOOLB, hat=[straw_hat], beard=1),
 })
 MOUNT.update({
+    "steppe_lancer": (like(HORSE, coat=(.46, .33, .17), points=(.07, .045, .03), thick=.96), [blanket(-.34, .28, .80, T), saddle, reins]),
+    "camel_archer": (like(CAMEL, coat=(.34, .20, .10), points=(.20, .115, .06)), [blanket(-.60, .50, 1.08, lambda i, j: T if .14 < i < .86 else (.58, .48, .32)), reins]),
     "jinete": (like(HORSE, coat=(.30, .27, .24), points=(.10, .09, .09)), [blanket(-.32, .28, .86, T), saddle, reins]),
     "druzhina_rider": (like(HORSE, coat=(.50, .47, .42), points=(.30, .27, .24), thick=1.05), [blanket(-.46, .32, .80, (.26, .05, .035)), saddle, reins]),
     "winged_hussar": (like(HORSE, coat=(.26, .10, .04), points=(.05, .03, .02), thick=1.05), [blanket(-.55, .34, .74, T, "cloth", .03), saddle, reins]),
@@ -167,11 +213,18 @@ def stab(b, down=-.35):
     A, B = unit(g(.95, .08, down * .4)), unit(g(.92, .10, down))
     rd = P(b, fR=g(-.10, -.14, 0), fL=g(.18, .13, 0), hR=g(.02, -.32, .20), wdir=A, wup=over(A), twist=-10., look=8.)
     return strike(rd, P(rd, lean=-5., twist=-34., look=30., hR=g(-.20, -.38, .32)), P(rd, fR=g(.08, -.14, 0), lean=20., twist=22., look=-18., hR=g(.42, -.14, .12), wdir=B, wup=over(B)))
+def jab(b):
+    """A quick level thrust of a short spear."""
+    A, B = unit(g(.97, .24, .08)), unit(g(.90, -.36, .30)); rd = P(b, fR=g(-.14, -.14, 0), fL=g(.20, .13, 0), hR=g(.02, -.30, -.04), wdir=A, wup=over(A), twist=-14., look=12., lean=10., hL=g(.30, .20, -.02))
+    return strike(rd, P(rd, pel=g(-.07, 0, .91), lean=2., twist=-36., look=32., hR=g(-.24, -.34, .04), wdir=unit(g(.80, .58, .0))), P(rd, pel=g(.16, 0, .84), fR=g(-.20, -.14, 0), fL=g(.40, .13, 0), lean=20., twist=24., look=-20., hR=g(.46, -.16, .06), wdir=B, wup=over(B), hL=g(.10, .32, -.12)))
 def shoot(b):
     """Aim, fire on the fourth moment, then prime again."""
     aim = P(b, fR=g(-.18, -.13, 0), fL=g(.20, .12, 0), tR=-40., lean=4., twist=-34., look=32., nod=8., hR=g(.14, -.10, .10), grip=.40, wdir=g(.86, .50, .02), wup=g(0, 0, 1))
     prime = P(aim, lean=9., twist=-16., look=8., nod=22., hR=g(.20, -.16, -.12), grip=.36, wdir=g(.72, .55, .42), wup=g(-.4, 0, .9))
     return [mix(b, aim, .7), aim, P(aim, lean=6.), P(aim, lean=-4., hR=g(.08, -.12, .13), wdir=g(.85, .50, .10)), P(aim, lean=0., hR=g(.11, -.11, .10)), mix(aim, prime, .7), prime]
+def blast(b):
+    """As `shoot`, with the pole under the arm and a harder kick."""
+    low = [P(p, hR=p["hR"] + g(-.06, -.13, -.15)) for p in shoot(b)]; return [P(p, lean=p["lean"] + d, pel=p["pel"] + g(x, 0, 0)) for p, d, x in zip(low, (0, 3, 4, -9, -4, 0, 0), (0, .02, .02, -.09, -.05, 0, 0))]
 def whip(b): return [P(p, draw=d, wdir=unit(p["wdir"] + g(0, 0, .1))) for p, d in zip(slash(b)[1], (.10, .45, .75, 1., .85, .45, .15))]
 def whirl(b):
     st = dict(fR=g(-.16, -.13, 0), fL=g(.18, .12, 0)); up = P(b, **st, lean=-3., twist=-24., look=20., hR=g(.02, -.30, .48), wup=g(0, 0, 1))
@@ -182,6 +235,8 @@ UPRIGHT = P(FREE, hR=g(.22, -.27, -.10), wdir=g(.05, .02, 1), wup=g(1, 0, 0))
 ARMED = P(FREE, hR=g(.20, -.27, -.27), wdir=g(.55, -.10, .82), wup=g(.82, 0, -.55), hL=g(.20, .27, -.16))
 cut_ = lambda b: slash(b)[1]
 FOOTMEN = {     # stance, attack, and how the walk differs
+    "hand_cannoneer": (P(FREE, hR=g(.14, -.22, -.24), grip=.36, wdir=g(.55, .42, .72), wup=g(-.72, 0, .55)), blast, dict(swing=(.10, .10))),
+    "eagle_warrior": (ARMED, jab, dict(stride=1.95, swing=(.35, .35), fwd=True, lift=.14)),
     "brother_knight": (P(ARMED, hR=g(.24, -.26, -.22), wdir=g(.35, -.12, .93), wup=g(.93, 0, -.35), hL=g(.24, .22, -.12)), cut_, dict(stride=1.34, swing=(.18, .10), fwd=True, lift=.09)),
     "reislaufer": (UPRIGHT, thrust, dict(swing=(.12, .8))),
     "schiltron_spearman": (UPRIGHT, lambda b: thrust(b, .09), dict(stride=1.5, swing=(.12, .8))),
@@ -204,8 +259,14 @@ def couch(b):
     """The lance comes down under the arm and is driven home with the whole body."""
     A, B = unit(g(.98, .10, .14)), unit(g(.95, .06, .27)); rd = P(b, lean=10., hR=g(.10, -.30, -.12), wdir=A, wup=over(A))
     return strike(rd, P(rd, lean=6., twist=-16., look=14., hR=g(-.08, -.32, -.10)), P(rd, lean=26., twist=12., look=-10., hR=g(.34, -.24, -.12), wdir=B, wup=over(B)))
+def kontos_thrust(b):
+    """Both hands on the lance, across the horse's neck."""
+    way = lambda yaw_, up: unit(g(np.cos(np.radians(yaw_)), np.sin(np.radians(yaw_)), up)); A, back, B = way(18, .03), way(34, -.10), way(10, .28)
+    rd = P(b, lean=10., twist=-10., look=10., hR=g(.04, -.22, -.12), grip=.34, wdir=A, wup=over(A))
+    return strike(rd, P(rd, lean=0., twist=-26., look=24., hR=g(-.12, -.26, -.08), grip=.38, draw=.55, wdir=back, wup=over(back)), P(rd, lean=31., twist=-3., look=2., nod=-14., hR=g(.17, -.07, -.10), grip=.27, draw=-.45, wdir=B, wup=over(B)))
 def cast(b): return [P(p, wdir=d, wup=over(d)) for p, d in zip(hurl(b)[1], map(unit, [g(.95, .1, .25), g(.85, .3, .30), g(.80, .45, .28), g(.95, .2, -.1), g(.8, .3, -.3), g(.8, .1, .1), g(.9, 0, .3)]))]
-RIDERS = {"jinete": (LIFTED, cast), "tuareg_raider": (LIFTED, cast), "druzhina_rider": (HIGH, lambda b: stab(b, -.50)), "winged_hussar": (HIGH, couch), "mandekalu_rider": (HIGH, couch), "black_rider": (None, None), "sowar": (None, None)}
+RIDERS = {"steppe_lancer": (HIGH, kontos_thrust), "camel_archer": (P(FREE, hL=g(.26, .28, -.20), hR=g(.26, -.12, -.24), wdir=g(.92, .2, .25), wup=g(.25, 0, .97), load=0.), lambda b: draw_bow(b, .04)[1]),
+          "jinete": (LIFTED, cast), "tuareg_raider": (LIFTED, cast), "druzhina_rider": (HIGH, lambda b: stab(b, -.50)), "winged_hussar": (HIGH, couch), "mandekalu_rider": (HIGH, couch), "black_rider": (None, None), "sowar": (None, None)}
 def horseman(name): b, att = RIDERS[name]; return rider(name, b, att and att(b))
 
 # --- Elephants -----------------------------------------------------------------------------------------------------
@@ -235,6 +296,17 @@ def tower(m, J):
         m.beam(at((*a, 2.88)), at((*b, 2.88)), .045, (.33, .19, .09), "wood", .50); m.beam(at((*a, 3.15)), at((*b, 3.15)), .075, WOODC, "wood"); m.beam(at((*a, 2.66)), at((*b, 2.66)), .060, GOLD, "wood", .06)
     for x in (-.75, .52):
         for y in (-.48, .48): m.beam(at((x, y, 2.55)), at((x, y, 3.25)), .09, WOODC, "wood", up=(1, 0, 0)); m.ball(at((x, y, 3.28)), .06, GOLD, "gold", n=8, k=5)
+def howdah(m, J):
+    """A low box with cloth walls for two archers."""
+    at = J["at"]; girths(m, J)
+    for y in (-.46, .46): m.beam(at((-.92, y, 2.56)), at((.58, y, 2.56)), .09, WOODC, "wood")
+    for a, b in (((-.92, -.50), (.58, -.50)), ((-.92, .50), (.58, .50)), ((-.92, -.50), (-.92, .50)), ((.58, -.50), (.58, .50))):
+        m.beam(at((*a, 2.84)), at((*b, 2.84)), .040, T, "cloth", .40); m.beam(at((*a, 3.06)), at((*b, 3.06)), .070, WOODC, "wood"); m.beam(at((*a, 2.64)), at((*b, 2.64)), .060, (.45, .33, .16), "wood", .07)
+    for x in (-.92, .58):
+        for y in (-.50, .50): m.beam(at((x, y, 2.55)), at((x, y, 3.14)), .09, WOODC, "wood", up=(1, 0, 0))
+def pad(m, J):
+    """A thick cushion to sit astride on, over a narrower cloth; scales on the breast."""
+    at = J["at"]; girths(m, J); m.box(at((-.30, 0, 2.62)), (.80, .62, .20), (.30, .17, .09), "leather", J["T"]); m.ball(at((.86, 0, 1.75)), V(.32, .54, .58), (.30, .29, .28), "scale", J["T"], 18, 12)
 def ballista(pull, bolt):
     """Two bows, one above the other, on a stand; `pull` 1 is drawn."""
     def f(m, J):
@@ -249,23 +321,32 @@ def ballista(pull, bolt):
             for x in (-.95, .60): m.beam(at((x, y, 2.6)), at((x, y, 2.92)), .06, GOLD, "wood", up=(1, 0, 0))
     return f
 def elephant(name):
-    war, stride = name == "war_elephant", 1.9
-    body = like(ELEPHANT, coat=(.155, .135, .125) if war else (.18, .145, .12))
+    battle, bows, stride = name == "battle_elephant", name == "elephant_archer", 1.9; war = battle or name == "war_elephant"
+    body = like(ELEPHANT, coat=(.155, .135, .125) if war else (.165, .15, .145) if bows else (.18, .145, .12))
     aim = P(FREE, lean=14., fR=g(-.10, -.14, 0), fL=g(.08, .14, 0), hR=g(.38, -.10, -.18), hL=g(.38, .10, -.18))
-    b = UPRIGHT if war else aim
+    b = UPRIGHT if war else RIDERS["camel_archer"][0] if bows else aim
+    cloths = [blanket(-1.0, .72, 1.25, (.30, .29, .28), "scale", .015, .045), blanket(-.72, .16, 1.42, T, "cloth", .03, .065)] if battle else [blanket(-1.0, .72, 1.15 if war else 1.35, (lambda i, j: T if .1 < i < .9 and .12 < j < .88 and not .44 < i < .56 else (.58, .50, .36)) if bows else lambda i, j: T if .1 < i < .9 and .12 < j < .88 else (.45, .33, .16), "cloth", .03, .05)]
     @remembers
     def m_(legs=STAND, nod=0., tail=0., turn=0., crew=b, trunk={}, pull=1., bolt=True, low=None):
         m = Mesh(); m.xf = low; d = legs[1]
-        m.begin("mount"); beast(m, body, legs, nod, tail, turn, [blanket(-1.0, .72, 1.15 if war else 1.35, lambda i, j: T if .1 < i < .9 and .12 < j < .88 else (.45, .33, .16), "cloth", .03, .05), head_cloth, tower if war else ballista(pull, bolt), ears_and_trunk(**trunk)])
-        person(m, P(FREE, hR=g(.30, -.16, -.12), hL=g(.30, .16, -.12), pel=V(.92, 0, 2.66 + d), lean=8., fR=V(1.12, -.42, 1.95 + d), fL=V(1.12, .42, 1.95 + d), kz=.5, tR=-10., tL=10.), WEAR["mahout"])
-        o = V(-.10 if war else -.66, 0, 2.62 + d); m.xf = (low[0], low[1] + low[0] @ o) if low else (np.eye(3), o); person(m, crew, WEAR["tower_spearman" if war else "bolt_shooter"])
+        m.begin("mount"); beast(m, body, legs, nod, tail, turn, [*cloths, head_cloth, pad if battle else howdah if bows else tower if war else ballista(pull, bolt), ears_and_trunk(**trunk)])
+        person(m, P(FREE, hR=g(.30, -.16, -.12), hL=g(.30, .16, -.12), pel=V(.92, 0, 2.66 + d), lean=8., fR=V(1.12, -.42, 1.95 + d), fL=V(1.12, .42, 1.95 + d), kz=.5, tR=-10., tL=10.), WEAR["driver" if battle or bows else "mahout"])
+        if battle: crew = P(crew, pel=V(0, 0, .12), fR=V(.16, -.50, -.50), fL=V(.16, .50, -.50), kz=.5, tR=-10., tL=10.)     # sits astride
+        for o in ((-.30, 0),) if battle else ((-.50, .16), (.20, -.16)) if bows else ((-.10 if war else -.66, 0),): o = V(*o, 2.62 + d); m.xf = (low[0], low[1] + low[0] @ o) if low else (np.eye(3), o); person(m, crew, WEAR["elephant_warrior" if battle else "elephant_bowman" if bows else "tower_spearman" if war else "bolt_shooter"])
         return m
     def rest(t): s = np.sin(2 * np.pi * t); return m_(nod=3 * s, tail=.8 * s, turn=4 * s, crew=idle(b)[round(t * 4)], trunk=dict(swing=16 * s, curl=.10 * max(s, 0), flap=.5 * max(-s, 0)))
     def go(t): s = np.sin(2 * np.pi * t); legs = gait(t, stride, "walk"); return m_(([(x, z, u * .4) for x, z, u in legs[0]], *legs[1:]), nod=3 * np.sin(4 * np.pi * t), tail=s, crew=P(b, bend=2.5 * s), trunk=dict(swing=12 * s, curl=.06, flap=.25 + .2 * s))
-    if war:   # head and trunk toss upwards on the blow while the spearman stabs down over the side
+    if battle:      # the whole weight goes behind the tusks: down, forward and up
+        keys = [play([(0, b), (.24, q), (.34, q), (.5, h), (.66, h), (1, b)], t / 12) for p in [stab(UPRIGHT, -.6)] for q, h in [(p[2], p[3])] for t in range(13)]
+        def gore(u):
+            at = lambda *v: float(np.interp(u * 6, range(7), v)); l = at(0, -.10, -.14, .34, .38, .20, 0)
+            return m_(([(x - l, z, c) for x, z, c in STAND[0]], 0., at(0, -1, -2, 2, 2.5, 1, 0)), nod=at(0, 14, 24, 2, -22, -10, 0), turn=at(0, 3, 5, 0, -8, -4, 0), crew=keys[round(u * 12)], trunk=dict(curl=at(.05, .2, .5, .9, 1., .5, .05), flap=at(.1, .5, .9, .9, .6, .3, .1)), low=(np.eye(3), V(l, 0, 0)))
+        att = Cycle(gore(i / 6) for i in range(7)); att.again = gore
+    elif bows: att = [m_(crew=P(p, twist=p["twist"] * .9), nod=n, trunk=dict(curl=.03 * i, flap=.1)) for i, (p, n) in enumerate(zip(draw_bow(b, .0)[1], (0, 0, 1, -3, -2, 0, 0)))]
+    elif war:   # head and trunk toss upwards on the blow while the spearman stabs down over the side
         att = [m_(nod=n, turn=u, crew=P(p, pel=V(0, 0, .92)), trunk=dict(curl=c, flap=f)) for n, u, c, f, p in zip((0, 10, 17, -17, -12, -5, 0), (0, 3, 6, -4, -4, -2, 0), (.05, .02, .0, .80, .65, .3, .1), (.1, .5, .9, .9, .6, .3, .1), stab(UPRIGHT, -.6))]
     else: att = [m_(crew=P(aim, lean=l), pull=p, bolt=k, nod=n) for l, p, k, n in ((14., 1, True, 0), (19., 1, True, 0), (20., 1, True, 1), (10., .15, False, -5), (12., .10, False, -2), (24., .5, False, 0), (16., .95, True, 0))]
-    if not war:   # larger movements than the painted ones, which nobody could see from above
+    if not war and not bows:   # larger movements than the painted ones, which nobody could see from above
         at = lambda u, *v: np.interp(u * 6, range(7), v); att = Cycle(att)
         att.again = lambda u: m_(crew=P(aim, lean=at(u, 14, 23, 27, -9, 2, 35, 18)), pull=at(u, 1, 1, 1, .05, .05, .55, 1), bolt=not .42 < u < .95, nod=at(u, 0, 3, 5, -12, -7, 0, 0), trunk=dict(curl=at(u, 0, .02, .05, .5, .3, .1, 0)))
     def fallen(t): return m_(nod=-18 * np.sin(np.pi * t) + 8 * t, crew=fall(b)[min(1, int(t * 2))], trunk=dict(curl=.5 * np.sin(np.pi * t)), bolt=False, pull=.1, low=(roll(-80 * smooth((t - .2) / .8)) @ pitch(10 * np.sin(np.pi * t)), V(0, -1.1 * smooth(t), lerp(0, .62, smooth((t - .2) / .7)))))
@@ -366,9 +447,44 @@ def hwacha(name):
         engines.pennant(m, V(-.30, .50, 1.45), sway); m.xf = None; return m
     return [("idle", [m_()]), ("walk", cycle(4, lambda t: m_(turn * t, sway=2 * np.pi * t))), ("attack", [m_(tilt=t, left=l, kick=c, sway=i * 1.3) for i, (t, l, c) in enumerate(((0, 1, 0), (6, 1, 0), (10, 1, 0), (10, .55, .05), (10, .15, .08), (6, 0, .03), (0, 0, 0)))]), ("die", [m_(k=t, left=.4) for t in (.35, .75, 1.)])], dict(stride=turn)
 
+# --- Engines with a crew -------------------------------------------------------------------------------------------
+
+PUSH = P(FREE, pel=g(0, 0, .90), lean=26., nod=-14., hR=g(.40, -.16, -.10), hL=g(.40, .16, -.10), fR=g(-.10, -.12, 0), fL=g(.12, .12, 0))
+def crewed(name):
+    """A gun on two wheels and the two men who push and serve it."""
+    shape, who, arms = (engines.scorpion, ("engineer", "engineer"), {}) if name == "scorpion" else (engines.bombard, ("gunner", "engineer"), dict(tool=linstock)); r, back = (.52, -1.50) if name == "scorpion" else (.56, -1.62); stride = np.pi * r     # half a turn of the wheel to two steps
+    @remembers
+    def m_(p, q, t=None, k=0., armed=False, **parts):
+        m = Mesh(); m.begin(None)
+        shape(m, stride * (t or 0.), wreck=k, stowed=not armed, **parts)
+        for s, x, w in ((1, p, {**WEAR[who[0]], **(arms if armed else {})}), (-1, q, WEAR[who[1]])): m.xf = (yaw(-s * 55 * k), V(back - .40 * k, s * (.44 + .25 * k), 0)); person(m, x, w)
+        m.xf = None; return shift(m, .45)
+    hold = P(PUSH, pel=g(0, 0, .945), lean=12., nod=2., fR=g(-.04, -.12, 0), fL=g(.06, .12, 0), hR=g(.43, -.16, -.20), hL=g(.43, .16, -.20))
+    if name == "scorpion":
+        wind = [P(hold, pel=g(-.02, 0, .90), lean=l, nod=8., hR=g(.36, -.16, z), hL=g(.40, .16, -z - .36)) for l, z in ((22., -.02), (14., -.34))]
+        flinch = P(hold, lean=-3., nod=-4., hR=g(.34, -.20, -.06), hL=g(.34, .20, -.10))
+        one = [(0, hold), (.25, P(hold, lean=22.)), (.42, P(hold, lean=24.)), (.5, flinch), (.62, flinch), (.72, wind[0]), (.80, wind[1]), (.88, wind[0]), (1., hold)]
+        two = [(0, hold), (.25, P(hold, lean=16.)), (.42, P(hold, lean=17.)), (.5, P(flinch, twist=12.)), (.62, hold), (.80, P(hold, lean=30., hR=g(.46, -.05, .16))), (.90, P(hold, lean=26., hR=g(.50, .02, .10))), (1., hold)]
+        parts = lambda u: dict(pull=float(np.interp(u * 6, range(7), (1, 1, 1, 0, 0, .5, .97))), bolt=not .42 < u < .88, kick=float(np.interp(u * 6, range(7), (0, 0, 0, .05, .01, 0, 0))))
+        rest = lambda i: (idle(hold)[i], idle(hold)[(i + 2) % 4], {})
+    else:
+        up = P(FREE, hR=g(.24, -.24, .0), wdir=g(.10, -.02, 1), wup=g(1, 0, 0), hL=g(.10, .26, -.40)); lit = P(up, fR=g(-.14, -.12, 0), fL=g(.18, .12, 0), lean=14., hR=g(.34, -.20, .02), wdir=g(.90, -.34, .02), wup=g(0, 0, 1))
+        ears = P(FREE, lean=12., nod=12., twist=0., hR=g(.06, -.15, .30), hL=g(.06, .15, .30), fR=g(-.10, -.13, 0), fL=g(.12, .13, 0), pel=g(-.06, 0, .88))
+        one = [(0, up), (.25, mix(up, lit, .7)), (.42, lit), (.5, P(lit, lean=-4., hR=g(.24, -.26, .10), wdir=g(.80, -.34, .40))), (.70, mix(up, lit, .3)), (1., up)]; two = [(0, hold), (.25, ears), (.42, P(ears, lean=16.)), (.5, P(ears, lean=2., pel=g(-.12, 0, .90))), (.64, ears), (.84, PUSH), (1., hold)]
+        parts = lambda u: dict(kick=float(np.interp(u * 6, range(7), (0, 0, 0, .22, .20, .10, 0))))
+        rest = lambda i: (idle(up)[i], idle(hold)[(i + 2) % 4], {})
+    fight = lambda u: m_(play(one, u), play(two, u), armed=True, sway=6 * u, **parts(u)); att = Cycle(fight(i / 6) for i in range(7)); att.again = fight
+    gone = [fall(play(x, 0.), False, 25, True) for x in (one, two)]; fallen = lambda u: m_(gone[0][round(24 * u)], gone[1][round(24 * max(0, u - .08))], k=float(smooth(u * 1.15)), armed=True, sway=2 * u); die = Cycle(fallen(t) for t in np.linspace(.2, 1, 5)); die.again = lambda u: fallen(.2 + .8 * u)
+    push = lambda t, o: walk(t + o, PUSH, stride, .15, .7, arms=(0, 0), lift=.09)
+    return [("idle", [m_(a, b, armed=True, sway=i) for i in range(4) for a, b, _ in [rest(i)]]), ("walk", cycle(8, lambda t: m_(push(t, 0), push(t, .5), t, sway=2 * np.pi * t))), ("attack", att), ("die", die)], dict(stride=stride)
+def linstock(m, at, W, J): shaft(m, at, W, -.95, .62, .017); m.tube([at + W @ V(.60, 0, 0), at + W @ V(.70, 0, .03), at + W @ V(.76, 0, .0)], [.022, .026, .008], ROPE_, "straw", n=7); m.ball(at + W @ V(.765, 0, 0), .018, (.9, .25, .03), "horn", n=6, k=4)
+ROPE_ = engines.ROPE
+
 # Maker, cell in metres (width, height, foot), pixels per metre in the atlas, and size in the game relative to a person.
 SPECIAL = {**{n: (footman, (6.4, 5.4, 2.0) if n in ("reislaufer", "schiltron_spearman") else (5.6, 4.6, 1.7), 48, 1.0) for n in FOOTMEN},
-           **{n: (horseman, (6.6, 6.4, 2.1), 44, .92) for n in RIDERS},
+           **{n: (horseman, (8.4, 7.5, 2.6) if n == "steppe_lancer" else (6.6, 6.4, 2.1), 44, .92) for n in RIDERS},
+           "battle_elephant": (elephant, (8.0, 7.6, 2.7), 30, .72), "elephant_archer": (elephant, (8.0, 8.4, 2.7), 30, .74),
+           "scorpion": (crewed, (7.0, 5.0, 2.2), 38, .85), "bombard_cannon": (crewed, (7.0, 4.8, 2.2), 38, .85),
            "war_elephant": (elephant, (8.0, 8.4, 2.7), 29, .80), "ballista_elephant": (elephant, (8.0, 8.4, 2.7), 29, .80),
            "war_wagon": (war_wagon, (7.4, 6.4, 2.7), 30, .80), "hwacha": (hwacha, (4.6, 4.6, 1.7), 38, .85), "trade_cart": (trade_cart, (5.8, 5.0, 2.1), 34, .85)}
 

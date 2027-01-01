@@ -1,0 +1,4 @@
+cell 163 163 55
+stride 0.517
+scale 0.975
+clip carve 8

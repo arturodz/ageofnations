@@ -18,7 +18,7 @@ pub enum Page { Main, Economy, Military }
 
 /// What the next left click on the ground is for.
 #[derive(Clone, Copy, PartialEq)]
-pub enum Aim { Attack, Patrol, Garrison, Donate }
+pub enum Aim { Attack, Patrol, Garrison, Donate, Unload }
 
 pub struct Game {
     pub w: World,
@@ -41,6 +41,8 @@ pub struct Game {
     last_group: (f64, usize),
     hover: u32,
     hover_res: Option<usize>,
+    /// A tree, seam, bush or shoal picked with a click, to see what is left of it.
+    pub sel_res: Option<usize>,
     pub out: Vec<Command>,
     pub log: VecDeque<(f64, String, Color)>,
     pub alarm: Option<(f64, f32, f32)>,
@@ -86,6 +88,8 @@ pub struct Game {
     pub save_now: bool,
     pub filed: bool,
     pub saving: Option<JoinHandle<io::Result<()>>>,
+    pub guide: Option<crate::guide::Guide>,
+    pub trial: Option<crate::trials::Run>,
 }
 
 impl Game {
@@ -107,17 +111,17 @@ impl Game {
         g
     }
 
-    fn with(w: World, setup: &Setup, me: u8, names: Vec<String>, link: Link, llm: bool) -> Game {
+    pub fn with(w: World, setup: &Setup, me: u8, names: Vec<String>, link: Link, llm: bool) -> Game {
         let mut view = View::new(&w);
         if let Some(tc) = w.iter().find(|e| e.owner == me && e.kind == Kind::TownCenter) {
             (view.cam.x, view.cam.y) = (tc.x as f32 / FP as f32, tc.y as f32 / FP as f32);
         }
         let mut g = Game {
             me, names, link, view, mini: Mini::new(), sel: HashSet::new(), groups: Default::default(), page: Page::Main, placing: None, wall_from: None, gate_dir: 0, aiming: None,
-            drag: None, line: None, last_click: (0.0, 0), last_group: (0.0, 0), hover: 0, hover_res: None, out: vec![], log: VecDeque::new(), alarm: None, last_alarm: -99.0,
+            drag: None, line: None, last_click: (0.0, 0), last_group: (0.0, 0), hover: 0, hover_res: None, sel_res: None, out: vec![], log: VecDeque::new(), alarm: None, last_alarm: -99.0,
             market: false, menu: false, stats: false, ended: None, hide_end: false, advisor: if llm && w.players.iter().any(|p| p.ai.is_some()) { Advisor::start() } else { None },
             alpha: 0.0, leave: false, behind: 0, step_ms: 0.0, idle_at: 0, counts: ([0; 4], 0), w, watch: false, grid: false, settings: None, tree: None, hit: (-99.0, 0.0, 0.0), mood: (Mood::Dawn, 0.0, 0.0),
-            talk: Chatter::default(), troops: vec![], pause: None, pauses: 0, setup: setup.clone(), past: vec![], replay: None, god: false, began: crate::saves::now(), saved: 0, save_now: false, filed: false, saving: None,
+            talk: Chatter::default(), troops: vec![], pause: None, pauses: 0, setup: setup.clone(), past: vec![], replay: None, god: false, began: crate::saves::now(), saved: 0, save_now: false, filed: false, saving: None, guide: None, trial: None,
         };
         let c = &CIVS[g.w.players[me as usize].civ];
         g.say(format!("You lead the {}. {}", c.name, c.play), GOLD_C);
@@ -128,7 +132,14 @@ impl Game {
         self.log.push_back((get_time(), s, c));
         if self.log.len() > 7 { self.log.pop_front(); }
     }
-    pub fn name(&self, p: u8) -> String { self.names.get(p as usize).cloned().unwrap_or_else(|| format!("Player {}", p + 1)) }
+    /// What to call a side: its only member, or the team.
+    pub fn side(&self, team: u8) -> String {
+        let all: Vec<u8> = (0..self.w.players.len() as u8).filter(|&p| self.w.players[p as usize].team == team).collect();
+        match all[..] { [p] => self.name(p), _ if team == self.mine().team && !self.viewer() => "Your side".into(), _ => format!("Team {}", team + 1) }
+    }
+    /// For texts: what players call themselves is not translated.
+    pub fn name(&self, p: u8) -> String { let n = self.called(p); if n.ends_with(" AI") || n.ends_with(" computer") || n == "The enemy" { n } else { crate::lang::named(&n) } }
+    pub fn called(&self, p: u8) -> String { self.names.get(p as usize).cloned().unwrap_or_else(|| format!("Player {}", p + 1)) }
     pub fn mine(&self) -> &Player { &self.w.players[self.me as usize] }
 
     fn tick(&mut self, cmds: &[(u8, Command)], audio: &mut Audio, art: &Art, quiet: bool) {
@@ -149,7 +160,7 @@ impl Game {
 
     /// Asks the server to stop an online match, or to let it go on.
     pub fn ask_pause(&mut self) {
-        if !self.mine().alive || self.ended.is_some() { return }
+        if !self.mine().alive || self.ended.is_some() || self.viewer() { return }
         if self.pause.is_none() && self.pauses == 0 { return self.say("You have no pauses left".into(), BAD) }
         self.talk.out.push(net::LobbyReq::Pause(self.pause.is_none()));
     }
@@ -157,6 +168,9 @@ impl Game {
     /// Advances the match by real time.
     /// Takes over the settings that count while playing.
     pub fn heed(&mut self, cfg: &Config) {
+        // Who only watches is on nobody's side.
+        let sides = (0..self.w.players.len() as u8).filter(|_| cfg.sides && !self.viewer() && !self.watch).map(|p| if p == self.me { 1 } else if self.w.hostile(p, self.me) { 3 } else { 2 });
+        crate::hues::choose(cfg.safe, sides);
         (self.grid, self.stats) = (cfg.grid, cfg.stats);
         (self.view.borders, self.view.shakes, self.view.bars) = (cfg.borders, cfg.shake, cfg.bars);
         (self.view.small_trees, self.view.ranges, self.view.snowing) = (cfg.small_trees, cfg.ranges, cfg.snowing);
@@ -190,7 +204,7 @@ impl Game {
             }
             (Link::Local { acc, speed, paused, pending }, _) => {
                 if self.replay.is_none() { pending.extend(out) }
-                if !*paused && !self.menu { *acc += dt.min(0.25) as f64 * TICKS_PER_SEC as f64 * *speed }
+                if !*paused && !self.menu && self.trial.as_ref().is_none_or(|t| t.end.is_none()) { *acc += dt.min(0.25) as f64 * TICKS_PER_SEC as f64 * *speed }
                 let me = self.me;
                 let mut left = *acc;
                 let mut cmds: Vec<(u8, Command)> = vec![];
@@ -202,6 +216,7 @@ impl Game {
                         if tick >= r.ends { left = 0.0; break }
                         cmds = due(&self.past, &mut r.at, tick);
                     } else { self.past.extend(cmds.iter().map(|c| (tick, c.0, c.1.clone()))) }
+                    if let Some(t) = &self.trial { cmds.extend(crate::trials::TRIALS[t.at].turn(&mut self.w)) }
                     self.tick(&cmds, audio, art, false);
                     cmds.clear();
                     left -= 1.0;
@@ -221,6 +236,12 @@ impl Game {
                 self.ended = Some(true);
                 if self.w.hash() != r.hash { self.say("This replay did not play as the match did: it belongs to another version of the game".into(), BAD) }
             }
+            return;
+        }
+        // A challenge has an end of its own.
+        if let Some(t) = &mut self.trial {
+            let trial = &crate::trials::TRIALS[t.at];
+            if let Some(won) = trial.see(&self.w).end.filter(|_| n > 0 && t.end.is_none()) { (t.end, self.placing) = (Some((won, trial.score(&self.w))), None); audio.play(if won { Sfx::Win } else { Sfx::Lose }, 1.0) }
             return;
         }
         let lost = !self.watch && !self.viewer() && !self.mine().alive;
@@ -280,14 +301,23 @@ impl Game {
         if let Event::Shoot { kind: Kind::Mangonel | Kind::Trebuchet, x, y } | Event::Tactic { label: "Charge" | "Braced!", x, y, .. } = e {
             if seen(self, *x, *y) { self.view.fray.crash(Crash::dust(vec2(tile(*x), tile(*y)), now)) }
         }
+        let powder = |k: &Kind| BASE[*k as usize].class & class::POWDER != 0;
+        let cannon = |k: &Kind| matches!(k, Kind::BombardCannon | Kind::BombardTower | Kind::CannonGalleon);
+        if let Event::Shoot { kind, x, y } = e {
+            if gunship(*kind) && seen(self, *x, *y) {
+                // Gun after gun along the side that faces the target.
+                let (at, way) = (vec2(tile(*x), tile(*y)), self.w.iter().find(|s| s.kind == *kind && (s.x, s.y) == (*x, *y)).map_or(Vec2::X, |s| vec2(s.face.0 as f32, s.face.1 as f32) / 1024.0));
+                for i in 0..4 { self.view.fray.crash(Crash::smoke(at + way * 0.35 + way.perp() * (i as f32 - 1.5) * 0.42, 0.55, now + i as f64 * 0.09)) }
+            } else if powder(kind) && seen(self, *x, *y) { self.view.fray.crash(Crash::smoke(vec2(tile(*x), tile(*y)), if cannon(kind) { 0.9 } else { 0.35 }, now)) }
+        }
         // The head of a ram shakes the whole building.
         if let Event::Strike { kind: Kind::Ram, on, x, y } = e {
             if seen(self, *x, *y) && on.is_building() { self.view.rammed(&self.w, *on, *x, *y) }
         }
         match e {
-            Event::Shoot { kind, x, y } => audio.play(match kind { Kind::Mangonel | Kind::Trebuchet => Sfx::Sling, Kind::Repeater => Sfx::Crossbow, Kind::FireShip => Sfx::Flame, _ => Sfx::Arrow }, near(self, *x, *y) * 0.5),
+            Event::Shoot { kind, x, y } => audio.play(match kind { Kind::Mangonel | Kind::Trebuchet => Sfx::Sling, Kind::Repeater | Kind::Scorpion | Kind::BallistaElephant => Sfx::Crossbow, k if cannon(k) => Sfx::Cannon, k if powder(k) => Sfx::Gun, Kind::FireShip => Sfx::Flame, _ => Sfx::Arrow }, near(self, *x, *y) * 0.5),
             Event::Land { kind, x, y } => match kind {
-                Kind::Mangonel | Kind::Trebuchet => audio.play(Sfx::Boom, near(self, *x, *y) * 0.8),
+                Kind::Mangonel | Kind::Trebuchet | Kind::BombardCannon | Kind::BombardTower | Kind::CannonGalleon => audio.play(Sfx::Boom, near(self, *x, *y) * 0.8),
                 Kind::FireShip => {}
                 _ => audio.play(Sfx::Hit, near(self, *x, *y) * 0.3),
             },
@@ -297,7 +327,7 @@ impl Game {
                     Kind::Ram => Sfx::Boom,
                     Kind::FireShip => Sfx::Flame,
                     // Timber and stone thud; nothing rings.
-                    _ if on.is_building() || on.is_ship() || BASE[*on as usize].class & class::SIEGE != 0 => Sfx::Shield,
+                    _ if on.is_building() || on.is_ship() || crate::fray::engine(*on) => Sfx::Shield,
                     Kind::Villager => Sfx::Flesh,
                     _ if matches!(on, Kind::Villager | Kind::Monk) || on.beast().is_some() => Sfx::Flesh,
                     Kind::Spearman if dice < 65 => Sfx::Spear,
@@ -345,8 +375,8 @@ impl Game {
             }
             Event::Death { kind, owner, x, y, face } if seen(self, *x, *y) => {
                 let (gain, class) = (near(self, *x, *y), BASE[*kind as usize].class);
-                if *kind == Kind::DemoShip { audio.play(Sfx::Boom, gain) }
-                else if kind.is_building() || class & (class::SIEGE | class::SHIP) != 0 { audio.play(Sfx::Crash, gain * if kind.is_building() { 1.0 } else { 0.6 }) }
+                if BASE[*kind as usize].once { audio.play(Sfx::Boom, gain) }
+                else if kind.is_building() || class & class::SHIP != 0 || crate::fray::engine(*kind) { audio.play(Sfx::Crash, gain * if kind.is_building() { 1.0 } else { 0.6 }) }
                 else {
                     audio.play(Sfx::Thud, gain * 0.4);
                     if class & class::CAV != 0 && *kind != Kind::Camel && macroquad::rand::gen_range(0, 2) == 0 { audio.play(Sfx::Neigh, gain * 0.4) } else if kind.beast().is_none() { audio.play(Sfx::Cry, gain * 0.5) }
@@ -364,7 +394,7 @@ impl Game {
             }
             Event::Built { kind, owner, x, y } if *owner == me && !kind.is_wall() => {
                 audio.play(Sfx::Done, 0.5);
-                if *kind != Kind::Farm && *kind != Kind::House { self.say(format!("{} finished", kind.name()), INK) }
+                if *kind != Kind::Farm && *kind != Kind::House { self.say(format!("{} finished", called(self.mine().civ, *kind)), INK) }
                 self.alarm = Some((now - 5.0, tile(*x), tile(*y)));
             }
             Event::Trained { owner, kind } if *owner == me && *kind != Kind::Villager => audio.play(Sfx::Done, 0.25),
@@ -395,6 +425,28 @@ impl Game {
                 self.say(s, GOLD_C);
             }
             Event::Say { from, text } if *from != me && !self.w.hostile(*from, me) => { let s = format!("{}: {text}", self.name(*from)); self.say(s, INK) }
+            Event::Relic { owner, kept, x, y } if *owner == me => {
+                audio.play(if *kept { Sfx::Coin } else { Sfx::Chant }, 0.7);
+                self.view.floats.push(Float { text: "Relic".into(), x: tile(*x), y: tile(*y), born: now, color: GOLD_C });
+                if *kept { self.say(format!("A relic is in your monastery and earns gold: {} of {} are yours", self.w.treasure(me), self.w.relics.len()), GOOD) }
+            }
+            Event::Wonder { owner, x, y } => {
+                audio.play(Sfx::Horn, 0.8);
+                // Where it is will be known to all once it stands.
+                if !self.w.hostile(*owner, me) { self.alarm = Some((now, tile(*x), tile(*y))) }
+                let s = if *owner == me { "You have begun to build a Wonder: everybody knows".into() } else { format!("{} has begun to build a Wonder", self.name(*owner)) };
+                self.say(s, TEAM[*owner as usize % 8]);
+            }
+            Event::Clock { how, team, on } => {
+                audio.play(Sfx::Horn, 0.9);
+                let (who, mine) = (self.side(*team), *team == self.mine().team);
+                let what = match (how, on) {
+                    (How::Wonder, true) => "has a Wonder and wins in ten minutes, unless it falls", (How::Wonder, _) => "has lost the Wonder",
+                    (How::Relics, true) => "has every relic and wins in ten minutes, unless one is taken away", (How::Relics, _) => "no longer has every relic",
+                    _ => "has taken the hill and wins in eight minutes, unless driven off",
+                };
+                self.say(format!("{who} {what}"), if mine == *on { GOOD } else { BAD });
+            }
             Event::Defeat { player } => { let s = format!("{} has been defeated", self.name(*player)); self.say(s, TEAM[*player as usize % 8]) }
             _ => {}
         }
@@ -514,11 +566,24 @@ impl Game {
             audio.play(orders::sound(icon), 0.35);
             return self.mark(to, GOLD_C, Some(icon), 0.9);
         }
-        let alt = is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt);
-        if let (true, Some(b)) = (alt, self.refuge()) {
-            self.order(Act::Enter(b), queued);
-            audio.play(Sfx::Click, 0.35);
-            return self.mark(g, GOOD, None, 0.0);
+        if self.boards() { return self.enter(self.hover, queued, audio) }
+        let alt = keys::alt();
+        if let (true, Some(b)) = (alt, self.refuge()) { return self.enter(b, queued, audio) }
+        // Ships with people aboard land them; whoever sails along gets the usual order.
+        let laden = self.own(|e| e.kind.is_ship() && !e.guests.is_empty());
+        if !laden.is_empty() && self.w.map.terrain[self.w.map.tile_at(x, y)] < WATER {
+            self.land(g, &laden, queued);
+            let all = self.sel.clone();
+            self.sel.retain(|i| !laden.contains(i));
+            if self.own(|e| !e.kind.is_building()).is_empty() { audio.play(Sfx::Click, 0.35) } else { self.smart(queued, audio) }
+            self.sel = all;
+            return;
+        }
+        if let (Some(i), false) = (self.relic_at(mouse), self.own(|e| e.kind == Kind::Monk).is_empty()) {
+            let r = self.w.relics[i];
+            self.order(Act::Relic(i as u8), queued);
+            audio.play(orders::sound(orders::RELIC), 0.4);
+            return self.mark(vec2(r.x as f32, r.y as f32) / FP as f32, GOLD_C, Some(orders::RELIC), 0.9);
         }
         if self.hover != 0 && !self.sel.contains(&self.hover) { return self.target(queued, audio) }
         let workers = self.own(|e| matches!(e.kind, Kind::Villager | Kind::FishingShip));
@@ -535,6 +600,11 @@ impl Game {
         audio.play(Sfx::Click, 0.35);
         self.mark(g, GOOD, None, 0.0);
     }
+    /// The relic on the ground under the cursor, if this player knows of it.
+    fn relic_at(&self, mouse: Vec2) -> Option<usize> {
+        let team = self.mine().team;
+        self.w.relics.iter().position(|r| r.by == 0 && r.seen >> team & 1 == 1 && self.view.cam.project(&self.w.map, r.x as f32 / FP as f32, r.y as f32 / FP as f32).distance(mouse + vec2(0.0, 8.0 * self.view.cam.zoom)) < 30.0 * self.view.cam.zoom.max(0.5))
+    }
     fn mark(&mut self, at: Vec2, color: Color, icon: Option<&'static str>, size: f32) { self.view.pings.push(Ping { x: at.x, y: at.y, born: self.view.time, color, icon, size }) }
     /// Sends the selection at whatever is under the cursor, and shows there what it will do.
     fn target(&mut self, queued: bool, audio: &mut Audio) {
@@ -548,12 +618,25 @@ impl Game {
         self.mark(at, match icon { orders::FIGHT => BAD, orders::WALK => GOOD, _ => GOLD_C }, Some(icon), size);
     }
 
-    /// The player's own building under the cursor, if it can shelter units.
+    /// The player's own building or ship under the cursor, if it can take units in.
     fn refuge(&self) -> Option<u32> { self.w.get(self.hover).filter(|b| b.owner == self.me && b.done && room(b.kind) > 0).map(|b| b.id) }
+    /// Whether the cursor is on a ship of one's own that somebody selected could board.
+    fn boards(&self) -> bool { self.refuge().and_then(|b| self.w.get(b)).is_some_and(|b| b.kind.is_ship() && !self.own(|e| admits(b.kind, e.kind) && e.captive == 0).is_empty()) }
+    fn enter(&mut self, b: u32, queued: bool, audio: &mut Audio) {
+        let (ship, at) = self.w.get(b).map(|e| (e.kind.is_ship(), self.view.spot(e))).unwrap();
+        self.order(Act::Enter(b), queued);
+        audio.play(Sfx::Click, 0.35);
+        self.mark(at, GOOD, ship.then_some(orders::ABOARD), if ship { 1.0 } else { 0.0 });
+    }
+    fn land(&mut self, g: Vec2, ships: &[u32], queued: bool) {
+        let (x, y) = ((g.x * FP as f32) as i32, (g.y * FP as f32) as i32);
+        for ids in ships.chunks(MAX_IDS) { self.out.push(Command::Order { ids: ids.to_vec(), act: Act::Unload { x, y }, queued }) }
+        self.mark(g, GOOD, Some(orders::ASHORE), 0.6);
+    }
 
     pub fn select(&mut self, ids: impl IntoIterator<Item = u32>, add: bool) {
         let mine = self.own(|e| !e.kind.is_building());
-        if !add { self.sel.clear() }
+        if !add { self.sel.clear(); self.sel_res = None }
         self.sel.extend(ids);
         let ally = self.sel.iter().filter_map(|i| self.w.get(*i)).any(|e| e.owner != self.me && !self.w.hostile(e.owner, self.me));
         if !ally { self.troops.clear() } else if !mine.is_empty() { self.troops = mine }
@@ -570,6 +653,8 @@ impl Game {
         // Soldiers first, then workers, then animals, then buildings, as players expect.
         let pick = |f: &dyn Fn(&Ent) -> bool| hit.iter().filter(|e| f(e)).map(|e| e.id).collect::<Vec<_>>();
         let mut ids = pick(&|e| e.kind.is_military());
+        // Transports sail with the fleet, but stay behind when it is soldiers on the beach who are meant.
+        if ids.iter().all(|i| self.w.get(*i).is_some_and(|e| e.kind.is_ship())) { ids.extend(pick(&|e| e.kind == Kind::Transport)) }
         if ids.is_empty() { ids = pick(&|e| matches!(e.kind, Kind::Villager | Kind::FishingShip)) }
         if ids.is_empty() { ids = pick(&|e| e.kind == Kind::TradeCart) }
         if ids.is_empty() { ids = pick(&|e| e.kind.is_livestock()) }
@@ -714,7 +799,7 @@ impl Game {
         let n = self.w.map.n as f32;
         self.view.cam.x = self.view.cam.x.clamp(0.0, n);
         self.view.cam.y = self.view.cam.y.clamp(0.0, n);
-        (self.hover, self.hover_res) = if covered { (0, None) } else { under(&self.view, &self.w, self.me, mouse) };
+        (self.hover, self.hover_res) = if covered { (0, None) } else { under(&self.view, &self.w, self.me, mouse, !self.own(|e| e.kind == Kind::Villager).is_empty()) };
         if self.ended.is_some() && !self.mine().alive { return }
 
         if is_mouse_button_pressed(MouseButton::Left) && !covered && ui.click {
@@ -728,7 +813,10 @@ impl Game {
                 let g = self.view.cam.pick(&self.w.map, mouse);
                 let (x, y) = ((g.x * FP as f32) as i32, (g.y * FP as f32) as i32);
                 if aim == Aim::Garrison {
-                    match self.refuge() { Some(b) => { self.mark(g, GOOD, None, 0.0); self.order(Act::Enter(b), shift) } None => self.say("Only your own town centers, castles and watch towers take units in".into(), BAD) }
+                    match self.refuge() { Some(b) => self.enter(b, shift, audio), None => self.say("Only your own town centers, castles, watch towers, siege towers and transport ships take units in".into(), BAD) }
+                } else if aim == Aim::Unload {
+                    let ids = self.own(|e| e.kind.is_ship() && !e.guests.is_empty());
+                    self.land(g, &ids, shift);
                 } else if aim == Aim::Donate {
                     let ids = self.own(|e| !e.kind.is_building());
                     match self.w.get(self.hover).map(|e| e.owner) { Some(to) => self.donate(&ids, to), None => self.say("Click a unit or building of an ally".into(), BAD) }
@@ -769,6 +857,7 @@ impl Game {
                     } else {
                         let own = kind(id).is_some();
                         self.select((id != 0).then_some(id), shift && own);
+                        if id == 0 && !shift { self.sel_res = self.hover_res }
                     }
                     self.last_click = (get_time(), id);
                 }
@@ -806,7 +895,7 @@ impl Game {
         let gate = kind.is_gate();
         if gate && !self.w.can_gate(self.me, kind, dir, at.0, at.1) { return self.say("A gate needs free ground or your own finished wall under all of it".into(), BAD) }
         if !gate { return self.build_all(kind, &[at], shift, audio) }
-        if !self.afford(&self.mine().stats[kind as usize].cost) { return self.say(format!("Not enough resources for a {}", kind.name()), BAD) }
+        if !self.afford(&self.mine().stats[kind as usize].cost) { return self.say(format!("Not enough resources: {}", called(self.mine().civ, kind)), BAD) }
         self.out.push(Command::Gate { ids: self.crew(), kind, dir, x: at.0, y: at.1, queued: shift });
         self.placed(shift, audio);
     }
@@ -814,7 +903,7 @@ impl Game {
     fn build_all(&mut self, kind: Kind, sites: &[(i32, i32)], shift: bool, audio: &mut Audio) {
         let at = sites[0];
         if !self.w.can_place(self.me, kind, at.0, at.1) { return self.say(if kind == Kind::Dock { "A dock must straddle the shoreline".into() } else if kind == Kind::Embassy { "An embassy goes on an ally's ground: one for each ally with a special unit you do not have".into() } else { "Cannot build there".into() }, BAD) }
-        if !self.afford(&self.mine().stats[kind as usize].cost) { return self.say(format!("Not enough resources for a {}", kind.name()), BAD) }
+        if !self.afford(&self.mine().stats[kind as usize].cost) { return self.say(format!("Not enough resources: {}", called(self.mine().civ, kind)), BAD) }
         let ids = self.crew();
         for (i, &(x, y)) in sites.iter().enumerate() { self.out.push(Command::Place { ids: ids.iter().copied().skip(i).step_by(sites.len()).collect(), kind, x, y, queued: shift }) }
         self.placed(shift, audio);
@@ -827,11 +916,32 @@ impl Game {
     pub fn draw(&mut self, art: &mut Art, dt: f32, mouse: Vec2) {
         let ghost = self.ghost(mouse);
         let ghost_dir = self.placing.filter(|k| k.is_gate()).map_or(0, |k| self.gate_at(k, mouse).0);
-        let scene = Scene { ghost_dir, w: &self.w, me: self.me, alpha: self.alpha, sel: &self.sel, hover: self.hover, ghost, reveal: self.watch || (self.ended.is_some() && self.hide_end), grid: self.grid };
+        let scene = Scene { ghost_dir, w: &self.w, me: self.me, alpha: self.alpha, sel: &self.sel, hover: self.hover, lit: [self.hover_res, self.sel_res], ghost, reveal: self.watch || (self.ended.is_some() && self.hide_end), grid: self.grid };
         self.view.draw(art, &scene, dt);
         orders::draw(art, &self.view, &self.w, self.me, &self.sel);
+        self.sel_res = self.sel_res.filter(|&t| orders::gathers(self.w.map.res[t]));
+        if self.placing.is_none() && self.aiming.is_none() {
+            let job = self.hover_res.is_some_and(|t| { let fish = self.w.map.res[t] == sim::map::R_FISH; !self.viewer() && !self.own(|e| e.kind == if fish { Kind::FishingShip } else { Kind::Villager }).is_empty() });
+            if let Some(t) = self.sel_res { orders::goal(art, &self.view, &self.w, t, true, false) }
+            if let Some(r) = self.relic_at(mouse).map(|i| self.w.relics[i]) {
+                let p = self.view.cam.project(&self.w.map, r.x as f32 / FP as f32, r.y as f32 / FP as f32);
+                orders::label(art, p - vec2(0.0, 40.0 * self.view.cam.zoom + 22.0), "Relic", 17.0, GOLD_C);
+                orders::sign(art, p - vec2(0.0, 40.0 * self.view.cam.zoom), orders::RELIC, GOLD_C, 1.0, None);
+            }
+            if let Some(t) = self.hover_res { orders::goal(art, &self.view, &self.w, t, false, job) }
+        }
         for (r, id) in self.view.boxes.iter().filter(|b| self.sel.contains(&b.1)) {
             if let Some(i) = self.groups.iter().position(|g| g.contains(id)) { orders::digits(art, vec2(r.x - 2.0, r.y + 2.0), i, 15.0, 1.0) }
+        }
+        // How many are aboard one's own ships, and whether the selection could join them.
+        let boards = self.boards();
+        for (r, id) in &self.view.boxes {
+            let Some(e) = self.w.get(*id).filter(|e| e.owner == self.me && e.kind.is_ship()) else { continue };
+            let (n, here) = (e.guests.len(), boards && *id == self.hover);
+            if n == 0 && !here { continue }
+            let at = vec2(r.x + r.w / 2.0, r.y - 20.0);
+            orders::sign(art, at, orders::ABOARD, if here { GOOD } else { GOLD_C }, 1.0, None);
+            orders::label(art, at + vec2(34.0, 6.0), &format!("{n}/{}", self.w.room(e)), 16.0, if here { GOOD } else { WHITE });
         }
         // Buildings several of us are attacking.
         for (r, id) in &self.view.boxes {

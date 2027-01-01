@@ -6,8 +6,8 @@ use sim::Rng;
 pub const RATE: f32 = 22050.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Sfx { Click, Clang, Thud, Arrow, Boom, Chop, Pick, Hammer, Alarm, Horn, Done, Coin, Chant, Capture, Win, Lose, Shield, Flesh, Spear, Hit, Crossbow, Sling, Crash, Hoof, Flame, Cry, Neigh }
-const ALL: [Sfx; 27] = [Sfx::Click, Sfx::Clang, Sfx::Thud, Sfx::Arrow, Sfx::Boom, Sfx::Chop, Sfx::Pick, Sfx::Hammer, Sfx::Alarm, Sfx::Horn, Sfx::Done, Sfx::Coin, Sfx::Chant, Sfx::Capture, Sfx::Win, Sfx::Lose, Sfx::Shield, Sfx::Flesh, Sfx::Spear, Sfx::Hit, Sfx::Crossbow, Sfx::Sling, Sfx::Crash, Sfx::Hoof, Sfx::Flame, Sfx::Cry, Sfx::Neigh];
+pub enum Sfx { Click, Clang, Thud, Arrow, Boom, Chop, Pick, Hammer, Alarm, Horn, Done, Coin, Chant, Capture, Win, Lose, Shield, Flesh, Spear, Hit, Crossbow, Sling, Crash, Hoof, Flame, Cry, Neigh, Gun, Cannon }
+const ALL: [Sfx; 29] = [Sfx::Click, Sfx::Clang, Sfx::Thud, Sfx::Arrow, Sfx::Boom, Sfx::Chop, Sfx::Pick, Sfx::Hammer, Sfx::Alarm, Sfx::Horn, Sfx::Done, Sfx::Coin, Sfx::Chant, Sfx::Capture, Sfx::Win, Sfx::Lose, Sfx::Shield, Sfx::Flesh, Sfx::Spear, Sfx::Hit, Sfx::Crossbow, Sfx::Sling, Sfx::Crash, Sfx::Hoof, Sfx::Flame, Sfx::Cry, Sfx::Neigh, Sfx::Gun, Sfx::Cannon];
 
 /// Every sound with its takes, when each was last played, and which take that was.
 pub struct Audio { sounds: Vec<Vec<Sound>>, last: [(f64, usize); ALL.len()], volume: f32, alerts: f32 }

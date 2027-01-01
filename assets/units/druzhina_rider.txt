@@ -1,4 +1,4 @@
-page 2048 4296
+page 2048 4304
 unit druzhina_rider
 cell 290 282 92
 stride 1.380

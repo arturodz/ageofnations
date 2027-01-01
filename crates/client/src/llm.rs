@@ -94,6 +94,8 @@ fn schema() -> serde_json::Value {
 /// What one team knows, and nothing it could not see.
 fn report(w: &World, team: u8) -> String {
     let mut s = format!("Minute {} of the match. Water on map: {}.\n", w.tick / 1200, w.map.terrain.contains(&WATER));
+    let _ = writeln!(s, "To win: {}. {}.", w.rules.victory.about(), if w.tick < w.truce() { format!("A truce holds until minute {}", w.truce() / 1200) } else { "There is no truce".into() });
+    for c in &w.clocks { let _ = writeln!(s, "{} will win by {:?} in {} minutes unless stopped.", if c.team == team { "Your side" } else { "An enemy side" }, c.how, c.ends.saturating_sub(w.tick) / 1200); }
     for (i, p) in w.players.iter().enumerate() {
         let id = i as u8;
         let _ = write!(s, "Player {i} ({}, {}{}): score {}, controls {}% of the land", CIVS[p.civ].name, if p.team == team { "yours" } else { "enemy" }, if p.alive { "" } else { ", defeated" }, w.score(id), p.control / 10);
@@ -113,7 +115,7 @@ fn report(w: &World, team: u8) -> String {
 
 #[test]
 fn reports_hide_enemy_details() {
-    let w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), seed: 1, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 2, boost: 0 }).collect() });
+    let w = World::new(&Setup { map: MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 1, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 2, boost: 0 }).collect() });
     let r = report(&w, 1);
     assert_eq!(r.matches("villagers").count(), 1, "{r}");
     assert!(r.contains("Player 0 (Britons, enemy)"));

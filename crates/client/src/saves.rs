@@ -32,7 +32,8 @@ pub fn keep(g: &mut Game, dir: &Path, net: Option<&Client>, leaving: bool) -> Re
 fn save_due(g: &mut Game, dir: &Path, net: Option<&Client>, leaving: bool) -> Result<(), String> {
     if g.saving.as_ref().is_some_and(|t| t.is_finished()) { settle(g)? }
     let ask = std::mem::take(&mut g.save_now);
-    if g.replay.is_some() { return Ok(()) }
+    // A challenge sends its own enemies, which a log of commands does not know.
+    if g.replay.is_some() || g.trial.is_some() { return Ok(()) }
     let (online, log) = match (&g.link, net) {
         // The log is gone once the server has closed the room.
         (Link::Net { cursor }, Some(n)) if n.entries.len() >= *cursor => (true, &n.entries[..*cursor]),
@@ -45,7 +46,7 @@ fn save_due(g: &mut Game, dir: &Path, net: Option<&Client>, leaving: bool) -> Re
     if !(ask || replay || auto) { return if leaving { settle(g) } else { Ok(()) } }
     // Coming back to the same online match must not make a second file.
     let name = if replay && online { format!("replay-{:016x}.aon", g.setup.seed) } else if replay { format!("replay-{}.aon", g.began) } else if ask { format!("save-{}.aon", now()) } else { format!("{AUTO}{}.aon", g.began) };
-    let head = Head { setup: g.setup.clone(), me: g.me, names: (0..g.w.players.len() as u8).map(|p| g.name(p)).collect(), date: now(), ticks: g.w.tick, hash: g.w.hash(), online, finished: replay };
+    let head = Head { setup: g.setup.clone(), me: g.me, names: (0..g.w.players.len() as u8).map(|p| g.called(p)).collect(), date: now(), ticks: g.w.tick, hash: g.w.hash(), online, finished: replay };
     let bytes = record::write(&head, log);
     g.filed = replay && g.w.over.is_some();
     g.saved = g.w.tick;
@@ -188,7 +189,7 @@ impl Shelf {
                     art.text(h.setup.map.name(), x + 190.0 * s, y + 22.0 * s, 16.0 * s, INK, false);
                     art.text(&clock(h.ticks), x + 330.0 * s, y + 22.0 * s, 16.0 * s, GOLD_C, false);
                     let kind = if h.online { "Online: " } else if is_auto(&it.path) { "Automatic: " } else { "" };
-                    let mut who = format!("{kind}{}", h.names.join(", "));
+                    let mut who = crate::lang::fixed(&format!("{kind}{}", h.names.join(", ")));
                     if art.width(&who, 15.0 * s, false) > 350.0 * s { while !who.is_empty() && art.width(&format!("{who}..."), 15.0 * s, false) > 350.0 * s { who.pop(); } who += "..." }
                     art.text(&who, x + 420.0 * s, y + 22.0 * s, 15.0 * s, DIM, false);
                     if ui.button(art, Rect::new(x + 784.0 * s, y, 120.0 * s, 32.0 * s), if h.finished { "Watch" } else { "Continue" }, true) { open = Some((it.path.clone(), h.ticks)) }
@@ -242,7 +243,7 @@ mod tests {
     #[test]
     fn files_are_listed_loaded_pruned_and_refused() {
         let dir = std::env::temp_dir().join(format!("aon-saves-{:x}", net::random()));
-        let setup = Setup { map: MapKind::Lake, size: Default::default(), seed: 3, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 2, boost: 0 }).collect() };
+        let setup = Setup { map: MapKind::Lake, size: Default::default(), rules: Default::default(), seed: 3, pop: 200, seats: (0..2).map(|i| Seat { civ: i, team: i, ai: 2, boost: 0 }).collect() };
         let mut w = World::new(&setup);
         for _ in 0..300 { w.step(&[]) }
         let head = Head { setup, me: 0, names: vec!["A".into(), "B".into()], date: 1_700_000_000, ticks: 300, hash: w.hash(), online: false, finished: false };

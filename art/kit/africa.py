@@ -260,3 +260,125 @@ def embassy(k):                                         # guest palace: tall rib
     slot(k,'x',.82,1.76,.35,.09,.2); flat(k,.95,.28,1.72,.56,.56); k.box(1.0,.3,0,1.66,.56,.05,'rug'); [k.box(u,.42,.05,u+.14,.54,.12,'white') for u in (1.08,1.4)]; door(k,'y',.62,1.32,.2,.42)
     k.box(.12,1.14,0,.55,1.4,.012,'rug'); envoy(k); chest(k,.35,.5); chest(k,.58,.24,0,.16,.24); lowwall(k,.08,.08,.17,.8,.2); lowwall(k,.17,.08,.9,.17,.2); pots(k,((.35,1.62,.24),),'redrock')
 SHEETS['africa_embassy']=[("africa_embassy",embassy,2,"noble guest palace of smooth plastered mud brick: tall entrance block with rounded buttresses ending in clay cones and a pale lime-washed frame round a carved dark door, projecting palm beam ends, flat roofs with parapet and an upper room, at the side a palm-mat shade on poles over a dull red rug with pale cushions, red carpet to the door, water jar; on each side of the front a tall pole with one long narrow flat magenta banner, two closed gift chests in the forecourt; a dignified guest house for foreign envoys, no religious signs, no chimney, no workshop clutter")]
+def gun_tower(k):                                       # leaning drum, clay cones between the guns
+    lathe(k,.5,.5,[(0,.5),(.36,.465)],'coral',28); lathe(k,.5,.5,[(.36,.455),(1.0,.41),(1.06,.45),(1.14,.45)],'mud',28); cyl(k,.5,.5,1.14,1.146,.4,.4,'top',28); breastwork(k,.5,.5,.45,1.14,'mud',.2,.13,w=.3,top=lambda x,y,z:pin(k,x,y,z-.08,z+.17,.09))
+    for a in ('x','y'):
+        gun(k,a,.06,.5,1.24); port(k,a,.07,.5,.62,c='coral')
+    for t in (200,216,234,250):
+        c,s=math.cos(math.radians(t)),math.sin(math.radians(t)); beam(k,(.5+.38*c,.5+.38*s,.9),(.5+.55*c,.5+.55*s,.9),.02,'timber')
+    k.mesh([(.05,.24,.4),(.24,.05,.4),(.24,.05,.82),(.05,.24,.82)],[(0,1,2,3)],'cloth')
+def keep(k):                                            # the watch tower grown up: a second stage, twice the cones
+    mass(k,.03,.03,.97,.97,0,.6,'coral',.03,0,0); mass(k,.07,.07,.93,.93,.6,1.85,'mud',.07,.13,.28); mass(k,.27,.27,.73,.73,1.85,2.55,'mud',.04,.1,.28)
+    for u in (.5,): pin(k,.17,u,1.9,2.2,.075); pin(k,u,.17,1.9,2.2,.075)
+    for a in ('x','y'): studs(k,a,.13,(.24,.42,.6,.78),(.85,1.2,1.55),.12); studs(k,a,.3,(.4,.6),(2.2,),.1); slot(k,a,.105,.32,1.32,.07,.17); slot(k,a,.29,.5,2.32,.08,.15)
+    door(k,'x',.03,.5,.24,.44); banner(k,'y',.08,.69,.68,1.42,.2); banner(k,'x',.08,.69,.68,1.42,.2)
+SHEETS['africa_towers']=[("africa_bombard_tower",gun_tower,1,"squat round gun tower: thick foot of pale grey coral stone, leaning drum of smooth mud brick, flat solid clay gun platform on top ringed by broad low merlons that end in soft clay cones, two short thick dark iron bombards looking out through the gaps, one to the lower left and one to the lower right, one round black gun port in a pale coral ring under each, few beam ends, one clean magenta banner on the near side"),
+    ("africa_keep",keep,1,"strong tall tower keep: coral stone foot with a small dark door, broad leaning mud-brick shaft with many rows of beam ends, parapet crowned with clay cones on corners and sides, a second smaller mud-brick stage on top with its own four clay cones and dark slits, flat clay floors, two long clean magenta banners")]
+# --- buildings of single peoples --------------------------------------------------------------------------------------------
+COL.update(pise=(.45,.31,.20))
+def moved(k,dx,dy,f,*a):                                # build f shifted over the plan
+    M=k.M; k.M=M@Matrix.Translation((dx,dy,0)); f(k,*a); k.M=M
+def relief(k,ax,p,a,b,z,rows=3,c='pise'):               # bands of sunk lozenges between two ledges, near the top of a wall
+    d=.055; n=max(3,round((b-a)/.13)); s=(b-a)/n
+    f=lambda u,v,z0,z1,o,q:k.box(*((p-o,u,z0,p+.05,v,z1) if ax=='x' else (u,p-o,z0,v,p+.05,z1)),q)
+    f(a,b,z-.05,z-.015,.025,c); f(a,b,z+rows*d+.015,z+rows*d+.05,.025,c)
+    for j in range(rows):
+        for i in range(n):
+            if (i+j)%2==0: f(a+(i+.15)*s,a+(i+.85)*s,z+j*d,z+(j+1)*d-.008,.012,'dark')
+def steps4(k,x,y,z,s=.085,c='pise'): k.box(x-s,y-s,z,x+s,y+s,z+.1,c); k.box(x-s*.62,y-s*.62,z+.1,x+s*.62,y+s*.62,z+.19,c); k.box(x-s*.3,y-s*.3,z+.19,x+s*.3,y+s*.3,z+.27,c)   # stepped corner horn
+def kasbah(k):                                          # Berber kasbah: closed high block, four tapering corner towers with patterned tops
+    mass(k,.95,.95,2.7,2.7,0,1.45,'pise',.08,.12,0); mass(k,1.4,1.4,2.2,2.2,1.45,1.72,'pise',.03,.09,0)
+    for x,y in ((.98,.98),(2.62,.98),(.98,2.62),(2.62,2.62)):
+        h=2.05; r=.38; t=.12; mass(k,x-r,y-r,x+r,y+r,0,h,'pise',t,.1,0); q=r-t
+        for a in (-1,1):
+            for b in (-1,1): steps4(k,x+a*(q-.07),y+b*(q-.07),h+.08)
+        for ax,u,v in (('x',x,y),('y',y,x)):
+            p=u-q-.02; relief(k,ax,p,v-q+.03,v+q-.03,h-.3); [slot(k,ax,u-r+t*.62,v+e,1.3,.055,.17) for e in (-.09,.09)]
+            if (ax,x)!=('y',2.62): slot(k,ax,u-r+t*.4,v,.82,.055,.15)
+    for ax in ('x','y'): relief(k,ax,1.0,1.34,2.26,1.13,3); [slot(k,ax,.985,u,.78,.07,.17) for u in (1.5,1.8,2.1)]
+    for u in (1.5,1.8,2.1): steps4(k,1.06,u,1.53,.07); steps4(k,u,1.06,1.53,.07)
+    # tall gate in a stepped frame on the sunlit side
+    k.box(.82,1.5,0,1.02,2.1,.72,'pise'); k.box(.79,1.56,0,.84,2.04,.64,'coral'); k.box(.77,1.63,0,.84,1.97,.54,'carved'); relief(k,'x',.82,1.52,2.08,.0+.76,2)
+    # low store and yard wall before it
+    mass(k,1.5,.3,2.45,.98,0,.5,'pise',.03,.08,0); door(k,'x',1.52,.62,.2,.34,c='carved'); slot(k,'y',.31,1.85,.26); slot(k,'y',.31,2.2,.26)
+    lowwall(k,.12,.12,.24,1.35,.3,'pise'); lowwall(k,.24,.12,1.5,.24,.3,'pise'); lowwall(k,.12,2.15,.24,2.85,.3,'pise')
+    for y in (1.35,2.15): k.box(.1,y-.08,0,.26,y+.08,.5,'pise'); steps4(k,.18,y,.5,.07)
+    pots(k,((.5,.55,.32),(.72,.45,.26),(.48,.82,.28)),'redrock'); basket(k,1.1,.55,'straw'); k.box(1.25,.45,0,1.42,.72,.16,'plank')
+    banner(k,'x',.78,1.17,.62,1.2,.0+.22); banner(k,'y',.78,2.62,.6,1.25,.24)
+def quay(k,Z=.36,c='coral'):                            # the dock's plan in stone, a little wider at the foot
+    for x0,y0,x1,y1 in ((1.0,1.15,2.88,2.88),(.1,1.75,1.0,2.55),(1.75,.1,2.5,1.15)):
+        k.box(x0-.03,y0-.03,0,x1,y1,.1,c); k.box(x0,y0,.1,x1,y1,Z-.07,c); k.box(x0-.03,y0-.03,Z-.07,x1,y1,Z-(x0!=1)*.003,c)
+    for x,y in ((.2,1.85),(.2,2.45),(1.85,.2),(2.4,.2),(1.12,1.27)): cyl(k,x,y,Z,Z+.17,.06,.05,'stone',10)   # mooring stones
+    for x,y in ((.06,1.95),(.06,2.35),(1.95,.06),(2.3,.06),(1.3,1.11),(.96,1.45)): cyl(k,x,y,0,Z+.08,.035,.035,'timber',8)   # fenders
+def harbour(k):                                         # Swahili harbour: coral quay, long store, squat tower with slits
+    Z=.36; quay(k)
+    mass(k,1.0,1.98,1.86,2.84,Z,Z+1.15,'coral',.07,0,0); k.box(1.03,2.01,Z+1.15,1.83,2.81,Z+1.23,'coral'); k.box(1.1,2.08,Z+1.23,1.76,2.74,Z+1.236,'top'); merlon_row(k,1.03,2.01,1.83,2.81,Z+1.23,'coral',.2,.08,top=lambda k,a,b,d,e,g:k.box(a,b,g,d,e,g+.16+.004*(d-a>e-b),'coral'))
+    for u in (1.22,1.43,1.64): slot(k,'y',2.04,u,Z+.78,.05,.24)
+    for u in (2.2,2.41,2.62): slot(k,'x',1.06,u,Z+.78,.05,.24)
+    slot(k,'y',2.02,1.3,Z+.3,.05,.22); door(k,'x',1.01,2.41,.24,.46,Z,'carved')
+    mass(k,1.98,1.45,2.86,2.86,Z,Z+.66,'coral',.03,.1,0); k.box(2.3,2.0,Z+.66,2.82,2.82,Z+1.02,'coral'); k.box(2.24,1.94,Z+1.02,2.87,2.87,Z+1.1,'palm'); studs(k,'x',2.0,spread_(1.5,2.8,7),(Z+.57,),.1); studs(k,'y',1.47,spread_(2.02,2.84,5),(Z+.57,),.1)
+    door(k,'x',1.98,1.72,.26,.44,Z,'carved'); slot(k,'y',1.46,2.42,Z+.22,.13,.2); k.box(2.28,2.3,Z+.76,2.32,2.5,Z+.94,'dark')
+    moved(k,-.02,-.56,crane); pots(k,((2.05,1.25,.32),(2.25,1.3,.28),(2.62,1.27,.34)),'red',Z); basket(k,1.95,.75,'white',.11,.13,Z); k.box(2.15,.5,Z,2.38,.74,Z+.22,'plank'); logs(k,.35,.85,2.28,2,.1,z=Z); basket(k,.5,1.95,'straw',.11,.15,Z)
+    banner(k,'x',1.08,2.67,Z+.12,Z+.7,.2); flag(k,2.82,1.25,1.5,z=Z)
+SHEETS['africa_kasbah']=[("africa_kasbah",kasbah,3,"Berber kasbah of the Atlas valleys, an exception to the country above: one tall closed block of rammed earth and mud brick in dull dusty ochre-brown, sun-bleached and low in saturation, never red, pink or salmon, with four high square corner towers that taper upward, smooth plain lower walls with fine cracks and rain streaks, near the top of every tower and wall a broad band of geometric relief of small sunk brick lozenges and chevrons between two ledges, stepped pointed horns on all corners, few narrow slits, tall carved dark wooden gate in a pale frame, low flat store, low yard wall, clay jars; no beam ends, no rounded cones, no plaster studs; the yard is open and transparent")]
+SHEETS['africa_harbour']=[("africa_harbour",harbour,3,"fortified stone harbour of the Swahili coast: solid quay of rough pale grey coral stone blocks with a smooth worn edge, dark and weedy toward its foot, two short stone piers, round mooring stones and wooden fender posts, squat massive square defence tower of pale coral stone with narrow dark slits and square battlements, long low coral stone warehouse with a flat roof, a row of beam ends, a small upper room under palm mats and richly carved dark wooden doors, every wall of rough pitted pale grey coral blocks and not of smooth plaster, no pink light on the stone beside the cloths, wooden hoisting crane with a crate on its rope, clay jars, mangrove poles, baskets; the quay is solid stone with a paved top; no water, nothing below the foot of the quay, no grass and no loose stones at its foot")]
+# --- places of learning -----------------------------------------------------------------------------------------------------
+def university(k):                                      # scholars' court: manuscript house, pillared walk, round star tower with a stair winding up outside
+    mass(k,1.2,1.95,2.88,2.88,0,1.15,'mud',.05,.13,.22); studs(k,'y',2.0,spread_(1.3,2.15,4),(1.0,)); studs(k,'x',1.25,spread_(2.05,2.8,4),(1.0,))
+    mass(k,2.1,.25,2.88,2.0,0,.95,'mud',.05,.12,.2)
+    for y in (.35,.75,1.15,1.55): k.box(1.72,y-.06,0,1.84,y+.06,.62,'mud'); pin(k,1.78,y,.7,.98,.075)
+    k.box(1.68,.26,.62,2.16,1.98,.66,'timber'); k.box(1.66,.24,.66,2.16,1.98,.76,'mud'); k.box(1.72,.3,.761,2.12,1.94,.765,'top'); studs(k,'x',1.7,spread_(.3,1.6,6),(.64,),.09)
+    def lattice(ax,p,u,z,w=.2,h=.28): k.box(*((p-.03,u-w/2-.04,z-.04,p+.05,u+w/2+.04,z+h+.04) if ax=='x' else (u-w/2-.04,p-.03,z-.04,u+w/2+.04,p+.05,z+h+.04)),'coral'); k.box(*((p-.05,u-w/2,z,p+.05,u+w/2,z+h) if ax=='x' else (u-w/2,p-.05,z,u+w/2,p+.05,z+h)),'carved')
+    for u in (1.45,2.02): lattice('y',1.97,u,.5)
+    door(k,'y',1.95,1.73,.26,.5,c='carved'); lattice('x',1.22,2.45,.45,.24,.3)
+    lattice('y',.27,2.64,.42)
+    for u in (.55,.95,1.35): door(k,'x',2.12,u,.2,.42,c='carved')
+    # tower and its stair
+    x,y=.64,2.3; lathe(k,x,y,[(0,.43),(.1,.41),(1.62,.3),(1.68,.42),(1.76,.44),(1.84,.44)],'mud',26); cyl(k,x,y,1.84,1.846,.37,.37,'top',24)
+    for i in range(11): t=2*math.pi/11*i; pin(k,x+.395*math.cos(t),y+.395*math.sin(t),1.8,2.04,.055)
+    n=22
+    for i in range(n):
+        t=math.radians(178+i*13); z=.07*(i+1); r=.41-.11*z/1.62; u=math.radians(13.5); q=[(x+R*math.cos(a),y+R*math.sin(a)) for R,a in ((r-.05,t),(r+.16,t),(r+.16,t+u),(r-.05,t+u))]; z0=max(0,z-.2)
+        k.mesh([(*p,z0) for p in q]+[(*p,z) for p in q],[(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)],'coral')
+    armillary(k,x,y,1.846,.28,'coral',.24)
+    # mat shade over the desks, jars, wall
+    flat(k,.55,.62,1.35,1.2,.66,r=.04); k.box(.5,.55,0,1.42,1.28,.012,'hide')
+    for p in ((.72,.92),(1.14,.92)): lectern(k,*p,c='carved')
+    lowwall(k,.1,.1,.22,1.6,.28); lowwall(k,.22,.1,.7,.22,.28); lowwall(k,1.25,.1,2.05,.22,.28); pots(k,((.42,1.5,.28),(1.45,1.7,.26)),'redrock')
+    for u in (.7,1.25): pin(k,u,.16,0,.56,.09)
+    banner(k,'y',.3,2.33,.2,.78,.22); flag(k,.4,.4,1.15,.22,.38)
+SHEETS['africa_university']=[("africa_university",university,3,"scholars' court with a manuscript library, a place of learning and not a mosque: two-storey mud-brick library and a row of study rooms with finely carved dark wooden lattice windows in pale coral frames, a flat-roofed walk on square clay pillars, a round mud tower with a stair of pale stone steps winding up around its outside to a flat top ringed by small clay cones that carries an armillary sphere of bronze rings, a shade of woven palm mats over wooden reading desks with open books, clay jars, low rounded yard wall; the court is open and transparent")]
+# --- wonder -------------------------------------------------------------------------------------------------------------
+def wonder(k):                                          # great cone tower with a winding ramp inside round walls, four pylons
+    X=2.5; G=math.radians(180)
+    def ringwall(R,t,z0,z1,c,gap=0,n=72,top=0):         # round wall, open at the sunlit gate
+        a0=G+gap; a1=G+2*math.pi-gap; A=[a0+(a1-a0)*i/n for i in range(n+1)]; vs=[(X+r*math.cos(a),X+r*math.sin(a),z) for r,z in ((R+.05,z0),(R,z1),(R-t,z1),(R-t,z0)) for a in A]; m=n+1
+        k.mesh(vs,[(j*m+i,j*m+i+1,((j+1)%4)*m+i+1,((j+1)%4)*m+i) for j in range(4) for i in range(n)]+([(0,m,2*m,3*m),(n,m+n,2*m+n,3*m+n)] if gap else []),c)
+    ringwall(2.3,.24,0,.95,'coral',.17); ringwall(2.33,.05,.9,.97,'coral',.17)
+    for i in range(64):                                 # two courses of stones set zigzag under the crest
+        a=G+.2+(2*math.pi-.4)*(i+.5)/64; d=.035*(1 if i%2 else -1); [beam(k,(X+2.34*math.cos(a-.03),X+2.34*math.sin(a-.03),z-d),(X+2.34*math.cos(a+.03),X+2.34*math.sin(a+.03),z+d),.014,'dark') for z in (.68,.79)]
+    for i in range(20): a=G+.3+(2*math.pi-.6)*i/19; pin(k,X+2.18*math.cos(a),X+2.18*math.sin(a),.93,1.3,.1,'coral')
+    # round terrace with ribs, its roof a walk
+    lathe(k,X,X,[(0,1.72),(1.42,1.62),(1.44,1.68),(1.56,1.68)],'mud',48); cyl(k,X,X,1.56,1.566,1.6,1.6,'top',48)
+    for i in range(24): a=2*math.pi*i/24+.13; pin(k,X+1.64*math.cos(a),X+1.64*math.sin(a),0,2.0,.12)
+    for i in range(24):
+        a=2*math.pi*(i+.5)/24+.13; c,s=math.cos(a),math.sin(a)
+        for z in (.95,1.25): beam(k,(X+1.5*c,X+1.5*s,z),(X+1.82*c,X+1.82*s,z),.024,'timber')
+    # the cone
+    f=lambda z:1.22-.72*((z-1.5)/2.6); H=4.0
+    lathe(k,X,X,[(1.5,f(1.5)),(2.6,f(2.6)),(3.55,f(3.55)),(3.95,.46),(4.25,.3),(4.45,.13),(4.52,.02)],'mud',40); lathe(k,X,X,[(4.48,.05),(4.58,.1),(4.68,.09),(4.8,.01)],'white',12)
+    n=104
+    for i in range(n):                                  # ramp, one turn and three quarters
+        a=G+math.radians(20)+math.radians(6.1)*i; b=a+math.radians(6.4); z=1.58+2.0*i/n; r=f(z); q=[(X+R*math.cos(t),X+R*math.sin(t)) for R,t in ((r-.1,a),(r+.17,a),(r+.17,b),(r-.1,b))]; k.mesh([(*p,z-.1) for p in q]+[(*p,z+.02) for p in q],[(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)],'coral')
+    for z in (1.95,2.3,2.65,3.0,3.35,3.7):
+        for i in range(14): a=2*math.pi*(i+(round(z*20)%2)*.5)/14; c,s=math.cos(a),math.sin(a); r=f(z); beam(k,(X+(r-.1)*c,X+(r-.1)*s,z),(X+(r+.13)*c,X+(r+.13)*s,z),.024,'timber')
+    for i in range(8): a=2*math.pi*(i+.5)/8; pin(k,X+.5*math.cos(a),X+.5*math.sin(a),3.55,4.05,.09)
+    # pylons on the corners
+    for x,y,h in ((.62,4.38,2.1),(4.38,4.38,2.1),(4.38,.62,2.1),(.62,.62,1.55)):
+        mass(k,x-.48,y-.48,x+.48,y+.48,0,.4,'coral',.03,0,0); mass(k,x-.44,y-.44,x+.44,y+.44,.4,h,'mud',.13,.12,.36); pin(k,x,y-.27,h,h+.34,.07); pin(k,x-.27,y,h,h+.34,.07)
+        for z in [.75+.34*i for i in range(4) if .75+.34*i<h-.15]: e=.44-.13*(z-.4)/(h-.4); [studs(k,a,(x if a=='x' else y)-e,[(y if a=='x' else x)+d for d in (-.2,0,.2)],(z,),.12) for a in 'xy']
+    # gate
+    for y in (2.0,3.0): mass(k,.06,y-.2,.6,y+.2,0,1.55,'mud',.05,0,0); pin(k,.32,y,1.45,2.1,.17); studs(k,'x',.1,(y-.1,y+.1),(.5,.8,1.1,1.35),.11)
+    k.box(.14,2.18,.95,.54,2.82,1.4,'mud'); k.box(.1,2.18,.9,.56,2.82,.97,'timber'); [pin(k,.32,u,1.38,1.72,.08) for u in (2.32,2.5,2.68)]; door(k,'x',.86,2.5,.42,.8,c='carved'); k.box(.8,2.2,0,.9,2.8,.95,'coral')
+    banner(k,'x',.16,2.0,.45,1.2,.24); banner(k,'x',.16,3.0,.45,1.2,.24); banner(k,'x',.24,4.38,.75,1.7,.34); banner(k,'y',.24,4.38,.75,1.7,.34); banner(k,'y',.24,.62,.55,1.25,.34)
+SHEETS['africa_wonder']=[("africa_wonder",wonder,5,"the greatest building of the golden empire, a colossal round tower palace: high circular outer wall of finely laid pale grey coral stone blocks with a zigzag frieze and a ring of low cones, inside it a broad round mud-brick terrace with close-set rounded buttresses ending in clay cones, and rising from it one immense tapering cone-shaped mud-brick tower with rows of projecting palm beam ends, a ramp of pale stone winding around it to the top, and a white ostrich egg on its rounded tip, four tall leaning square pylons with clay cones on the corners, gate between two cone-topped buttress towers with a carved dark wooden door; smooth plaster, crisp and well kept")]

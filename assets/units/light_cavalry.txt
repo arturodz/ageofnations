@@ -1,4 +1,4 @@
-page 2048 3496
+page 2048 3504
 unit light_cavalry
 cell 194 194 59
 stride 1.380

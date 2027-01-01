@@ -30,7 +30,7 @@ def paint():
     ask=f"Use the built-in image_gen tool exactly once, with the attached picture as its input image, then copy the generated file to ./paint.png. Do not write code, do not post-process, do nothing else. Image prompt: {LOOK[0]} {CAM} Square 1254x1254{'' if one else f', {cols} columns, {cols} rows'}. {LOOK[1]} {body}"
     for _ in range(3):
         if os.path.exists(f): os.remove(f)
-        subprocess.run(['codex','exec','--ephemeral','--skip-git-repo-check','-s','workspace-write','-C',W,'-i','guide.png','-'],input=ask,text=True,capture_output=True,timeout=900)
+        subprocess.run(['codex','exec','--ephemeral','--skip-git-repo-check','-s','workspace-write','-C',W,'-i',f'{W}/guide.png','-'],input=ask,text=True,capture_output=True,timeout=900)
         if os.path.exists(f) and mask(Image.open(f)).min()<40: return
     sys.exit('no transparent painting after 3 tries')
 def fit():
