@@ -92,7 +92,7 @@ fn paint(only: &[String]) {
             s.spawn(|| loop {
                 let Some(card) = queue.lock().unwrap().pop() else { break };
                 let who: Vec<&str> = card.split('+').map(manifest::skin).collect();
-                let task = format!("Edit the attached image ({card}.card.png) with the built-in image_gen tool exactly once, using the attached image as the edit target, then copy the generated file to ./{card}.png. Do not write code, do not post-process. Edit prompt: {}", manifest::skin_prompt(&who));
+                let task = format!("Edit the attached image ({card}.card.png) with the built-in image_gen tool exactly once, using the attached image as the edit target, then copy the generated file to ./{card}.png. Do not write code, do not post-process. Edit prompt: {}", manifest::skin_prompt(&who, card.split('+').all(manifest::beast)));
                 let done = Command::new("codex")
                     .args(["exec", "--ephemeral", "--skip-git-repo-check", "-s", "workspace-write", "-C", &dir, "-i", &format!("{dir}/{card}.card.png"), "--", &task])
                     .stdin(std::process::Stdio::null())

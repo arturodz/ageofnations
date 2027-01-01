@@ -1,5 +1,5 @@
 //! World state and the tick loop.
-use crate::{ai::AiState, command::Command, data::*, garrison::Work, lands::{MapKind, Size}, map::*, market::Market, nav::Nav};
+use crate::{ai::AiState, command::Command, data::*, garrison::Work, beasts::{fauna, Fauna}, lands::{MapKind, Size}, map::*, market::Market, nav::Nav};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -119,7 +119,7 @@ pub struct Ent {
     pub locked: bool,
     /// Units inside, in order of arrival.
     pub guests: Vec<u32>,
-    /// Teams that have ever seen this building.
+    /// Teams that have ever seen this building or wild animal.
     pub seen: u8,
     /// Who struck this building, and when last.
     pub raid: Vec<(u8, u32)>,
@@ -132,8 +132,8 @@ pub struct Ent {
 }
 
 impl Ent {
-    /// Livestock somebody has begun to eat: it lies where it fell.
-    pub fn carcass(&self) -> bool { self.kind.is_livestock() && self.food < meat(self.kind) * SC }
+    /// An animal that was brought down, or that somebody has begun to eat: it lies where it fell.
+    pub fn carcass(&self) -> bool { self.kind.beast().is_some_and(|b| self.hp <= 0 || self.food < b.food * SC) }
     pub fn start(&mut self, o: Order) {
         if let Order::Gather { .. } | Order::Farm(_) | Order::Butcher(_) = o { self.job = Some(o) }
         self.order = o;
@@ -291,7 +291,7 @@ pub struct World {
     pub market: Market,
     pub(crate) ents: Vec<Option<Ent>>,
     gens: Vec<u16>,
-    free: Vec<u32>,
+    pub(crate) free: Vec<u32>,
     pub shots: Vec<Shot>,
     pub nav: Nav,
     /// First unit on each tile, then linked through `after`; stores index + 1.
@@ -310,6 +310,9 @@ pub struct World {
     pub(crate) rng: Rng,
     /// Finished buildings of each player that accept resources.
     pub(crate) depots: Vec<Vec<u32>>,
+    /// The animals of this map, and how much food its game grows back to.
+    pub fauna: Fauna,
+    pub(crate) game: i32,
 }
 
 pub fn dist(dx: i32, dy: i32) -> i32 { isqrt(dx as i64 * dx as i64 + dy as i64 * dy as i64) }
@@ -338,9 +341,10 @@ impl World {
             }
         }).collect::<Vec<_>>();
         let n = players.len();
+        let wild = crate::beasts::stock(&map, setup.map, &starts, setup.seed);
         let mut w = World {
             tick: 0, map, market: Market::new(n as i32), ents: vec![], gens: vec![], free: vec![], shots: vec![], nav: Nav::default(),
-            first: vec![0; nn], after: vec![], vis: vec![vec![0; nn]; teams], events: vec![], over: None, pop_limit: (setup.pop as i32).clamp(50, MAX_POP), control: vec![0; nn], control_history: vec![], counts: vec![[0; KINDS]; n], players, depots: vec![vec![]; n], rng: Rng::new(setup.seed ^ 0xB10_0D),
+            first: vec![0; nn], after: vec![], vis: vec![vec![0; nn]; teams], events: vec![], over: None, pop_limit: (setup.pop as i32).clamp(50, MAX_POP), control: vec![0; nn], control_history: vec![], counts: vec![[0; KINDS]; n], players, depots: vec![vec![]; n], fauna: fauna(setup.map), game: 0, rng: Rng::new(setup.seed ^ 0xB10_0D),
         };
         for (slot, &p) in by_team.iter().enumerate() {
             let (x, y) = starts[slot];
@@ -349,8 +353,11 @@ impl World {
                 w.add_unit(p as u8, Kind::Villager, (x + i) * FP, (y + 5) * FP);
             }
             w.add_unit(p as u8, if civ_has(w.players[p].civ, Kind::Scout) { Kind::Scout } else { Kind::Militia }, (x + 5) * FP, (y + 1) * FP);
-            for i in 0..4 { w.add_unit(p as u8, Kind::Sheep, (x + i) * FP, (y - 1) * FP); }
+            let breed = w.fauna.herd[0];
+            for i in 0..breed.beast().unwrap().group { w.add_unit(p as u8, breed, (x + i) * FP, (y - 1) * FP); }
         }
+        for a in wild { w.add_unit(NOBODY, a.kind, a.x * FP + FP / 2, a.y * FP + FP / 2); }
+        w.game = w.wild_food();
         if setup.map == MapKind::Arena { w.fortify() }
         w.census();
         for t in 0..teams { w.look(t as u8) }
@@ -365,9 +372,13 @@ impl World {
     }
     pub fn iter(&self) -> impl Iterator<Item = &Ent> { self.ents.iter().flatten() }
     pub fn count(&self, p: u8, k: Kind) -> i32 { self.counts[p as usize][k as usize] }
-    pub fn stat(&self, e: &Ent) -> &Stats { &self.players[e.owner as usize].stats[e.kind as usize] }
-    pub fn dom(&self, e: &Ent) -> u8 { if e.kind.is_ship() { SHIP_DOM } else { self.players[e.owner as usize].team } }
-    pub fn hostile(&self, a: u8, b: u8) -> bool { self.players[a as usize].team != self.players[b as usize].team }
+    pub fn stat(&self, e: &Ent) -> &Stats { self.stat_of(e.owner, e.kind) }
+    /// Wild animals are as the table has them.
+    pub(crate) fn stat_of(&self, owner: u8, kind: Kind) -> &Stats { self.players.get(owner as usize).map_or(&BASE[kind as usize], |p| &p.stats[kind as usize]) }
+    pub fn dom(&self, e: &Ent) -> u8 { self.dom_of(e.owner, e.kind) }
+    fn dom_of(&self, owner: u8, kind: Kind) -> u8 { if kind.is_ship() { SHIP_DOM } else { self.players.get(owner as usize).map_or(BEAST_DOM, |p| p.team) } }
+    /// Animals are nobody's friends, but leave each other alone.
+    pub fn hostile(&self, a: u8, b: u8) -> bool { a != b && (a == NOBODY || b == NOBODY || self.players[a as usize].team != self.players[b as usize].team) }
     /// Nobody outside the team can tell who is inside a building.
     pub fn sees(&self, p: u8, e: &Ent) -> bool { (e.inside == 0 || !self.hostile(p, e.owner)) && self.vis[self.players[p as usize].team as usize][self.map.tile_at(e.x, e.y)] == 2 }
     pub fn height_at(&self, x: i32, y: i32) -> i32 { self.map.high(self.map.tile_at(x, y)) }
@@ -381,8 +392,8 @@ impl World {
         });
         self.gens[i as usize] = self.gens[i as usize].wrapping_add(1).max(1);
         let id = (self.gens[i as usize] as u32) << 16 | i;
-        let s = &self.players[owner as usize].stats[kind as usize];
-        let food = if kind.is_livestock() { meat(kind) * SC } else { 0 };
+        let s = self.stat_of(owner, kind);
+        let food = kind.beast().map_or(0, |b| b.food * SC);
         self.ents[i as usize] = Some(Ent {
             id, kind, owner, x, y, face: (724, 724), hp: s.hp, order: Order::Idle, queue: VecDeque::new(), target: 0, cooldown: 0,
             anim: Anim::Idle, stance: Stance::Aggressive, shape: Shape::Line, patrol: false, inside: 0, left: None, capture: false, captive: 0, dazed: 0, carry: 0, carry_res: 0, returning: false, job: None, post: 0, posted: false, wp: (x, y), wp_until: 0,
@@ -393,7 +404,7 @@ impl World {
     }
 
     pub fn add_unit(&mut self, p: u8, kind: Kind, x: i32, y: i32) -> u32 {
-        let dom = if kind.is_ship() { SHIP_DOM } else { self.players[p as usize].team };
+        let dom = self.dom_of(p, kind);
         let (x, y) = self.nearest_open(x, y, dom);
         self.insert(kind, p, x, y)
     }
@@ -444,6 +455,7 @@ impl World {
 
     /// Removes an entity, crediting `by`.
     pub(crate) fn kill(&mut self, id: u32, by: u8) {
+        if self.fell(id) { return }
         let Some(e) = self.ents[(id & 0xffff) as usize].take_if(|e| e.id == id) else { return };
         self.bury(e, by);
     }
@@ -462,7 +474,7 @@ impl World {
             for item in &e.prod { if let Item::Tech(t) = *item { self.players[e.owner as usize].pending &= !(1 << t) } }
         }
         if e.inside != 0 { if let Some(b) = self.get_mut(e.inside) { b.guests.retain(|g| *g != e.id) } }
-        if by != NOBODY && self.hostile(by, e.owner) {
+        if by != NOBODY && e.owner != NOBODY && self.hostile(by, e.owner) {
             let cost = self.players[e.owner as usize].stats[e.kind as usize].cost;
             let v: i32 = cost.iter().sum();
             self.players[by as usize].killed += v;
@@ -552,7 +564,7 @@ impl World {
         let mut cap = vec![0; self.players.len()];
         for e in self.ents.iter().flatten() {
             let p = e.owner as usize;
-            if !e.done { continue }
+            if !e.done || e.owner == NOBODY { continue }
             self.counts[p][e.kind as usize] += 1;
             if matches!(e.kind, Kind::TownCenter | Kind::Mill | Kind::LumberCamp | Kind::MiningCamp | Kind::Dock | Kind::Camp) { self.depots[p].push(e.id) }
             if !e.kind.is_building() && !e.kind.is_livestock() && e.lodged <= self.tick { pop[p] += 1 }
@@ -613,7 +625,7 @@ impl World {
         for c in v.iter_mut() { if *c == 2 { *c = 1 } }
         let n = self.map.n;
         for e in self.ents.iter().flatten() {
-            let pl = &self.players[e.owner as usize];
+            let Some(pl) = self.players.get(e.owner as usize) else { continue };
             if pl.team != team || e.inside != 0 { continue }
             let t = self.map.tile_at(e.x, e.y);
             let mut r = if e.done { pl.stats[e.kind as usize].los } else { 1 };
@@ -626,12 +638,12 @@ impl World {
             }
         }
         for e in self.ents.iter_mut().flatten() {
-            if e.kind.is_building() && e.seen >> team & 1 == 0 && v[self.map.tile_at(e.x, e.y)] == 2 { e.seen |= 1 << team }
+            if (e.kind.is_building() || e.owner == NOBODY) && e.seen >> team & 1 == 0 && v[self.map.tile_at(e.x, e.y)] == 2 { e.seen |= 1 << team }
         }
         self.vis[team as usize] = v;
     }
 
-    /// Regrowth, once per game second. Living stock breeds more, so overfishing and overhunting cost you later.
+    /// Regrowth, once per game second. Living stock breeds more, so overfishing costs you later.
     fn nature(&mut self) {
         let n = self.map.n;
         // Trees: only on original forest ground, and only beside a tree that still stands.
@@ -643,10 +655,10 @@ impl World {
             }
         }
         if (self.tick / GSEC as u32) % 6 != 0 { return }
-        let (mut sea, mut fish, mut game) = (0, vec![], 0);
+        let (mut sea, mut fish) = (0, vec![]);
         for t in 0..self.map.res.len() {
             if self.map.terrain[t] == WATER { sea += 1 }
-            match self.map.res[t] { R_FISH => fish.push(t), R_GAME => game += 1, _ => {} }
+            if self.map.res[t] == R_FISH { fish.push(t) }
         }
         // Logistic growth: fastest at half of what the water can hold, slow when nearly empty.
         let (cap, have) = (sea / 28, fish.len() as i32);
@@ -655,15 +667,16 @@ impl World {
             let near = if fish.is_empty() || self.rng.below(4) == 0 { self.rng.below(n * n) as usize } else { fish[self.rng.below(have) as usize] };
             let (x, y) = self.map.xy(near);
             let (dx, dy) = (self.rng.range(-5, 5), self.rng.range(-5, 5));
-            self.map.wildlife(x + dx, y + dy, R_FISH);
+            self.map.shoal(x + dx, y + dy);
         }
         // Game keeps to woodland edges nobody has settled.
-        if game < n / 3 {
+        let kind = self.fauna.prey[self.rng.below(2) as usize];
+        if self.wild_food() + kind.beast().unwrap().food <= self.game {
             for _ in 0..6 {
                 let t = self.rng.below(n * n) as usize;
                 if self.control[t] == 0 && self.map.cover[t] > 0 && self.map.res[t] == R_NONE && self.first[t] == 0 {
                     let (x, y) = self.map.xy(t);
-                    self.map.wildlife(x, y, R_GAME);
+                    self.add_unit(NOBODY, kind, x * FP + FP / 2, y * FP + FP / 2);
                     break;
                 }
             }

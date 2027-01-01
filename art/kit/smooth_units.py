@@ -119,7 +119,7 @@ def crisp(o, like):
     gain = (sum(w * e for w, e in L) / sum(w for w, _ in L) / max(np.square(h[m]).mean(), 1e-9)) ** .5 * 1.13 - 1      # some of it is lost again where colours reach black or white
     o = o.copy(); o[..., :3][m] = (o[..., :3] + np.clip(gain, 0, 2.5) * h)[m].clip(0, 1); return o
 
-WALKS, WORKS = ("walk", "wood", "food", "ore"), ("chop", "mine", "farm", "build", "forage", "sow")
+WALKS, WORKS = ("walk", "wood", "food", "ore", "run"), ("chop", "mine", "farm", "build", "forage", "sow")
 EASE = {4: ((0, 1), (1, 2), (0, 3)), 6: ((0, 1), (1, 2), (2, 3), (2, 4), (1, 4), (0, 5))}     # moments added between the poses of rest; `REST` in motion.rs plays them
 FLAT = {"ram": ("walk", "die"), "war_wagon": ("attack", "die"), "war_elephant": ("attack",), "ballista_elephant": ("attack",)}   # painted without the player's colour, or with it in the wrong place: paint from `idle`
 def targets(c, ms, bodies, first, IDLE):
@@ -178,10 +178,10 @@ def make(name, recipe, folder, out):
     print(f"{name}: {n * 8} painted, {len(cells)} in all; most of a figure no picture shows: {worst[0]:.1%} ({worst[1]})", flush=True)
 
 def sheets():
-    import specials
+    import specials, wild
     try: from upgrades import UPGRADE
     except ImportError: UPGRADE = {}
-    return {n: (r, f"{RAW}/{d}", d) for d, R in (("units", {**units.ALL, "trade_cart": specials.SPECIAL["trade_cart"]}), ("special", {**units.ALL, **specials.SPECIAL}), ("upgrade", UPGRADE)) for n, r in R.items() if os.path.exists(f"{RAW}/{d}/{n}.png")}
+    return {n: (r, f"{RAW}/{d}", d) for d, R in (("units", {**units.ALL, "trade_cart": specials.SPECIAL["trade_cart"]}), ("special", {**units.ALL, **specials.SPECIAL, **wild.RECIPES}), ("upgrade", UPGRADE)) for n, r in R.items() if os.path.exists(f"{RAW}/{d}/{n}.png")}
 if __name__ == "__main__":
     from concurrent.futures import ProcessPoolExecutor
     out, *names = sys.argv[1:]; L = sheets()

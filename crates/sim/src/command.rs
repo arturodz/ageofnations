@@ -391,13 +391,15 @@ impl World {
             Act::Target(id) => {
                 let Some(t) = self.get(id) else { return };
                 let (owner, kind, done, tx, ty) = (t.owner, t.kind, t.done, t.x, t.y);
+                let (food, dead) = (self.edible(p, t), t.hp <= 0);
                 let hostile = self.hostile(p, owner);
                 let mut escorts = vec![];
                 for u in units {
                     let k = self.get(u).unwrap().kind;
-                    if owner == p && kind.is_livestock() && k == Kind::Villager {
+                    if food && k == Kind::Villager {
                         self.give(u, Order::Butcher(id), queued);
-                    } else if hostile {
+                    } else if hostile && !dead {
+                        if k == Kind::Monk && owner == NOBODY { continue }
                         if self.players[p as usize].stats[k as usize].atk > 0 || k == Kind::Monk { self.give(u, Order::Attack(id), queued) }
                     } else if k == Kind::Villager && kind.is_building() {
                         let carrying = self.get(u).unwrap().carry > 0 && takes(kind, stock_of(self.get(u).unwrap().carry_res));

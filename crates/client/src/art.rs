@@ -10,6 +10,8 @@ pub const TEAM: [Color; 8] = [
     Color::new(0.16, 0.36, 0.95, 1.0), Color::new(0.88, 0.12, 0.10, 1.0), Color::new(0.10, 0.68, 0.18, 1.0), Color::new(0.96, 0.82, 0.12, 1.0),
     Color::new(0.10, 0.78, 0.80, 1.0), Color::new(0.68, 0.22, 0.80, 1.0), Color::new(0.62, 0.62, 0.64, 1.0), Color::new(0.98, 0.52, 0.08, 1.0),
 ];
+/// An owner's colour; what belongs to nobody has the colour of the land.
+pub fn tint(owner: u8) -> Color { if owner == sim::world::NOBODY { Color::new(0.72, 0.62, 0.44, 1.0) } else { TEAM[owner as usize % 8] } }
 
 /// `page` is the texture it lies on, see `PAGES`.
 #[derive(Clone, Copy, Default)]
@@ -25,6 +27,10 @@ const PAGES: [&str; 7] = ["Texture", "town", "special", "units0", "units1", "uni
 const TOWN: usize = 1;
 const SPECIAL: usize = 2;
 const UNITS: usize = 3;
+/// The last page of units is put together for each match from the animals of its map.
+const WILD: usize = PAGES.len() - 1;
+/// Whether these files show an animal that only some maps have.
+fn wild(name: &str) -> bool { sim::ALL.into_iter().any(|k| k.beast().is_some() && sheet(k) == name) }
 /// Pixels across every page. Shaders count on it.
 const ACROSS: u32 = 4096;
 
@@ -97,7 +103,7 @@ pub struct Art {
     names: HashMap<String, Spr>,
     pieces: Vec<Piece>,
     /// The peoples whose buildings and units are loaded.
-    pub civs: Vec<usize>,
+    pub civs: Vec<usize>, beasts: Vec<Kind>,
     /// By page. The large ones are missing in light graphics.
     full: Option<Vec<Texture2D>>,
     half: Vec<Texture2D>,
@@ -137,7 +143,6 @@ pub struct Art {
     /// Wheat from young to ripe, then stubble.
     pub crops: [Spr; 6],
     pub fish: [Spr; 3],
-    pub game: [Spr; 3],
     pub white: Spr,
     pub body: Font,
     pub title: Font,
@@ -566,6 +571,8 @@ pub fn sheet(k: Kind) -> &'static str {
         Knight => "knight", Camel => "camel", HorseArcher => "horse_archer", Ram => "ram", Mangonel => "mangonel", Trebuchet => "trebuchet",
         Longbowman => "longbowman", AxeThrower => "axe_thrower", Cataphract => "cataphract", Mangudai => "mangudai", Berserk => "berserk",
         Mameluke => "mameluke", Samurai => "samurai", Repeater => "repeater", Monk => "monk", Sheep => "sheep", Cow => "cow",
+        Goat => "goat", Pig => "pig", Turkey => "turkey", Llama => "llama", Buffalo => "buffalo", Deer => "deer", Ibex => "ibex", Zebra => "zebra", Ostrich => "ostrich",
+        Boar => "boar", Elephant => "elephant", Wolf => "wolf", Bear => "bear", Lion => "lion", Tiger => "tiger", Panther => "panther",
         TradeCart => "trade_cart",
         FishingShip => "fishing", Galley => "galley", FireShip => "fire", DemoShip => "demolition",
         _ => {
@@ -604,13 +611,14 @@ impl Art {
         let text = |file: &str| std::fs::read_to_string(dir.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
         let (mut frames, mut names, mut pieces) = (vec![], HashMap::new(), vec![]);
         read_names(&text("atlas.txt"), 0, &mut frames, &mut names);
-        let crew: Vec<String> = (0..PAGES.len() - UNITS).map(|i| std::fs::read_to_string(dir.join(format!("units{i}.txt"))).unwrap_or_default()).collect();
+        let crew: Vec<String> = (0..WILD - UNITS).map(|i| std::fs::read_to_string(dir.join(format!("units{i}.txt"))).unwrap_or_default()).collect();
         let mut units = HashMap::new();
         for (i, t) in crew.iter().enumerate() { units.extend(read_units(t, UNITS + i, &mut frames)) }
         for (folder, page) in [("town", TOWN), ("units", SPECIAL)] {
             let mut files: Vec<String> = std::fs::read_dir(dir.join(folder)).expect(folder).filter_map(|f| Some(format!("{folder}/{}", f.ok()?.file_name().to_str()?.strip_suffix(".txt")?))).collect();
             files.sort();
             for file in files {
+                let page = if wild(file.trim_start_matches("units/")) { WILD } else { page };
                 let (first, text) = (frames.len(), text(&format!("{file}.txt")));
                 let plots = if text.contains("\nunit ") { units.extend(read_units(&text, page, &mut frames)); vec![] } else { read_names(&text, page, &mut frames, &mut names) };
                 pieces.push(Piece { file, page, first, own: frames[first..].to_vec(), plots });
@@ -630,7 +638,7 @@ impl Art {
             half.push(smooth(&halve(&img)));
             if !low { full.push(smooth(&img)) }
         }
-        let read: Vec<Page> = std::thread::scope(|s| crew.iter().enumerate().map(|(i, t)| s.spawn(move || if t.is_empty() { Page::new(8, 8) } else { Page::read(&format!("units{i}.png"), t) })).collect::<Vec<_>>().into_iter().map(|t| t.join().expect("units")).collect());
+        let read: Vec<Page> = std::thread::scope(|s| crew.iter().map(|t| &t[..]).chain([""]).enumerate().map(|(i, t)| s.spawn(move || if t.is_empty() { Page::new(8, 8) } else { Page::read(&format!("units{i}.png"), t) })).collect::<Vec<_>>().into_iter().map(|t| t.join().expect("units")).collect());
         for p in read {
             size.push(vec2(p.w as f32, p.h as f32));
             half.push(p.load(1));
@@ -663,28 +671,28 @@ impl Art {
             &["dirt", "sand", "water", "farm", "forest", "meadow", "pave", "weights", "fog", "extra"]);
         for t in ["dirt", "sand", "water", "farm", "forest", "meadow", "pave"] { ground.set_texture(t, tiled(&format!("t_{t}.png"), (t == "dirt").then_some("t_dry.png"), low)) }
         let mut art = Art {
-            woods: WOODS.map(|w| w.map(|w| w.split(' ').map(get).collect())), snow: 0.0, crops: std::array::from_fn(|i| get(&format!("wheat{i}"))), fish: std::array::from_fn(|i| get(&format!("fish{i}"))), game: std::array::from_fn(|i| get(&format!("game{i}"))),
+            woods: WOODS.map(|w| w.map(|w| w.split(' ').map(get).collect())), snow: 0.0, crops: std::array::from_fn(|i| get(&format!("wheat{i}"))), fish: std::array::from_fn(|i| get(&format!("fish{i}"))),
             white: get("white"), units, buildings, body: font("AlegreyaSans-Medium.ttf"), title: font("AlegreyaSC-Bold.ttf"),
-            size, plots: HashMap::new(), ground_art, cover: Vec2::ONE, unit: 1.0, ships, looks, frames, names, pieces, civs: vec![], full, half, sprite, mask, decal, shade, ground, grass: tiled("t_grass.png", Some("t_snow.png"), low), earth: tiled("t_dirt.png", None, low), hearths: HashMap::new(), _effects: fx, shadows: None, pass: Pass::Sprites, verts: vec![], idx: vec![], texts: vec![], on_half: false, mustered: false, drawn: 0,
+            size, plots: HashMap::new(), ground_art, cover: Vec2::ONE, unit: 1.0, ships, looks, frames, names, pieces, civs: vec![], beasts: vec![], full, half, sprite, mask, decal, shade, ground, grass: tiled("t_grass.png", Some("t_snow.png"), low), earth: tiled("t_dirt.png", None, low), hearths: HashMap::new(), _effects: fx, shadows: None, pass: Pass::Sprites, verts: vec![], idx: vec![], texts: vec![], on_half: false, mustered: false, drawn: 0,
         };
         // Three styles for the first screen.
-        art.equip([0, 2, 3]);
+        art.equip([0, 2, 3], &[]);
         art
     }
 
-    /// Loads the buildings and units of these peoples and drops those of all others, which leave small still pictures behind.
+    /// Loads the buildings and units of these peoples and the animals of the map, and drops those of all others, which leave small still pictures behind.
     /// Costs nothing while they stay the same.
-    pub fn equip(&mut self, civs: impl IntoIterator<Item = usize>) {
+    pub fn equip(&mut self, civs: impl IntoIterator<Item = usize>, beasts: &[Kind]) {
         let mut civs: Vec<usize> = civs.into_iter().collect();
         civs.sort_unstable();
         civs.dedup();
-        if civs == self.civs { return }
+        if civs == self.civs && beasts == self.beasts { return }
         self.flush();
-        let files: Vec<String> = civs.iter().map(|&c| &CIVS[c]).flat_map(|c| [format!("town/{}", style(c)), format!("town/{}", c.name.to_lowercase()), format!("units/{}", sheet(c.unique))]).chain(["town/common".into()]).collect();
-        self.civs = civs;
-        for page in [TOWN, SPECIAL] {
+        let files: Vec<String> = civs.iter().map(|&c| &CIVS[c]).flat_map(|c| [format!("town/{}", style(c)), format!("town/{}", c.name.to_lowercase()), format!("units/{}", sheet(c.unique))]).chain(beasts.iter().map(|&k| format!("units/{}", sheet(k)))).chain(["town/common".into()]).collect();
+        (self.civs, self.beasts) = (civs, beasts.into());
+        for page in [TOWN, SPECIAL, WILD] {
             let on: Vec<usize> = (0..self.pieces.len()).filter(|&i| self.pieces[i].page == page && files.contains(&self.pieces[i].file)).collect();
-            if page == TOWN { self.assemble(&on) } else { self.muster(&on) }
+            if page == TOWN { self.assemble(&on) } else { self.muster(page, &on) }
         }
         // Whatever is not there looks like a building site, or as it does on a button.
         let site = self.names["foundation"];
@@ -699,8 +707,8 @@ impl Art {
     /// Bytes of graphics memory the pages take.
     pub fn weight(&self) -> f32 { self.size.iter().enumerate().map(|(i, s)| s.x * s.y * if i >= SPECIAL && crate::pages::can() { 1.0 } else { 4.0 }).sum::<f32>() * if self.low() { 0.25 } else { 1.25 } }
 
-    /// Lays the units of some peoples on a page of their own, whole sheets beside and below each other.
-    fn muster(&mut self, on: &[usize]) {
+    /// Lays the units of some peoples, or some animals, on a page of their own, whole sheets beside and below each other.
+    fn muster(&mut self, to: usize, on: &[usize]) {
         let pieces = &self.pieces;
         let sheets: Vec<Page> = std::thread::scope(|s| on.iter().map(|&i| s.spawn(move || {
             let file = &pieces[i].file;
@@ -721,11 +729,11 @@ impl Art {
             let p = &self.pieces[i];
             for (k, f) in p.own.iter().enumerate() { self.frames[p.first + k] = Frame { x: f.x + x as f32, y: f.y + y as f32, ..*f } }
         }
-        let old = [Some(std::mem::replace(&mut self.half[SPECIAL], page.load(1))), self.full.as_mut().map(|f| std::mem::replace(&mut f[SPECIAL], page.load(0)))];
-        self.size[SPECIAL] = vec2(page.w as f32, page.h as f32);
-        self.hang(SPECIAL);
-        // The first one is a plain texture that frees itself.
-        if std::mem::replace(&mut self.mustered, true) { for t in old.iter().flatten() { crate::pages::free(t) } }
+        let old = [Some(std::mem::replace(&mut self.half[to], page.load(1))), self.full.as_mut().map(|f| std::mem::replace(&mut f[to], page.load(0)))];
+        self.size[to] = vec2(page.w as f32, page.h as f32);
+        self.hang(to);
+        // The first special one is a plain texture that frees itself.
+        if to == WILD || std::mem::replace(&mut self.mustered, true) { for t in old.iter().flatten() { crate::pages::free(t) } }
     }
 
     /// Gives the materials a page that has changed.
@@ -1064,7 +1072,7 @@ fn every_unit_has_its_movements() {
     let (mut frames, mut units, mut names) = (vec![], HashMap::new(), HashMap::new());
     let text = |f: &str| std::fs::read_to_string(asset_dir().join(f)).unwrap();
     read_names(&text("atlas.txt"), 0, &mut frames, &mut names);
-    for i in 0..PAGES.len() - UNITS { if let Ok(t) = std::fs::read_to_string(asset_dir().join(format!("units{i}.txt"))) { units.extend(read_units(&t, UNITS + i, &mut frames)) } }
+    for i in 0..WILD - UNITS { if let Ok(t) = std::fs::read_to_string(asset_dir().join(format!("units{i}.txt"))) { units.extend(read_units(&t, UNITS + i, &mut frames)) } }
     for f in std::fs::read_dir(asset_dir().join("units")).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).filter(|f| f.ends_with(".txt")) {
         let (name, text) = (f.strip_suffix(".txt").unwrap(), text(&format!("units/{f}")));
         assert!(names.contains_key(&format!("face/{name}")), "no picture of {name} for its button");
@@ -1077,7 +1085,7 @@ fn every_unit_has_its_movements() {
     for (name, u) in &units {
         let name = name.as_str();
         let folk = name.starts_with("villager") || name.starts_with("captive");
-        let need: &[Clip] = if folk { &[Clip::Attack, Clip::Ore, Clip::Chop, Clip::Mine, Clip::Farm, Clip::Build, Clip::Forage] } else if matches!(name, "sheep" | "cow") { &[] } else if name == "trade_cart" { &[Clip::Ore] } else { &[Clip::Attack] };
+        let need: &[Clip] = if folk { &[Clip::Attack, Clip::Ore, Clip::Chop, Clip::Mine, Clip::Farm, Clip::Build, Clip::Forage] } else if let Some(b) = sim::ALL.iter().find(|k| sheet(**k) == name).and_then(|k| k.beast()) { if b.way == sim::Way::Herd { &[] } else if b.way == sim::Way::Flees { &[Clip::Run] } else { &[Clip::Attack] } } else if name == "trade_cart" { &[Clip::Ore] } else { &[Clip::Attack] };
         if folk { for c in if name.starts_with("villager") { [Clip::Sow, Clip::Cheer] } else { [Clip::Yield; 2] } { assert!(u.clips[c as usize].1 > 0, "{name} has no {c:?}") } }
         for c in need.iter().chain(&[Clip::Idle, Clip::Walk, Clip::Die]) { assert!(u.clips[*c as usize].1 > 0, "{name} has no {c:?}") }
         assert!(u.stride > 0.1 && u.scale > 0.5 && u.at(15, Clip::Die, 99) < frames.len() && u.clips[Clip::Walk as usize].2 == 16, "{name}: {u:?}");

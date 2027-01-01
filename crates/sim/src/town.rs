@@ -113,12 +113,19 @@ impl World {
                 };
                 let act = match r {
                     FOOD => {
-                        let eaters = men.iter().filter(|m| matches!(m.order, Order::Butcher(_))).count() as i32;
-                        let animal = (t.herd > 0 && eaters < 5 + 2 * t.any(Pasture).min(t.herd)).then(|| self.iter().filter(|a| a.owner == p && a.kind.is_livestock()).map(|a| (dist(a.x - home.0, a.y - home.1), a.id)).min()).flatten();
-                        if let Some((_, a)) = animal { Some(Act::Target(a)) }
-                        else if let Some(t) = find(self, base, R_BERRY, 16) { Some(Act::Gather(t as u32)) }
-                        else if let Some(f) = self.free_farm(p, m.x, m.y, 30, m.id) { Some(Act::Target(f)) }
-                        else { farms_wanted = true; find(self, base, R_GAME, 14).map(|t| Act::Gather(t as u32)) }
+                        // Whatever brings in the most, the way to the next store included.
+                        let best = self.meals(p, m, home, sites, men, t).into_iter().max_by_key(|o| o.0);
+                        farms_wanted |= best.as_ref().is_none_or(|o| o.3);
+                        best.map(|(_, act, n, _)| {
+                            if n > 1 {
+                                let Act::Target(a) = act else { unreachable!() };
+                                let at = self.get(a).map_or(home, |a| (a.x, a.y));
+                                let mut crew: Vec<(i32, u32)> = men.iter().filter(|o| o.id != m.id && self.feeds(o)).map(|o| (dist(o.x - at.0, o.y - at.1), o.id)).collect();
+                                crew.sort_unstable();
+                                self.run(p, Command::Order { ids: crew.into_iter().take(n as usize - 1).map(|c| c.1).collect(), act: act.clone(), queued: false });
+                            }
+                            act
+                        })
                     }
                     WOOD => near_camps(self, LumberCamp, R_TREE, 9).or_else(|| find(self, base, R_TREE, 26)).or_else(|| find(self, at, R_TREE, 24)).or_else(|| find(self, base, R_TREE, far)).map(|t| Act::Gather(t as u32)),
                     _ => {
@@ -166,7 +173,7 @@ impl World {
         let farms = t.any(Farm);
         // Hands that find nothing left to cut or mine go to the fields.
         let total = want[FOOD] + pick[WOOD] + pick[GOLD] + pick[STONE];
-        let wild = men.iter().filter(|m| matches!(m.order, Order::Gather { r: R_BERRY | R_GAME, .. })).count() as i32;
+        let wild = men.iter().filter(|m| match m.order { Order::Gather { r, .. } => r == R_BERRY, Order::Butcher(a) => self.get(a).is_some_and(|a| a.owner == NOBODY), _ => false }).count() as i32;
         let farm_goal = want[FOOD] * n_vil / total.max(1) - wild - if t.any(Pasture) > 0 { 5 * t.any(Pasture) } else { 0 };
         if !(urgent && self.players[me].res[FOOD] >= 300) && (farms_wanted || self.players[me].res[FOOD] < 300 && age > 0) && farms < farm_goal && sites.iter().filter(|s| s.kind == Farm && !s.done).count() < 4 { wish.push((Farm, home, 1)) }
         // Where the next soldiers come from.
@@ -331,6 +338,45 @@ impl World {
             if let Some(b) = best { return Some((b.1, b.2)) }
         }
         None
+    }
+
+    /// Whether somebody sees to our food, or has nothing to do.
+    fn feeds(&self, m: &Man) -> bool { matches!(m.order, Order::Idle | Order::Farm(_) | Order::Butcher(_) | Order::Gather { r: R_BERRY, .. }) }
+
+    /// Every way for a villager to get food: what it brings in over time, how many it takes, and whether fields should follow.
+    fn meals(&self, p: u8, m: &Man, home: (i32, i32), sites: &[Site], men: &[Man], t: &Town) -> Vec<(i32, Act, i32, bool)> {
+        let pl = &self.players[p as usize];
+        let (eco, step) = (&pl.eco, pl.stats[Villager as usize].speed * FP / 1000 / GSEC);
+        let brings = |rate: i32, load: i32, (x, y): (i32, i32)| {
+            let way = sites.iter().filter(|s| s.done && s.kind != Dock && takes(s.kind, FOOD)).map(|s| (dist(s.x - x, s.y - y) - BASE[s.kind as usize].size * FP / 2).max(0)).min().unwrap_or(99 * FP);
+            let load = load * SC / 100;
+            load / (load / rate + 2 * way / step).max(1)
+        };
+        let mut v = vec![];
+        let eaters = men.iter().filter(|m| matches!(m.order, Order::Butcher(_))).count() as i32;
+        if t.herd > 0 && eaters < 5 + 2 * t.any(Pasture).min(t.herd) {
+            let own = self.iter().filter(|a| a.owner == p && a.kind.is_livestock()).min_by_key(|a| (dist(a.x - home.0, a.y - home.1), a.id));
+            if let Some(a) = own { v.push((brings(a.kind.beast().unwrap().rate, 10 * eco.carry, (a.x, a.y)), Act::Target(a.id), 1, false)) }
+        }
+        let team = pl.team as usize;
+        if let Some(t) = self.find_res(self.map.tile_at(home.0, home.1), R_BERRY, 16, pl.team, m.id).filter(|&t| self.vis[team][t] > 0) {
+            let (x, y) = self.map.xy(t);
+            v.push((brings(258 * eco.gather[FOOD] / 100, 10 * eco.carry, (x * FP, y * FP)), Act::Gather(t as u32), 1, false));
+        }
+        if let Some(f) = self.free_farm(p, m.x, m.y, 30, m.id) {
+            let at = self.get(f).map_or(home, |f| (f.x, f.y));
+            v.push((brings(268 * eco.farm / 100, 10 * (eco.carry + eco.farm_carry), at), Act::Target(f), 1, false));
+        }
+        // Game we have seen, where it lives: three to an animal, or as many as it takes, if the town can spare them.
+        if !t.threat.is_empty() { return v }
+        let spare = men.iter().filter(|o| o.id == m.id || self.feeds(o)).count() as i32;
+        for a in self.iter().filter(|a| a.owner == NOBODY && a.seen >> team & 1 == 1 && self.edible(p, a) && dist(a.home.0 - home.0, a.home.1 - home.1) < 24 * FP) {
+            let (b, party) = (a.kind.beast().unwrap(), self.party(p, a));
+            let on = men.iter().filter(|o| o.order == Order::Butcher(a.id)).count() as i32;
+            if on >= party.max(3) || party - on > spare / 2 || b.way == Way::Hunts && !a.carcass() { continue }
+            v.push((brings(b.rate * eco.gather[FOOD] / 100, 20 * eco.carry, a.home), Act::Target(a.id), party - on, true));
+        }
+        v
     }
 }
 

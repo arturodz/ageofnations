@@ -1,5 +1,5 @@
 //! What every unit and building does each tick.
-use crate::{command::takes, data::*, map::*, nav::Step, world::*};
+use crate::{beasts::THROW, command::takes, data::*, map::*, nav::Step, world::*};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Goal { Pt { x: i32, y: i32, gx: i32, gy: i32 }, Ent(u32), Tile(usize) }
@@ -24,6 +24,7 @@ struct Mate { x: i32, y: i32, face: (i32, i32), body: i32, ship: bool, walks: bo
 
 /// Half the distance a unit keeps from others of its size.
 pub fn body(k: Kind) -> i32 {
+    if let Some(b) = k.beast() { return b.girth }
     let c = BASE[k as usize].class;
     if c & class::SHIP != 0 { 620 } else if c & class::SIEGE != 0 { 560 } else if c & class::CAV != 0 { 520 } else { 370 }
 }
@@ -219,6 +220,7 @@ impl World {
 
     /// Returns false once the unit is dead.
     pub(crate) fn run_unit(&mut self, e: &mut Ent) -> bool {
+        if e.owner == NOBODY { return self.live(e) }
         if e.hp <= 0 { return false }
         e.cooldown = (e.cooldown - 1).max(0);
         e.anim = Anim::Idle;
@@ -227,7 +229,7 @@ impl World {
         if self.tick % (5 * GSEC as u32) == 0 && s.class & (class::SIEGE | class::SHIP) == 0 { if let Some(h) = self.guest(e.owner, e.x, e.y) { e.hp = (e.hp + h.guest_heal).min(s.hp.max(e.hp)) } }
         if e.inside != 0 { self.rest(e); return true }
         let at = (e.x, e.y);
-        if e.carcass() { return true }
+        if e.carcass() { return self.rot(e) }
         if e.dazed > self.tick { return true }
         if e.kind.is_livestock() { self.graze(e) }
         match e.order {
@@ -243,7 +245,8 @@ impl World {
                 }
             }
             Order::Attack(id) => {
-                let ok = self.get(id).is_some_and(|t| self.hostile(e.owner, t.owner) && (self.sees(e.owner, t) || t.kind.is_building()));
+                // Nobody at work goes after a beast that has had enough.
+                let ok = self.get(id).is_some_and(|t| t.hp > 0 && self.hostile(e.owner, t.owner) && (self.sees(e.owner, t) || t.kind.is_building()) && (e.kind != Kind::Villager || t.owner != NOBODY || t.target != 0 || e.queue.is_empty()));
                 if !ok { e.next() } else if e.kind == Kind::Monk { self.convert(e, id) } else if !self.strike(e, id) {
                     let stop = self.get(id).map_or(0, |t| self.reach(e, t)) * 9 / 10;
                     if self.travel(e, Goal::Ent(id), stop, 0) == Trip::Lost {
@@ -398,7 +401,7 @@ impl World {
     }
 
     /// Unguarded livestock follows whoever finds it.
-    fn graze(&mut self, e: &mut Ent) {
+    pub(crate) fn graze(&mut self, e: &mut Ent) {
         if (self.tick + (e.id & 0xffff)) % 10 != 0 { return }
         let (cx, cy) = (e.x / FP, e.y / FP);
         let mut thief = None;
@@ -409,7 +412,7 @@ impl World {
                     let slot = i as usize - 1;
                     i = self.after[slot];
                     let Some(o) = &self.ents[slot] else { continue };
-                    if o.kind.is_livestock() || o.kind.is_ship() { continue }
+                    if o.kind.beast().is_some() || o.kind.is_ship() { continue }
                     if !self.hostile(e.owner, o.owner) { return }
                     thief = Some(o.owner);
                 }
@@ -429,7 +432,6 @@ impl World {
         let eco = &self.players[e.owner as usize].eco;
         let v = match r {
             R_BERRY => 258 * eco.gather[FOOD] / 100,
-            R_GAME => 340 * eco.gather[FOOD] / 100,
             R_TREE => 325 * eco.gather[WOOD] / 100,
             R_GOLD => 221 * eco.gather[GOLD] / 100,
             R_STONE => 300 * eco.gather[STONE] / 100,
@@ -595,23 +597,33 @@ impl World {
             .min().map(|f| f.1)
     }
 
+    /// Eats an animal: one's own, or a wild one, which has to be brought down first.
     fn butcher(&mut self, e: &mut Ent, id: u32) {
         if e.carry > 0 && stock_of(e.carry_res) != FOOD { e.returning = true }
         if e.returning && self.haul(e) { return }
-        if !self.get(id).is_some_and(|a| a.owner == e.owner && a.kind.is_livestock()) {
+        let Some(a) = self.get(id).filter(|a| self.edible(e.owner, a)) else {
             if (self.tick + e.id) % 10 != 0 { return }
+            // Hunters go on with what lies or runs nearby, but pick no fight of their own accord.
+            let game = e.carry_res == R_GAME && id != 0;
             // Eat the one already cut into before slaughtering another.
             let next = self.iter()
-                .filter(|a| a.owner == e.owner && a.kind.is_livestock())
-                .map(|a| (dist(a.x - e.x, a.y - e.y) - if a.food < meat(a.kind) * SC { 4 * FP } else { 0 }, a.id))
+                .filter(|a| self.edible(e.owner, a) && (a.owner == NOBODY) == game && (!game || self.sees(e.owner, a) && (a.carcass() || a.kind.beast().unwrap().way == Way::Flees)))
+                .map(|a| (dist(a.x - e.x, a.y - e.y) - if a.carcass() { 4 * FP } else { 0 }, a.id))
                 .filter(|a| a.0 < 12 * FP)
                 .min();
             match next {
                 Some((_, a)) => e.start(Order::Butcher(a)),
-                // Nothing yet: bring in the load and wait for the next delivery.
                 None if e.carry > 0 => e.returning = true,
+                None if game => { e.job = None; e.next() }
+                // Nothing yet: wait for the next delivery.
                 None => {}
             }
+            return;
+        };
+        let (game, alive, beast) = (a.owner == NOBODY, a.hp > 0, a.kind.beast().unwrap());
+        e.carry_res = if game { R_GAME } else { R_NONE };
+        if game && alive {
+            if !self.strike(e, id) && self.travel(e, Goal::Ent(id), THROW * 9 / 10, 0) == Trip::Lost { e.job = None; e.next() }
             return;
         }
         match self.travel(e, Goal::Ent(id), TOUCH, 0) {
@@ -619,17 +631,19 @@ impl World {
             Trip::Lost => e.next(),
             Trip::There => {
                 e.anim = Anim::Work;
-                e.carry_res = R_NONE;
-                let rate = if e.captive > 0 { 245 } else { 350 };
+                let skill = if game { self.players[e.owner as usize].eco.gather[FOOD] } else { 100 };
+                let rate = beast.rate * skill / 100 * if e.captive > 0 { 7 } else { 10 } / 10;
+                let now = self.tick;
                 let a = self.get_mut(id).unwrap();
                 a.queue.clear();
                 a.order = Order::Idle;
+                a.fought = now;
                 let n = rate.min(a.food);
                 a.food -= n;
                 let empty = a.food <= 0;
                 e.carry += n;
                 if empty { self.kill(id, NOBODY) }
-                if e.carry >= self.capacity(e, R_NONE) { e.returning = true; e.worker = 0; e.wp_until = 0 }
+                if e.carry >= self.capacity(e, e.carry_res) { e.returning = true; e.worker = 0; e.wp_until = 0 }
             }
         }
     }
@@ -682,7 +696,10 @@ impl World {
             Some((Kind::Farm, id)) => Some(Order::Farm(id)),
             Some((Kind::LumberCamp, _)) => find(self, R_TREE),
             Some((Kind::MiningCamp, _)) => find(self, R_GOLD).or_else(|| find(self, R_STONE)),
-            Some((Kind::Mill, _)) => find(self, R_BERRY).or_else(|| find(self, R_GAME)),
+            Some((Kind::Mill, _)) => find(self, R_BERRY).or_else(|| {
+                let game = self.iter().filter(|a| a.owner == NOBODY && self.edible(e.owner, a) && self.sees(e.owner, a) && (a.carcass() || a.kind.beast().unwrap().way == Way::Flees));
+                game.map(|a| (dist(a.x - e.x, a.y - e.y), a.id)).filter(|a| a.0 < 9 * FP).min().map(|a| Order::Butcher(a.1))
+            }),
             Some((Kind::Pasture, _)) => Some(Order::Butcher(0)),
             _ => None,
         };
@@ -727,8 +744,8 @@ impl World {
             if e.target != 0 { let id = e.target; self.strike(e, id); }
         }
         if e.kind == Kind::Pasture && e.prod.is_empty() && self.players[p as usize].reseed && self.tick % 10 == 0 {
-            let herd = self.count(p, Kind::Sheep) + self.count(p, Kind::Cow);
-            let kind = if e.food == 1 && self.players[p as usize].age >= 2 { Kind::Cow } else { Kind::Sheep };
+            let herd = ALL.iter().filter(|k| k.is_livestock()).map(|&k| self.count(p, k)).sum::<i32>();
+            let kind = self.fauna.herd[(e.food == 1 && self.players[p as usize].age >= 2) as usize];
             let cost = self.players[p as usize].stats[kind as usize].cost;
             if herd < HERD * self.count(p, Kind::Pasture) && self.players[p as usize].res[FOOD] >= cost[FOOD] && self.pay(p, cost) { e.prod.push_back(Item::Unit(kind)) }
         }
@@ -782,7 +799,7 @@ impl World {
     }
 
     fn spawn(&mut self, e: &mut Ent, k: Kind) {
-        if e.kind == Kind::Pasture { e.food = (k == Kind::Cow) as i32 }
+        if e.kind == Kind::Pasture { e.food = (k == self.fauna.herd[1]) as i32 }
         let half = BASE[e.kind as usize].size * FP / 2 + FP / 3;
         // Out by the front corner, where a player sees them; the computer's by the corner away from the middle of the
         // map, or its towns in one half would send new soldiers out behind the building and the others into the siege.
@@ -816,7 +833,9 @@ impl World {
         // A new building there wants hands, an animal wants eating.
         let house = self.get(self.map.occ[t]).filter(|b| b.owner == e.owner).map(|b| (b.id, b.kind, b.done));
         let shelter = self.get(self.map.occ[t]).filter(|b| b.welcomes(e)).map(|b| b.id);
-        let animal = self.iter().filter(|a| a.owner == e.owner && a.kind.is_livestock()).map(|a| (dist(a.x - x, a.y - y), a.id)).filter(|a| a.0 < FP * 3 / 2).min();
+        // Game strays while the flag stays, but a flag beside something dangerous is no order to fight it.
+        let animal = self.iter().filter(|a| self.edible(e.owner, a) && (a.owner != NOBODY || self.sees(e.owner, a) && (a.carcass() || a.kind.beast().unwrap().way == Way::Flees)))
+            .map(|a| (dist(a.x - x, a.y - y), a.id, a.owner)).filter(|a| a.0 < if a.2 == NOBODY { 4 * FP } else { FP * 3 / 2 }).min();
         let order = if k == Kind::TradeCart && self.get(self.map.occ[t]).is_some_and(|m| m.kind == Kind::Market) {
             Order::Trade { home: 0, far: self.map.occ[t], back: false }
         } else if works && self.map.res[t] == r {
@@ -827,7 +846,7 @@ impl World {
             Order::Build(b)
         } else if let Some(b) = shelter {
             Order::Enter(b)
-        } else if let (Kind::Villager, Some((_, a))) = (k, animal) {
+        } else if let (Kind::Villager, Some((_, a))) = (k, animal.map(|a| (a.0, a.1))) {
             Order::Butcher(a)
         } else {
             let (x, y) = self.nearest_open(x, y, self.dom(e));

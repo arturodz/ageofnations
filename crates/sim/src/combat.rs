@@ -1,5 +1,5 @@
 //! Fighting: who to attack, how hard a blow lands, and the tactics that change it.
-use crate::{data::*, forecast::{prize, value}, map::*, units::body, world::*};
+use crate::{beasts::THROW, data::*, forecast::{prize, value}, map::*, units::body, world::*};
 
 /// Hits older than this no longer count towards encirclement.
 const PRESSURE: u32 = 60;
@@ -53,6 +53,7 @@ impl World {
     /// How far `e` can strike at `t`. Shooting downhill carries a tile further, uphill half a tile less.
     pub fn reach(&self, e: &Ent, t: &Ent) -> i32 {
         let r = self.stat(e).range;
+        if e.kind == Kind::Villager && t.owner == NOBODY { return THROW }
         if r == 0 {
             // An arm's length between bodies, however large they are.
             return if e.kind.is_ship() { FP } else if t.kind.is_building() { FP / 2 } else { body(e.kind) + body(t.kind) - FP / 12 }
@@ -123,6 +124,8 @@ impl World {
                         let Some(o) = &self.ents[slot] else { continue };
                         if !self.hostile(e.owner, o.owner) { mates += o.kind.is_military() as i32; continue }
                         if o.kind.is_livestock() || o.inside != 0 { continue }
+                        // Game is left in peace, and no sermon tames a wolf.
+                        if o.owner == NOBODY && (o.kind.beast().is_some_and(|b| b.way != Way::Hunts) || o.carcass() || e.kind == Kind::Monk) { continue }
                         // Melee soldiers cannot reach ships from land, nor the reverse.
                         if o.kind.is_ship() != e.kind.is_ship() && s.range < 20 { continue }
                         let d = dist(o.x - e.x, o.y - e.y);
@@ -131,6 +134,8 @@ impl World {
                         let oc = BASE[o.kind as usize].class;
                         // Prefer the enemies this unit is made to beat.
                         if s.bonus.iter().filter(|b| b.0 & oc != 0).map(|b| b.1).sum::<i32>() > 2 { v -= FP * 3 / 2 }
+                        // People first.
+                        if o.owner == NOBODY { v += 3 * FP }
                         if o.kind == Kind::Villager { v += if e.capture { -FP } else { FP * 2 } }
                         if o.kind == Kind::Monk { v -= 2 * FP }
                         if v < best.0 { best = (v, o.id) }
@@ -188,7 +193,7 @@ impl World {
             self.splash(&prof, e.x, e.y, 0);
             return true;
         }
-        if s.range >= 20 || s.pierce {
+        if s.range >= 20 || s.pierce || reach == THROW && e.kind == Kind::Villager {
             let chance = self.chance(e, self.get(id).unwrap(), d, reach);
             let speed = if s.splash > 0 { FP * 4 / 10 } else { ARROW };
             let lim = self.map.n * FP - 1;
@@ -266,14 +271,14 @@ impl World {
     fn counter_charge(&self, id: u32, prof: &Prof) -> i32 {
         let Some(t) = self.get(id) else { return 0 };
         let s = self.stat(t);
-        damage(s.atk, false, &s.bonus, &self.players[prof.owner as usize].stats[prof.kind as usize])
+        damage(s.atk, false, &s.bonus, self.stat_of(prof.owner, prof.kind))
     }
 
     /// Lands one blow. Returns true if a charge broke on braced spears.
     pub(crate) fn hit(&mut self, id: u32, prof: &Prof, share: i32) -> bool {
         let now = self.tick;
         // Arrows already in the air when someone gets inside hit the door.
-        let Some(t) = self.get(id).filter(|t| t.inside == 0) else { return false };
+        let Some(t) = self.get(id).filter(|t| t.inside == 0 && t.hp > 0) else { return false };
         let mut ts = *self.stat(t);
         let edge = self.edge(t);
         for i in 0..2 { ts.armor[i] += edge.armor[i] + if t.still >= BRACE { ts.still[i + 1] } else { 0 } }
@@ -285,8 +290,8 @@ impl World {
         let (mut pct, mut label) = tactics(self, t, prof, now);
         let front = (t.face.0 as i64 * dx as i64 + t.face.1 as i64 * dy as i64) > 0;
         let man = t.kind.is_military() && !t.kind.is_ship();
-        let joint = t.kind.is_building() || self.players[prof.owner as usize].eco.hunt > 0 && BASE[prof.kind as usize].class & (class::CAV | class::MCAV | class::CAMEL) != 0;
-        if man {
+        let joint = t.kind.is_building() || self.players.get(prof.owner as usize).is_some_and(|p| p.eco.hunt > 0) && BASE[prof.kind as usize].class & (class::CAV | class::MCAV | class::CAMEL) != 0;
+        if man && prof.owner != NOBODY {
             let n = match label { "Flanked" => 1, "Rear attack" => 2, "High ground" => 3, _ => 0 };
             let tally = &mut self.players[prof.owner as usize].blows;
             tally[0] += 1;
@@ -302,13 +307,15 @@ impl World {
         }
         let dmg = (damage(prof.atk, prof.pierce, &prof.bonus, &ts) * (pct + prof.home) / 100 * share / (100 + edge.hp + t.gift)).max(1);
         let (owner, kind, x, y) = (t.owner, t.kind, t.x, t.y);
-        if !label.is_empty() && !t.kind.is_building() { self.events.push(Event::Tactic { label, x, y, owner: prof.owner, victim: owner }) }
-        self.events.push(Event::Attacked { owner, x, y });
+        if !label.is_empty() && !t.kind.is_building() && owner != NOBODY && prof.owner != NOBODY { self.events.push(Event::Tactic { label, x, y, owner: prof.owner, victim: owner }) }
+        if owner != NOBODY { self.events.push(Event::Attacked { owner, x, y }) }
         let src_alive = self.get(prof.src).is_some() || prof.src != 0;
         let t = self.get_mut(id).unwrap();
         t.hp -= dmg;
         // Idle soldiers answer whoever struck them.
         if src_alive && t.target == 0 && matches!(t.order, Order::Idle) && kind.is_military() && ts.atk > 0 && t.stance != Stance::Passive { t.target = prof.src }
+        if owner == NOBODY || prof.owner == NOBODY { self.provoke(id, prof) }
+        let Some(t) = self.get(id) else { return braced };
         if t.hp <= 0 {
             if kind == Kind::Villager && prof.capture && self.capture(id, prof.owner) { return braced }
             self.kill(id, prof.owner);

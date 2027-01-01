@@ -104,8 +104,8 @@ impl World {
         let have = self.iter().filter(|e| e.owner == p).map(|e| if e.kind == k { 1 } else { e.prod.iter().filter(|i| **i == Item::Unit(k)).count() }).sum::<usize>();
         embassies * self.players[p as usize].eco.legion - have as i32
     }
-    /// Whether a player's own people, or an embassy, let it train this unit.
-    pub fn may_train(&self, p: u8, k: Kind) -> bool { civ_has(self.players[p as usize].civ, k) || self.legion(p, k, self.embassies(p, k)) > 0 }
+    /// Whether a player's own people, or an embassy, let it train this unit, and the animal is at home here.
+    pub fn may_train(&self, p: u8, k: Kind) -> bool { (!k.is_livestock() || self.fauna.herd.contains(&k)) && (civ_has(self.players[p as usize].civ, k) || self.legion(p, k, self.embassies(p, k)) > 0) }
 
     // --- Gifts ---
 

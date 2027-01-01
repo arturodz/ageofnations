@@ -84,13 +84,16 @@ def beast(m, b, hooves=STAND, nod=0., tail=0., turn=0., gear=(), fold=0., scale=
             p = o + HR @ V(-.01, -s * .02, .02)
             m.tube([p, p + HR @ V(-.10, s * .12, .18), p + HR @ V(-.06, s * .24, .38), p + HR @ V(.06, s * .22, .52)], [.016, .014, .011, .004], (.30, .20, .11), "horn", n=6)
             for q, r in (((-.08, s * .10, .15), (.10, s * .12, .24)), ((-.08, s * .20, .30), (.10, s * .26, .40)), ((-.06, s * .24, .38), (-.14, s * .34, .52))): m.tube([p + HR @ V(*q), p + HR @ V(*r)], [.011, .003], (.30, .20, .11), "horn", n=5)
+        for (sx, sz), path, rad, col in b.get("spikes", ()): p = fwd((sx, sz)); m.tube([p + HR @ V(x, s * y, z) for x, y, z in path], rad, col, "horn", n=7)     # any other horns, tusks and beards
         if b.get("tusks"): m.tube([head[3] + HR @ V(0, s * .045, -.03), head[3] + HR @ V(.03, s * .07, .0), head[3] + HR @ V(.02, s * .075, .04)], [.010, .008, .002], (.7, .65, .5), "horn", n=5)
     if b.get("mane"):
         crest = [neck[i] + HR @ V(-.05, 0, .03) + (T @ unit(V(-(b["neck"][min(i + 1, 3)][1] - b["neck"][max(i - 1, 0)][1]), 0, b["neck"][min(i + 1, 3)][0] - b["neck"][max(i - 1, 0)][0]))) * b["neckr"][i][1] * .92 for i in range(4)]
         for s in (-1, 1): m.loft([[c + HR @ V(-.02 * u, s * (.018 + .075 * u ** .6), -.17 * u + .02 * np.sin(i * 2.3 + u * 5)) for u in np.linspace(0, 1, 6)] for i, c in enumerate(curve(crest + [head[0] + HR @ V(.05, 0, .06)], 5))], pts, "hair", cap=False, closed=False)
     tx, tz, tl, tr = b["tail"]
     o = at((tx, 0, tz)); sw = tail
-    m.tube([o + V(.04, 0, -.02), o + V(-.09 - .10 * abs(bob) * 8, .02 * sw, -.05), o + V(-.13 - bob * 1.5, .08 * sw, -tl * .5), o + V(-.09 - bob * 2.5, .16 * sw, -tl)], [tr * .55, tr * .9, tr * 1.25, tr * (.35 if tr > .03 else 2.2)], pts if b.get("mane") or tr < .03 else coat, "hair", n=9)
+    if b.get("paws") and tl > .3:     # long tails hang, and curl up at the tip
+        m.tube([o + V(.08, 0, -.02), o + V(-.06, .02 * sw, -.06), o + V(-.14 - bob, .08 * sw, -tl * .45), o + V(-.19 - bob * 2, .15 * sw, -tl * .78), o + V(-.33 - bob * 3, .22 * sw, -tl * .86)], [tr * .9, tr, tr * b.get("brush", 1), tr * b.get("brush", 1), tr * .5], coat, "hair", n=9)
+    else: m.tube([o + V(.04, 0, -.02), o + V(-.09 - .10 * abs(bob) * 8, .02 * sw, -.05), o + V(-.13 - bob * 1.5, .08 * sw, -tl * .5), o + V(-.09 - bob * 2.5, .16 * sw, -tl)], [tr * .55, tr * .9, tr * 1.25, tr * (.35 if tr > .03 else 2.2)], pts if b.get("mane") or tr < .03 else coat, "hair", n=9)
     if b.get("udder"): m.ball(at((-.42, 0, .70)), V(.15, .11, .09), (.55, .34, .27), "skin", T, 10, 6)
     # Legs: shoulder or stifle, knee or hock, fetlock, hoof.
     th = b["thick"]
@@ -107,7 +110,10 @@ def beast(m, b, hooves=STAND, nod=0., tail=0., turn=0., gear=(), fold=0., scale=
         thigh, shin = b.get("column") or ([up * 1.25, up, .060, .052], [.054, .037, .034, .042, .040])
         m.tube(curve([at((x + (.02 if i < 2 else .03), s * (y - .02), z + .16 * z)), top, joint], 6, .25), ramp([0, .45, .8, 1], thigh, np.linspace(0, 1, 13)) * th, coat, mat if not b.get("woolly") else "coat", n=10)
         m.tube([joint, lerp(joint, fet, .25), lerp(joint, fet, .75), fet, hoof + V(0, 0, .012)], np.array(shin) * th, lambda t, j: tuple(lerp(np.array(coat if not b.get("woolly") else pts), np.array(pts), min(1, t * 1.6))), "coat", n=9)
-        m.turned(hoof - V(0, 0, b["hoof"]), pitch(35 * bend), [(b["hoof"] * 1.0, 0), (b["hoof"] * 1.02, .015), (b["hoof"] * .78, b["hoof"] * 1.1)], (.06, .045, .035), "horn", 10)
+        if b.get("paws"):
+            m.ball(top, V(.15, .085, .17) * th, coat, mat, T, 12, 8)     # shoulder and haunch run into the trunk
+            m.ball(hoof + V(b["hoof"] * .45, 0, -b["hoof"] * .35), V(b["hoof"] * 1.5, b["hoof"] * 1.05, b["hoof"] * .70), pts, "coat", pitch(35 * bend), n=10, k=7)
+        else: m.turned(hoof - V(0, 0, b["hoof"]), pitch(35 * bend), [(b["hoof"] * 1.0, 0), (b["hoof"] * 1.02, .015), (b["hoof"] * .78, b["hoof"] * 1.1)], (.06, .045, .035), "horn", 10)
     J = dict(at=at, T=T, fwd=fwd, HR=HR, b=b, sway=tail, bob=bob, top=b["body"][4][1] + b["body"][4][3] + (.20 if "hump" in b else 0))
     for g in gear: g(m, J)
     return at((-.02, 0, J["top"])), T

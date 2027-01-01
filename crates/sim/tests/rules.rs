@@ -7,6 +7,7 @@ fn run(w: &mut World, n: u32) { for _ in 0..n { w.step(&[]) } }
 fn home(w: &World, p: u8) -> (i32, i32) { w.iter().find(|e| e.owner == p && e.kind == Kind::TownCenter).map(|e| (e.x, e.y)).unwrap() }
 /// Open ground halfway between the bases with nothing nearby.
 fn arena(w: &mut World) -> (i32, i32) {
+    w.tame();
     let c = w.map.n / 2;
     for t in 0..w.map.res.len() {
         let (x, y) = w.map.xy(t);

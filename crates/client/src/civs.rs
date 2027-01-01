@@ -24,7 +24,8 @@ pub fn strengths(civ: usize) -> Vec<usize> {
     let c = &CIVS[civ];
     let of_class = |m: u16| [(class::INF, INFANTRY), (class::CAV | class::MCAV | class::CAMEL, CAVALRY), (class::ARCH, ARCHERS), (class::SIEGE, ENGINES), (class::SHIP, NAVAL), (class::BLD, DEFENCE)].into_iter().filter(move |x| x.0 & m != 0).map(|x| x.1);
     let of_kind = |k: Kind| match k {
-        Villager | Sheep | Cow | FishingShip | TownCenter | House | Mill | LumberCamp | MiningCamp | Farm | Pasture => vec![ECONOMY],
+        Villager | FishingShip | TownCenter | House | Mill | LumberCamp | MiningCamp | Farm | Pasture => vec![ECONOMY],
+        k if k.beast().is_some() => vec![ECONOMY],
         Market => vec![TRADE],
         Dock => vec![NAVAL],
         Barracks => vec![INFANTRY],

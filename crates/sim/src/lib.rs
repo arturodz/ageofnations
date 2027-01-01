@@ -2,6 +2,7 @@
 //! always produce the same match, which is what lets the network send only commands.
 pub mod ai;
 mod allies;
+pub mod beasts;
 pub mod combat;
 pub mod command;
 pub mod data;
@@ -24,6 +25,7 @@ pub mod town;
 pub mod units;
 pub mod world;
 
+pub use beasts::{fauna, Fauna};
 pub use command::{Act, Command, Directive, Res};
 pub use data::*;
 pub use garrison::{admits, room};

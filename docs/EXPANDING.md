@@ -53,6 +53,12 @@ Several reviewers with a dozen pages each find more than one with all.
 
 A **style**: a new file in `art/kit` after the pattern of `west_sample.py`, all buildings, walls with `paint_walls.py`, and its name as `set` of a `Civ`.
 
+## An animal
+
+1. A row in `BASE` and one in `BEASTS` (`crates/sim/src/data.rs`): food, health, whether it is herded, flees, fights back or hunts.
+   Which map has which is `fauna` in `crates/sim/src/beasts.rs`; every player gets the same ones at the same distances.
+2. The figure, the painting and the sheets: "Animals" in `art/LOOK.md`. `ageofnations --shot FILE --wild --map N` shows those of a map.
+
 ## A civilization
 
 1. A `Civ` in `CIVS` (`data.rs`), at the end. The array's length and the texts for the README follow; 32 is the limit while `Tech::civs` is a `u32`.

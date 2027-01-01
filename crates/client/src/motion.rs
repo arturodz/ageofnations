@@ -5,13 +5,13 @@ use macroquad::prelude::*;
 use sim::*;
 use std::f32::consts::TAU;
 
-/// The movements a unit's sheet can hold. Wood, Food and Ore are the walk with a load.
+/// The movements a unit's sheet can hold. Wood, Food and Ore are the walk with a load, Run is an animal's gallop.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Clip { Idle, Walk, Attack, Die, Wood, Food, Ore, Chop, Mine, Farm, Build, Forage, Sow, Yield, Cheer }
-pub const CLIPS: [(&str, Clip); 15] = [
+pub enum Clip { Idle, Walk, Attack, Die, Wood, Food, Ore, Chop, Mine, Farm, Build, Forage, Sow, Yield, Cheer, Run }
+pub const CLIPS: [(&str, Clip); 16] = [
     ("idle", Clip::Idle), ("walk", Clip::Walk), ("attack", Clip::Attack), ("die", Clip::Die), ("wood", Clip::Wood), ("food", Clip::Food), ("ore", Clip::Ore),
     ("chop", Clip::Chop), ("mine", Clip::Mine), ("farm", Clip::Farm), ("build", Clip::Build), ("forage", Clip::Forage), ("sow", Clip::Sow),
-    ("yield", Clip::Yield), ("cheer", Clip::Cheer),
+    ("yield", Clip::Yield), ("cheer", Clip::Cheer), ("run", Clip::Run),
 ];
 
 /// When each of the sixteen frames of work begins, as a share of the cycle: WORK in art/blender/units.py and the moments between.
@@ -32,6 +32,8 @@ const SECTORS: i32 = 16;
 pub fn sectors(k: Kind) -> i32 { if k.is_ship() { SECTORS / 2 } else { SECTORS } }
 /// The picture nearest to a heading.
 pub fn sector(heading: f32, n: i32) -> i32 { (heading / TAU * n as f32).round() as i32 & (n - 1) }
+/// Tiles per second above which an animal gallops, in strides twice as long.
+const TROT: f32 = 0.9;
 /// Point of the walk where the feet pass each other, the nearest to standing; again half a cycle later.
 const PASSING: f32 = 0.28;
 
@@ -203,7 +205,7 @@ impl Motion {
             let on = match e.anim { Anim::Walk => g.speed > if g.walking { 0.10 } else { 0.25 }, Anim::Idle => g.walking && g.speed > 0.30, _ => false };
             if on && !g.walking { g.phase = PASSING + if trait_of(e.id, 3) < 0.5 { 0.0 } else { 0.5 } }
             let before = g.phase;
-            if on || g.walking { g.phase += step / (stride(g.sheet) * (0.95 + 0.1 * trait_of(e.id, 4))) }
+            if on || g.walking { g.phase += step / (stride(g.sheet) * if g.speed > TROT && e.kind.beast().is_some_and(|b| b.way != Way::Herd) { 2.0 } else { 1.0 } * (0.95 + 0.1 * trait_of(e.id, 4))) }
             if !on && g.walking {
                 // Coming to a halt: finish the step until the feet are side by side.
                 g.phase += dt * 1.1;
@@ -245,12 +247,15 @@ impl Motion {
 
     /// The movement and frame to show now; `len` gives the number of frames in a clip.
     pub fn pose(&self, w: &World, e: &Ent, alpha: f32, time: f64, len: impl Fn(Clip) -> usize) -> (Clip, usize) {
-        // It falls as the first cut is made; the meat taken since tells how long ago.
-        if e.carcass() { return (Clip::Die, (((meat(e.kind) * SC - e.food) / 750) as usize).min(len(Clip::Die) - 1)) }
+        // Game falls when it is struck down, an animal of the herd as the first cut is made: the meat taken since tells how long ago.
+        if let Some(b) = e.kind.beast().filter(|_| e.carcass()) {
+            let since = if e.hp > 0 { 0 } else { (w.tick.saturating_sub(e.hit_from.iter().max().copied().unwrap_or(0)) / 2) as i32 };
+            return (Clip::Die, (since.max((b.food * SC - e.food) / 750) as usize).min(len(Clip::Die) - 1));
+        }
         let g = self.get(e.id);
         let salt = trait_of(e.id, 5);
         if let Some(g) = g.filter(|g| g.walking) {
-            let clip = if !matches!(e.kind, Kind::Villager | Kind::TradeCart) || e.carry <= SC { Clip::Walk } else { match stock_of(e.carry_res) { WOOD if e.captive == 0 => Clip::Wood, FOOD if e.captive == 0 => Clip::Food, _ => Clip::Ore } };
+            let clip = if g.speed > TROT && len(Clip::Run) > 0 { Clip::Run } else if !matches!(e.kind, Kind::Villager | Kind::TradeCart) || e.carry <= SC { Clip::Walk } else { match stock_of(e.carry_res) { WOOD if e.captive == 0 => Clip::Wood, FOOD if e.captive == 0 => Clip::Food, _ => Clip::Ore } };
             let n = len(clip);
             return (clip, (g.phase.rem_euclid(1.0) * n as f32 + 0.5) as usize % n);
         }
@@ -266,7 +271,7 @@ impl Motion {
             (b, blow(b.left, b.since + b.left, wind, siege))
         });
         // Struck while not striking: he doubles up for a moment, which is how a fall begins. A long spear would flip upright.
-        if !siege && BASE[e.kind as usize].class & class::SPEAR == 0 && !e.kind.is_livestock() && !e.kind.is_ship() && matches!(e.anim, Anim::Idle | Anim::Fight) && swing.is_none_or(|s| s.1 == 0) {
+        if !siege && BASE[e.kind as usize].class & class::SPEAR == 0 && e.kind.beast().is_none() && !e.kind.is_ship() && matches!(e.anim, Anim::Idle | Anim::Fight) && swing.is_none_or(|s| s.1 == 0) {
             let last = e.hit_from.iter().max().copied().unwrap_or(0);
             let t = w.tick as f32 - 1.0 - last as f32 + alpha;
             if last > 0 && (0.0..3.6).contains(&t) && trait_of(e.id ^ last << 8, 23) < 0.75 { return (Clip::Die, if t < 0.5 { 0 } else if (1.0..2.4).contains(&t) { 2 } else { 1 }) }
@@ -401,7 +406,7 @@ mod tests {
             for f in 1..=3 {
                 let was: Vec<Gait> = m.by_slot.clone();
                 m.advance(&w, f as f32 / 3.0, 1.0 / 60.0, 0.0, |_| 1.0);
-                for e in w.iter().filter(|e| !e.kind.is_building() && !e.kind.is_ship() && !e.kind.is_livestock()) {
+                for e in w.iter().filter(|e| !e.kind.is_building() && !e.kind.is_ship() && e.kind.beast().is_none()) {
                     let (Some(a), Some(b)) = (was.get((e.id & 0xffff) as usize).filter(|g| g.id == e.id), m.get(e.id)) else { continue };
                     if !a.walking && !b.walking { continue }
                     let s = &mut sums[if e.kind == Kind::Villager { 0 } else if BASE[e.kind as usize].class & class::CAV != 0 { 2 } else { 1 }];

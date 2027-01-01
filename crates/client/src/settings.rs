@@ -147,9 +147,9 @@ fn files_from_before_the_list_of_servers_keep_their_server() {
     let mut c = c.complete();
     assert_eq!((c.server.as_str(), c.servers.len()), ("play.example.org:4655", 1));
     // The old identity stays with the old server and goes to no other.
-    assert!(serde_json::to_string(c.saved()).unwrap().contains(r#""secret":77"#));
+    assert_eq!(c.saved().secret, 77);
     c.server = "other.example.org:4655".into();
-    assert!(!serde_json::to_string(c.saved()).unwrap().contains(r#""secret":77"#) && c.servers.len() == 2);
+    assert!(c.saved().secret != 77 && c.servers.len() == 2);
 }
 
 #[test]

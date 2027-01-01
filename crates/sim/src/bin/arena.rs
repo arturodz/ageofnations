@@ -129,7 +129,7 @@ fn play(s: &Setup, limit: u32) -> Match {
         for e in &w.events {
             match *e {
                 Event::Trained { kind, owner } => seats[owner as usize].made[kind as usize] += 1,
-                Event::Death { kind, owner, x, y, .. } => {
+                Event::Death { kind, owner, x, y, .. } if owner != NOBODY => {
                     let r = &mut seats[owner as usize];
                     r.lost[kind as usize] += 1;
                     if BASE[kind as usize].class & class::SIEGE != 0 && w.iter().filter(|o| o.owner == owner && o.kind.is_military() && BASE[o.kind as usize].class & class::SIEGE == 0 && dist(o.x - x, o.y - y) < 10 * FP).count() < 3 { r.alone += 1 }

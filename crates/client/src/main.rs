@@ -413,7 +413,7 @@ async fn files(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, n: &Cli
 fn frame(g: &mut Game, ui: &mut ui::Ui, art: &mut Art, audio: &mut sound::Audio, cfg: &mut Config, mut net: Option<&mut Client>, dt: f32) {
     g.heed(cfg);
     // The tree may show a people that is not in the match.
-    art.equip(g.w.players.iter().map(|p| p.civ).chain(g.tree.iter().map(|t| t.civ)));
+    art.equip(g.w.players.iter().map(|p| p.civ).chain(g.tree.iter().map(|t| t.civ)), &g.w.fauna.kinds());
     if g.ended.is_some() && !g.hide_end && g.tree.take().is_some_and(|t| t.pick.is_some()) { ui.focus = 0 }
     if let Some(t) = &g.tree { if t.pick.is_none() && (is_key_pressed(KeyCode::Escape) || keys::pressed(cfg, "tree")) { g.tree = None } } else if g.menu || (g.ended.is_some() && !g.hide_end) { if is_key_pressed(KeyCode::Escape) && ui.focus == 0 { if g.settings.take().is_none() { g.menu = !g.menu } } } else { g.input(ui, cfg, audio) }
     g.update(dt, net.as_deref_mut(), audio, art);
@@ -449,7 +449,7 @@ async fn bench(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config) {
         g.w.step(&ids.chunks(60).map(|x| (p, Command::Order { ids: x.to_vec(), act: Act::Move { x: c, y: c, fx: 0, fy: 0, attack: true, width: 0 }, queued: false })).collect::<Vec<_>>());
     }
     let t = std::time::Instant::now();
-    art.equip(g.w.players.iter().map(|p| p.civ));
+    art.equip(g.w.players.iter().map(|p| p.civ), &g.w.fauna.kinds());
     println!("pictures of {} peoples loaded in {:.0} ms, {:.0} MB of textures", art.civs.len(), t.elapsed().as_secs_f64() * 1000.0, art.weight() / 1e6);
     println!("{} entities, {}x{} window, light graphics: {}", g.w.iter().count(), screen_width(), screen_height(), is_low(&cfg));
     for (label, zoom) in [("close", 0.8), ("far", 0.34)] {
@@ -473,6 +473,33 @@ async fn bench(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config) {
         println!("{label:6} {:.0} fps average; frame median {:.1} ms, 99th percentile {:.1} ms; game code {:.1} ms median, {:.1} ms 99th; tick {:.1} ms", 1000.0 / avg, at(&all, 0.5), at(&all, 0.99), at(&cpu, 0.5), at(&cpu, 0.99), g.step_ms);
     }
     std::process::exit(0)
+}
+
+/// The animals of the map in rows: at rest in all directions above, and below each hunted or eaten by villagers for `ticks`.
+fn wildlife(g: &mut Game, ticks: u32) {
+    let c = g.w.map.n / 2;
+    let w = &mut g.w;
+    w.tame();
+    for p in &mut w.players { p.ai = None }
+    for (x, y) in (-14..14).flat_map(|y| (-14..14).map(move |x| (c + x, c + y))) { let t = w.map.idx(x, y); if w.map.occ[t] == 0 { w.map.clear_res(t); w.map.cover[t] = 0 } }
+    for (i, k) in w.fauna.kinds().into_iter().enumerate() {
+        let (owner, way) = (if k.is_livestock() { 0 } else { NOBODY }, i as i32 * 3 - 6);
+        // Along a row of the screen from left to right, and rows below each other.
+        let at = |col: i32, row: i32| ((c + way + col + row) * FP, (c - way - col + row) * FP);
+        for (j, f) in [(0, 1024), (1024, 0), (-724, 724), (724, 724), (-1024, 0), (0, -1024)].into_iter().enumerate() {
+            let (x, y) = at(j as i32 % 2, j as i32 / 2 * 2 - 7);
+            let id = w.add_unit(owner, k, x, y);
+            w.get_mut(id).unwrap().face = f;
+        }
+        let (x, y) = at(0, 4);
+        let prey = w.add_unit(owner, k, x, y);
+        let men: Vec<u32> = (0..4).map(|j| w.add_unit(0, Kind::Villager, x + (j - 2) * FP / 2, y + 2 * FP + j % 2 * FP / 2)).collect();
+        w.step(&[(0, Command::Order { ids: men, act: Act::Target(prey), queued: false })]);
+    }
+    w.add_building(0, Kind::Pasture, c + 9, c + 9, true);
+    w.players[0].age = 2;
+    for _ in 0..ticks { g.view.remember(&g.w); g.w.step(&[]) }
+    g.focus(c as f32, c as f32);
 }
 
 /// A fixed scene for judging the art: the same things on grass, sand and earth, a walled town, a fire and a fight.
@@ -857,13 +884,14 @@ async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &s
         }
         if flag("--farming") { farming(&mut g) }
         if flag("--orders") { errands(&mut g) }
+        if flag("--wild") { wildlife(&mut g, num("--ticks", 60.0) as u32) }
         if let (true, game::Link::Local { paused, .. }) = (flag("--paused"), &mut g.link) { *paused = true }
         if let Some(a) = arg("--age") { g.w.players[0].age = a.parse().unwrap() }
         g.counts = view::tally(&g.w, 0);
         g.view.cam.zoom = num("--zoom", view::ZOOM);
         cfg.stats = flag("--stats");
         if let Some(k) = arg("--select") {
-            let hit = |e: &&Ent| e.owner == 0 && if k == "army" { e.kind.is_military() } else { e.kind.name().eq_ignore_ascii_case(&k) };
+            let hit = |e: &&Ent| matches!(e.owner, 0 | NOBODY) && if k == "army" { e.kind.is_military() } else { e.kind.name().eq_ignore_ascii_case(&k) };
             let ids: Vec<u32> = g.w.iter().filter(hit).map(|e| e.id).collect();
             let ids = if k == "army" || flag("--all") { ids } else { ids.into_iter().take(1).collect() };
             if let Some(e) = ids.first().and_then(|i| g.w.get(*i)) { let (x, y) = (e.x as f32 / FP as f32, e.y as f32 / FP as f32); g.focus(x, y) }

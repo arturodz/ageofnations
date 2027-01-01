@@ -53,7 +53,7 @@ pub const GRID: [(&str, &str, &str); 15] = [
     ("slot10", "Bottom row 1", "Z"), ("slot11", "Bottom row 2", "X"), ("slot12", "Bottom row 3", "C"), ("slot13", "Bottom row 4", "V"), ("slot14", "Bottom row 5", "B"),
 ];
 /// Letters by command. Commands never shown together may share one. Those not listed keep their grid key if it is free.
-pub const CLASSIC: [(&str, &str, &str); 65] = [
+pub const CLASSIC: [(&str, &str, &str); 70] = [
     ("cmd:economy", "Economic buildings", "B"), ("cmd:military", "Military buildings", "V"), ("cmd:back", "Back", "Bksp"),
     ("cmd:attack", "Attack-move", "A"), ("cmd:stop", "Stop", "S"), ("cmd:capture", "Capture villagers", "C"), ("cmd:patrol", "Patrol", "Z"), ("cmd:garrison", "Garrison", "G"), ("cmd:donate", "Give to an ally", "D"),
     ("cmd:aggressive", "Aggressive", "Q"), ("cmd:defensive", "Defensive", "W"), ("cmd:hold", "Hold ground", "E"), ("cmd:passive", "Passive", "R"), ("cmd:line", "Line formation", "J"), ("cmd:box", "Box formation", "K"), ("cmd:loose", "Loose formation", "L"), ("cmd:scatter", "Scatter", "X"),
@@ -64,7 +64,7 @@ pub const CLASSIC: [(&str, &str, &str); 65] = [
     ("cmd:Watch Tower", "Build tower", "T"), ("cmd:Castle", "Build castle", "C"), ("cmd:Palisade Wall", "Build palisade", "P"), ("cmd:Stone Wall", "Build stone wall", "W"), ("cmd:Gate", "Build gate", "G"), ("cmd:Palisade Gate", "Build palisade gate", "E"), ("cmd:lock", "Lock or unlock gate", "L"),
     ("cmd:Villager", "Train villager", "C"), ("cmd:Militia", "Train militia", "S"), ("cmd:Spearman", "Train spearman", "E"), ("cmd:Archer", "Train archer", "A"), ("cmd:Skirmisher", "Train skirmisher", "S"), ("cmd:Horse Archer", "Train horse archer", "C"),
     ("cmd:Scout Cavalry", "Train scout", "S"), ("cmd:Knight", "Train knight", "T"), ("cmd:Camel Rider", "Train camel rider", "E"), ("cmd:Battering Ram", "Build ram", "R"), ("cmd:Mangonel", "Build mangonel", "G"), ("cmd:Trebuchet", "Build trebuchet", "T"), ("cmd:unique", "Train unique unit", "U"),
-    ("cmd:Monk", "Train monk", "T"), ("cmd:Sheep", "Breed sheep", "S"), ("cmd:Cattle", "Breed cow", "C"), ("cmd:Fishing Ship", "Build fishing ship", "F"), ("cmd:War Galley", "Build galley", "G"), ("cmd:Fire Ship", "Build fire ship", "E"), ("cmd:Demolition Ship", "Build demolition ship", "D"),
+    ("cmd:Monk", "Train monk", "T"), ("cmd:Sheep", "Breed sheep", "S"), ("cmd:Goat", "Breed goat", "G"), ("cmd:Pig", "Breed pig", "P"), ("cmd:Turkey", "Breed turkey", "T"), ("cmd:Llama", "Breed llama", "L"), ("cmd:Cattle", "Breed cow", "C"), ("cmd:Water Buffalo", "Breed water buffalo", "B"), ("cmd:Fishing Ship", "Build fishing ship", "F"), ("cmd:War Galley", "Build galley", "G"), ("cmd:Fire Ship", "Build fire ship", "E"), ("cmd:Demolition Ship", "Build demolition ship", "D"),
     ("cmd:Trade Cart", "Build trade cart", "C"), ("cmd:reseed", "Automatic replanting", "R"),
 ];
 

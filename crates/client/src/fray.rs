@@ -172,7 +172,7 @@ pub fn missile(art: &mut Art, kind: Kind, tip: Vec2, way: Vec2, z: f32, light: f
         return;
     }
     // Javelins and the bolts of ships are longer and thicker, those of crossbows short.
-    let (long, stout) = match kind { Kind::Skirmisher | Kind::Jinete | Kind::Tuareg => (24.0, 1.2), Kind::Galley | Kind::BallistaElephant => (30.0, 1.9), Kind::Repeater => (11.0, 1.2), _ => (17.0, 1.0) };
+    let (long, stout) = match kind { Kind::Villager | Kind::Skirmisher | Kind::Jinete | Kind::Tuareg => (24.0, 1.2), Kind::Galley | Kind::BallistaElephant => (30.0, 1.9), Kind::Repeater => (11.0, 1.2), _ => (17.0, 1.0) };
     let (d, thick) = (way * long * z, (0.9 * stout * z).clamp(1.0, 2.4 * stout));
     art.line(tip - d, tip, thick, tone(0.24, 0.17, 0.10));
     if spin.is_some() { art.line(tip - way * 3.5 * z, tip, thick * 1.7, tone(0.55, 0.56, 0.60)) }

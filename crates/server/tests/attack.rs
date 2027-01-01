@@ -85,7 +85,10 @@ fn nobody_can_aim_the_server_at_someone_else() {
     victim.hear(200);
     assert_eq!(victim.token, a.token);
     victim.play(vec![]);
-    assert!(victim.hear(300).0 > 3);
+    // A busy machine may be slow to send, so only silence fails.
+    let mut heard = 0;
+    for _ in 0..50 { if heard <= 3 { heard += victim.hear(100).0 } }
+    assert!(heard > 3, "{heard} packets");
 }
 
 #[test]

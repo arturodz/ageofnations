@@ -14,7 +14,8 @@ pub const MAX_POP: i32 = 500;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash, Serialize, Deserialize)]
 pub enum Kind {
     Villager, Militia, Spearman, Archer, Skirmisher, Scout, Knight, Camel, HorseArcher, Ram, Mangonel, Trebuchet,
-    Longbowman, AxeThrower, Cataphract, Mangudai, Berserk, Mameluke, Samurai, Repeater, Monk, Sheep, Cow, TradeCart,
+    Longbowman, AxeThrower, Cataphract, Mangudai, Berserk, Mameluke, Samurai, Repeater, Monk,
+    Sheep, Goat, Pig, Turkey, Llama, Cow, Buffalo, Deer, Ibex, Zebra, Ostrich, Boar, Elephant, Wolf, Bear, Lion, Tiger, Panther, TradeCart,
     BrotherKnight, Jinete, Reislaufer, Schiltron, Druzhina, WingedHussar, BlackRider, WarWagon, Janissary, WarElephant, Khevsur,
     Tuareg, Mandekalu, Chewa, Sowar, Urumi, BallistaElephant, BambooArcher, Hwacha, Jaguar, SlingGuard,
     FishingShip, Galley, FireShip, DemoShip, Caravel, Galleass, Dhow,
@@ -23,10 +24,11 @@ pub enum Kind {
 }
 use Kind::*;
 
-pub const KINDS: usize = 75;
+pub const KINDS: usize = 91;
 pub const ALL: [Kind; KINDS] = [
     Villager, Militia, Spearman, Archer, Skirmisher, Scout, Knight, Camel, HorseArcher, Ram, Mangonel, Trebuchet,
-    Longbowman, AxeThrower, Cataphract, Mangudai, Berserk, Mameluke, Samurai, Repeater, Monk, Sheep, Cow, TradeCart,
+    Longbowman, AxeThrower, Cataphract, Mangudai, Berserk, Mameluke, Samurai, Repeater, Monk,
+    Sheep, Goat, Pig, Turkey, Llama, Cow, Buffalo, Deer, Ibex, Zebra, Ostrich, Boar, Elephant, Wolf, Bear, Lion, Tiger, Panther, TradeCart,
     BrotherKnight, Jinete, Reislaufer, Schiltron, Druzhina, WingedHussar, BlackRider, WarWagon, Janissary, WarElephant, Khevsur,
     Tuareg, Mandekalu, Chewa, Sowar, Urumi, BallistaElephant, BambooArcher, Hwacha, Jaguar, SlingGuard,
     FishingShip, Galley, FireShip, DemoShip, Caravel, Galleass, Dhow,
@@ -39,10 +41,46 @@ impl Kind {
     pub fn is_ship(self) -> bool { (FishingShip..=Dhow).contains(&self) }
     pub fn is_wall(self) -> bool { self >= Palisade }
     pub fn is_gate(self) -> bool { matches!(self, Gate | PalisadeGate) }
-    pub fn is_military(self) -> bool { self < TownCenter && !matches!(self, Villager | FishingShip | Sheep | Cow | TradeCart) }
-    pub fn is_livestock(self) -> bool { matches!(self, Sheep | Cow) }
+    pub fn is_military(self) -> bool { self < TownCenter && !matches!(self, Villager | FishingShip | TradeCart) && self.beast().is_none() }
+    pub fn is_livestock(self) -> bool { self.beast().is_some_and(|b| b.way == Way::Herd) }
+    pub fn beast(self) -> Option<&'static Beast> { BEASTS.get((self as usize).wrapping_sub(Sheep as usize)) }
     pub fn name(self) -> &'static str { BASE[self as usize].name }
 }
+
+/// How an animal lives.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Way {
+    /// Follows whoever finds it, and is bred in pastures.
+    Herd,
+    /// Runs when one of its kind is struck.
+    Flees,
+    /// Grazes in peace until struck, then turns on whoever did it.
+    Fights,
+    /// Goes for people who come near.
+    Hunts,
+}
+/// What an animal is beyond its `Stats`.
+#[derive(Debug)]
+pub struct Beast {
+    pub way: Way,
+    /// Food on a full-grown one. Breeding costs food too, so a pasture's profit is the difference.
+    pub food: i32,
+    /// How fast it is eaten, in `SC` a tick.
+    pub rate: i32,
+    /// How many live together.
+    pub group: i32,
+    /// Half the distance it keeps from others, see `units::body`.
+    pub girth: i32,
+}
+const fn beast(way: Way, food: i32, rate: i32, group: i32, girth: i32) -> Beast { Beast { way, food, rate, group, girth } }
+/// Every animal from `Sheep` on, in the order of `Kind`.
+pub static BEASTS: [Beast; 18] = [
+    beast(Way::Herd, 110, 350, 4, 370), beast(Way::Herd, 90, 335, 5, 350), beast(Way::Herd, 150, 365, 3, 390), beast(Way::Herd, 72, 340, 6, 300), beast(Way::Herd, 145, 350, 3, 390),
+    beast(Way::Herd, 250, 350, 2, 370), beast(Way::Herd, 320, 340, 1, 480),
+    beast(Way::Flees, 140, 340, 3, 400), beast(Way::Flees, 105, 330, 4, 380), beast(Way::Flees, 150, 345, 3, 430), beast(Way::Flees, 100, 350, 4, 380),
+    beast(Way::Fights, 340, 360, 1, 430), beast(Way::Fights, 800, 400, 1, 700),
+    beast(Way::Hunts, 0, 0, 3, 370), beast(Way::Hunts, 100, 320, 1, 480), beast(Way::Hunts, 0, 0, 2, 450), beast(Way::Hunts, 0, 0, 1, 450), beast(Way::Hunts, 0, 0, 2, 400),
+];
 
 pub mod class {
     pub const INF: u16 = 1;
@@ -62,6 +100,8 @@ pub mod class {
     pub const HOLY: u16 = 8192;
     /// Special ships that shoot, and so share the galley's upgrades.
     pub const SAIL: u16 = 16384;
+    /// Animals nobody owns or breeds.
+    pub const WILD: u16 = 32768;
     /// Everybody who walks, rides or rolls into battle, and villagers.
     pub const MEN: u16 = INF | CAV | ARCH | SIEGE | VILL | HOLY;
 }
@@ -140,7 +180,7 @@ const fn bld(name: &'static str, age: u8, size: i32, cost: Cost, time: i32, hp: 
 const NO: (u16, i32) = (0, 0);
 
 pub static BASE: [Stats; KINDS] = [
-    vs(unit("Villager", 0, VILL, [50, 0, 0, 0], 25, 25, 3, [0, 0], 800, 5), [(BLD, 3), NO, NO]),
+    vs(unit("Villager", 0, VILL, [50, 0, 0, 0], 25, 25, 3, [0, 0], 800, 5), [(BLD, 3), (WILD, 3), NO]),
     vs(unit("Militia", 0, INF, [60, 0, 20, 0], 21, 40, 4, [0, 0], 900, 5), [(BLD, 2), (SKIRM, 1), NO]),
     Stats { reload: 30, ..vs(unit("Spearman", 1, INF | SPEAR, [35, 25, 0, 0], 22, 45, 3, [0, 0], 1000, 5), [(CAV, 15), (CAMEL, -3), (BLD, 1)]) },
     Stats { aim: 80, ..vs(shoots(unit("Archer", 1, ARCH, [0, 30, 35, 0], 35, 30, 4, [0, 0], 960, 6), 40, 20), [(SPEAR, 2), (INF, 1), NO]) },
@@ -162,7 +202,23 @@ pub static BASE: [Stats; KINDS] = [
     Stats { aim: 85, ..vs(shoots(unit("Repeating Crossbow", 2, ARCH | UNIQ, [0, 40, 35, 0], 16, 45, 9, [0, 0], 960, 6), 40, 27), [(SPEAR, 1), (INF, 1), NO]) },
     Stats { range: 90, reload: 10, ..unit("Monk", 2, HOLY, [0, 0, 100, 0], 51, 30, 0, [0, 0], 700, 11) },
     unit("Sheep", 0, 0, [30, 0, 0, 0], 40, 10, 0, [0, 0], 700, 2),
+    unit("Goat", 0, 0, [25, 0, 0, 0], 33, 9, 0, [0, 0], 760, 2),
+    unit("Pig", 0, 0, [45, 0, 0, 0], 52, 14, 0, [0, 0], 640, 2),
+    unit("Turkey", 0, 0, [20, 0, 0, 0], 26, 6, 0, [0, 0], 680, 2),
+    unit("Llama", 0, 0, [40, 0, 0, 0], 52, 14, 0, [0, 0], 780, 2),
     unit("Cattle", 2, 0, [60, 0, 0, 0], 75, 25, 0, [0, 0], 700, 2),
+    unit("Water Buffalo", 2, 0, [80, 0, 0, 0], 95, 38, 0, [0, 0], 620, 2),
+    unit("Deer", 0, WILD, [0; 4], 1, 5, 0, [0, 0], 1250, 3),
+    unit("Ibex", 0, WILD, [0; 4], 1, 8, 0, [0, 0], 1150, 3),
+    unit("Zebra", 0, WILD, [0; 4], 1, 12, 0, [0, 0], 1400, 3),
+    unit("Ostrich", 0, WILD, [0; 4], 1, 6, 0, [0, 0], 1500, 3),
+    unit("Wild Boar", 0, WILD, [0; 4], 1, 65, 5, [0, 0], 980, 3),
+    Stats { reload: 30, ..unit("Wild Elephant", 0, WILD, [0; 4], 1, 200, 8, [1, 1], 780, 3) },
+    unit("Wolf", 0, WILD, [0; 4], 1, 22, 3, [0, 0], 1100, 4),
+    Stats { reload: 24, ..unit("Bear", 0, WILD, [0; 4], 1, 70, 6, [1, 1], 940, 4) },
+    unit("Lion", 0, WILD, [0; 4], 1, 48, 5, [0, 0], 1150, 4),
+    Stats { reload: 22, ..unit("Tiger", 0, WILD, [0; 4], 1, 60, 7, [0, 0], 1120, 4) },
+    unit("Jaguar", 0, WILD, [0; 4], 1, 34, 4, [0, 0], 1170, 4),
     unit("Trade Cart", 1, 0, [0, 100, 50, 0], 45, 70, 0, [0, 0], 1000, 5),
     // Special units of the later peoples, in the order of `CIVS`; their ships follow the others below.
     vs(unit("Brother Knight", 2, INF | UNIQ, [75, 0, 35, 0], 17, 75, 11, [4, 2], 880, 5), [(BLD, 3), NO, NO]),
@@ -906,7 +962,8 @@ pub fn trains(b: Kind) -> &'static [Kind] {
             Tuareg, Mandekalu, Chewa, Sowar, Urumi, BallistaElephant, BambooArcher, Hwacha, Jaguar, SlingGuard,
             Trebuchet],
         Monastery => &[Monk],
-        Pasture => &[Sheep, Cow],
+        // Only the two breeds of the map at hand, see `World::may_train`.
+        Pasture => &[Sheep, Goat, Pig, Turkey, Llama, Cow, Buffalo],
         Dock => &[FishingShip, Galley, FireShip, DemoShip, Caravel, Galleass, Dhow],
         _ => &[],
     }
@@ -928,8 +985,6 @@ pub fn tech_name(civ: usize, i: usize) -> String {
     if i == ELITE { format!("Elite {}", CIVS[civ].unique.name()) } else { TECHS[i].name.into() }
 }
 
-/// Food an animal yields. It costs food to breed, so the profit is the difference.
-pub fn meat(k: Kind) -> i32 { if k == Cow { 250 } else { 110 } }
 /// Livestock each pasture keeps before it pauses breeding.
 pub const HERD: i32 = 6;
 

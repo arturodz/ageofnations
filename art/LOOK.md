@@ -103,3 +103,19 @@ figure to the moments and directions between, and sharpens it again as much as c
 
 Run both after any change to `art/raw/units`, `art/raw/special`, or the figures in `art/blender`. The sheets are stored as compressed
 texture blocks (BC3), which graphics cards read directly.
+
+## Animals
+
+`art/blender/wild.py` holds all but sheep and cow: a figure (`beast` for four legs, `bird` for two), its stride, and whether it strikes and gallops.
+Two to a card, described in `skin` in `crates/spritegen/src/manifest.rs`; the prompt for animals says that they wear nothing, or the painter dresses them.
+The herds wear a collar in the owner's colour. The painted card is laid over the figure, so no frame is painted by itself.
+
+    blender -b -P art/blender/wild.py -- cards art/raw/units/paint NAME
+    cargo run --release -p spritegen -- paint FIRST+SECOND
+    blender -b -P art/blender/wild.py -- art/raw/units/paint art/raw/special NAME
+    uv run --with pillow --with numpy --with numba python art/kit/smooth_units.py target/smooth NAME
+    cargo run --release -p spritegen -- pack
+    ageofnations --shot FILE --wild --map 24 --ticks 60      # at rest, hunted and eaten, those of one map
+
+The game loads only the animals of the map, on a page of units of their own. What an animal is worth and how it behaves is one row each in `BASE` and
+`BEASTS` (`crates/sim/src/data.rs`); which map has which is `fauna` in `crates/sim/src/beasts.rs`.

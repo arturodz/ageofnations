@@ -14,7 +14,7 @@ pub use playout::Playout;
 use serde::{Deserialize, Serialize};
 use sim::{command::MAX_IDS, Command, MapKind, Setup, Size};
 
-pub const VERSION: u16 = 8;
+pub const VERSION: u16 = 9;
 /// As the seat in a `Pause`: nobody paused, the match is about to begin and everybody is still loading.
 pub const START: u8 = u8::MAX;
 pub const PORT: u16 = 4655;

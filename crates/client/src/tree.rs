@@ -59,7 +59,8 @@ fn layout(civ: usize) -> Layout {
         let first = nodes.len();
         let used = match head {
             Some(b) => {
-                let units = trains(b).iter().filter(|&&k| k == CIVS[civ].unique || !Thing::Kind(k).unique()).map(|&k| (Thing::Kind(k), None));
+                // Two breeds stand for all: which ones a pasture has depends on the map.
+                let units = trains(b).iter().filter(|k| !k.is_livestock() || matches!(k, Kind::Sheep | Kind::Cow)).filter(|&&k| k == CIVS[civ].unique || !Thing::Kind(k).unique()).map(|&k| (Thing::Kind(k), None));
                 let techs = (0..TECHS.len()).filter(|&i| TECHS[i].at == b && (TECHS[i].civs.count_ones() > 1 || civ_tech(civ, i))).map(|i| (Thing::Tech(i), parent(civ, i)));
                 hang(&units.chain(techs).collect::<Vec<_>>(), None, lanes, &mut nodes)
             }
@@ -205,7 +206,7 @@ impl Tree {
             }
         }
         let (sw, sh, s, civ) = (screen_width(), screen_height(), ui.s, self.civ);
-        if g.is_none() { art.equip([civ]) }
+        if g.is_none() { art.equip([civ], &[]) }
         let c = &CIVS[civ];
         let team = TEAM[self.who.or(g.map(|g| g.me)).unwrap_or(0) as usize % 8];
         let who = g.and_then(|g| known(&g.w, g.me, g.watch, self.who));
@@ -425,8 +426,8 @@ fn every_people_has_a_whole_tree() {
         let l = layout(civ);
         // Everything it can have is there once, and nothing that belongs to another people alone.
         let times = |t: Thing| l.nodes.iter().filter(|n| n.what == t).count() + l.groups.iter().filter(|g| g.head.map(Thing::Kind) == Some(t)).count();
-        // A camp comes to those who lost their town; nobody orders one.
-        for t in ALL.into_iter().filter(|k| *k != Kind::Camp).map(Thing::Kind).chain((0..TECHS.len()).map(Thing::Tech)) {
+        // A camp comes to those who lost their town; nobody orders one. Of the animals two stand for all.
+        for t in ALL.into_iter().filter(|k| *k != Kind::Camp && (k.beast().is_none() || matches!(k, Kind::Sheep | Kind::Cow))).map(Thing::Kind).chain((0..TECHS.len()).map(Thing::Tech)) {
             let n = times(t);
             assert!(if t.has(civ) { n == 1 } else { n == !t.unique() as usize }, "{t:?} shown {n} times for {}", CIVS[civ].name);
         }

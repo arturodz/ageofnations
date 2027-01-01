@@ -85,8 +85,13 @@ pub fn counsel(k: Kind) -> &'static str {
         SlingGuard => "Slinger with a shield, good against infantry. Weak to cavalry and skirmishers.",
         Repeater => "Looses heavy volleys at short intervals.",
         Monk => "Converts enemy units, even ships and siege. Slow and fragile.",
-        Sheep => "Send villagers to eat it, or walk it to the town center.",
-        Cow => "Costs more food than a sheep and gives far more back.",
+        Sheep | Goat | Pig | Turkey | Llama => "Send villagers to eat it, or walk it to the town center.",
+        Cow | Buffalo => "Costs more food than small livestock and gives far more back.",
+        Deer | Ibex | Zebra | Ostrich => "Villagers hunt it with thrown spears. The herd runs from the first one: drop off the food close by.",
+        Boar => "Charges whoever strikes it. Hunt it with four villagers or more; it gives much food.",
+        Elephant => "An enormous store of food that kills a careless party. Bring ten villagers or more, or let soldiers fell it.",
+        Wolf | Lion | Tiger | Panther => "Attacks people who come near its den and gives no food. A few soldiers deal with it.",
+        Bear => "Attacks people who come near its den. A few soldiers deal with it, and villagers can eat it then.",
         TradeCart => "Carries goods between your market and an ally's: the longer the way, the more gold for you, and a share for the ally. Guard it, robbers take the load.",
         FishingShip => "Gathers fish. Leave some alive: shoals breed.",
         Galley => "Ranged warship. Beats fire ships at a distance.",
@@ -193,7 +198,7 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
     };
     let mut at = 0;
     // Units an embassy allows come after one's own.
-    let (own, others): (Vec<Kind>, Vec<Kind>) = trains(e.kind).iter().partition(|k| civ_has(p.civ, **k));
+    let (own, others): (Vec<Kind>, Vec<Kind>) = trains(e.kind).iter().filter(|k| !k.is_livestock() || g.w.may_train(g.me, **k)).partition(|k| civ_has(p.civ, **k));
     for k in own.into_iter().chain(others) {
         let embassies = if civ_has(p.civ, k) { 0 } else { g.w.embassies(g.me, k) };
         if embassies == 0 && !civ_has(p.civ, k) { continue }
@@ -604,7 +609,7 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
             let b = Rect::new(r.x + 10.0 * s + (i % per) as f32 * cell, r.y + 12.0 * s + (i / per) as f32 * (cell + 14.0 * s), cell - 6.0 * s, cell - 6.0 * s);
             let e = g.w.get(ids[0]).unwrap();
             let spr = face(g, art, e);
-            if ui.icon(art, b, spr, TEAM[e.owner as usize % 8], true, false) { pick = Some((*k, shift)) }
+            if ui.icon(art, b, spr, tint(e.owner), true, false) { pick = Some((*k, shift)) }
             art.text(&ids.len().to_string(), b.x + 4.0 * s, b.y + b.h - 4.0 * s, 19.0 * s, WHITE, true);
             let (hp, max) = ids.iter().filter_map(|i| g.w.get(*i)).fold((0, 0), |a, e| (a.0 + e.hp, a.1 + g.w.stat(e).hp));
             bar(art, b.x, b.y + b.h + 3.0 * s, b.w, hp as f32 / max.max(1) as f32, None);
@@ -622,7 +627,7 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
     let pic = Rect::new(r.x + 12.0 * s, r.y + 12.0 * s, 78.0 * s, 78.0 * s);
     art.rect(pic.x, pic.y, pic.w, pic.h, Color::new(0.16, 0.14, 0.11, 1.0));
     let spr = if e.kind == Kind::Farm { art.get("i_plough") } else if e.kind.is_building() { front(art, &g.w, e.kind, owner, e.x, e.y) } else { portrait(art, crate::motion::look(&e), e.kind) };
-    art.icon(spr, pic, TEAM[owner as usize % 8], 1.0);
+    art.icon(spr, pic, tint(owner), 1.0);
     bar(art, pic.x, pic.y + pic.h + 5.0 * s, pic.w, e.hp as f32 / st.hp as f32, None);
     art.text(&format!("{} / {}", e.hp.max(0), st.hp), pic.x, pic.y + pic.h + 26.0 * s, 15.0 * s, INK, false);
     let tx = pic.x + pic.w + 14.0 * s;
@@ -630,7 +635,8 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
     let title = if e.captive > 0 { "Captive".to_string() } else { st.name.to_string() };
     art.text(&title, tx, y, 22.0 * s, GOLD_C, true);
     y += 20.0 * s;
-    if owner != g.me { art.text(&format!("{} ({})", g.name(owner), CIVS[g.w.players[owner as usize].civ].name), tx, y, 15.0 * s, TEAM[owner as usize % 8], false); y += 20.0 * s }
+    if owner == sim::world::NOBODY { art.text("Wild", tx, y, 15.0 * s, DIM, false); y += 20.0 * s }
+    else if owner != g.me { art.text(&format!("{} ({})", g.name(owner), CIVS[g.w.players[owner as usize].civ].name), tx, y, 15.0 * s, tint(owner), false); y += 20.0 * s }
     if owner != g.me && !g.w.hostile(owner, g.me) && !g.viewer() { return tribute_panel(g, ui, art, audio, Rect::new(tx, y, r.x + r.w - tx - 10.0 * s, r.y + r.h - y - 8.0 * s), owner) }
     if st.atk > 0 {
         let range = if st.range > 0 { format!("   Range {:.0}", st.range as f32 / 10.0) } else { String::new() };
@@ -641,7 +647,7 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
     }
     let h = g.w.edge(&e);
     let edge: Vec<String> = [(h.hp, "% health"), (h.atk, "% attack"), (h.hit, " attack")].into_iter().filter(|x| x.0 > 0).map(|(n, t)| format!("+{n}{t}")).chain((h.armor != [0; 2]).then(|| format!("+{}/{} armour", h.armor[0], h.armor[1]))).collect();
-    if !edge.is_empty() && !e.kind.is_livestock() {
+    if !edge.is_empty() && e.kind.beast().is_none() {
         art.text(&format!("Home ground: {}", edge.join(", ")), tx, y, 15.0 * s, GOOD, false);
         y += 19.0 * s;
     }
@@ -655,7 +661,7 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
         y += 19.0 * s;
     }
     if e.carry >= SC { art.text(&format!("Carrying {} {}", e.carry / SC, RES_NAME[stock_of(e.carry_res)].to_lowercase()), tx, y, 15.0 * s, INK, false); y += 19.0 * s }
-    if e.kind.is_livestock() || (e.kind == Kind::Farm && e.done) { art.text(&format!("{} food left", e.food / SC), tx, y, 15.0 * s, INK, false); y += 19.0 * s }
+    if e.kind.beast().is_some_and(|b| b.food > 0) || (e.kind == Kind::Farm && e.done) { art.text(&format!("{} food left", e.food / SC), tx, y, 15.0 * s, INK, false); y += 19.0 * s }
     if !e.done { art.text(&format!("Under construction: {}%", e.work * 100 / e.need.max(1)), tx, y, 15.0 * s, GOLD_C, false); return }
     if e.kind.is_gate() && !g.w.hostile(owner, g.me) {
         art.icon(art.get(if e.locked { "i_lock" } else { "i_unlock" }), Rect::new(tx, y - 15.0 * s, 20.0 * s, 20.0 * s), WHITE, 1.0);
@@ -676,7 +682,7 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
             let b = Rect::new(tx + i as f32 * (q + 3.0 * s), y, q, q);
             if b.x + q > r.x + r.w - 6.0 * s { break }
             let (spr, name) = match item { Item::Unit(k) => (portrait(art, sheet(*k), *k), k.name().to_string()), Item::Tech(t) => (art.get(TECHS[*t as usize].icon), tech_name(g.mine().civ, *t as usize)), Item::DeepMine => (art.get("i_pick"), "Deep mine".into()) };
-            if ui.icon(art, b, spr, TEAM[owner as usize % 8], true, i == 0) { cancel = Some(i) }
+            if ui.icon(art, b, spr, tint(owner), true, i == 0) { cancel = Some(i) }
             ui.hint(b, [(name, GOLD_C), ("Click to cancel for a full refund".to_string(), DIM)]);
         }
         if let Some(i) = cancel { g.out.push(Command::Cancel { at: e.id, slot: i as u8 }) }
@@ -712,7 +718,7 @@ fn garrison_row(g: &mut Game, ui: &mut Ui, art: &mut Art, r: Rect, b: &Ent) -> b
     for (i, (k, id, n)) in kinds.into_iter().enumerate() {
         let c = Rect::new(r.x + 104.0 * s + i as f32 * (q + 4.0 * s), y, q, q);
         if c.x + q > r.x + r.w - 6.0 * s { break }
-        if ui.icon(art, c, portrait(art, sheet(k), k), TEAM[b.owner as usize % 8], true, false) { g.out.push(Command::Release { at: b.id, who: id }) }
+        if ui.icon(art, c, portrait(art, sheet(k), k), tint(b.owner), true, false) { g.out.push(Command::Release { at: b.id, who: id }) }
         art.text(&n.to_string(), c.x + 3.0 * s, c.y + q - 3.0 * s, 14.0 * s, WHITE, true);
         ui.hint(c, [(k.name().to_string(), GOLD_C), ("Click to let one out".to_string(), DIM)]);
     }

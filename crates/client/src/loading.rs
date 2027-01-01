@@ -18,7 +18,7 @@ impl Loading {
     /// Draws the screen, loads what the match needs, and says whether to stay on it.
     pub fn draw(&mut self, g: &mut Game, ui: &mut Ui, art: &mut Art, scenes: &mut Scenes, cfg: &Config, net: Option<&Client>) -> bool {
         // Loading stops the picture, so it is put on the window first.
-        if self.drawn == 2 { art.equip(g.w.players.iter().map(|p| p.civ)) }
+        if self.drawn == 2 { art.equip(g.w.players.iter().map(|p| p.civ), &g.w.fauna.kinds()) }
         self.drawn = self.drawn.saturating_add(1);
         let (sw, sh) = (screen_width(), screen_height());
         let old = ui.s;

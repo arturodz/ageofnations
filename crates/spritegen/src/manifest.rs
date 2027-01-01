@@ -73,12 +73,36 @@ pub fn skin(tag: &str) -> &'static str {
         "mameluke_mount" => "a cream-white dromedary camel under a large magenta drapery with gold tassels",
         "sheep_mount" => "a woolly cream sheep with thick curled fleece, dark face and legs, magenta collar",
         "cow_mount" => "a brown and white dairy cow, only its own bare short-haired hide with large irregular white patches, no blanket, no cloth and no harness on the body, just a narrow magenta collar round the neck",
+        "goat" => "a shaggy farm goat with long cream and brown hair, yellowish eyes, ribbed backward-curving horns and a beard, a narrow magenta collar round the neck",
+        "pig" => "a muddy pink domestic pig with sparse bristles and wrinkled skin, flat wet snout, a narrow magenta collar round the neck",
+        "turkey" => "a wild-coloured domestic turkey with dark bronze barred feathers, individually visible wing and tail feathers with pale tips, bare wrinkled red and bluish-grey head and neck, scaly grey-red legs, a narrow magenta band round the neck",
+        "llama" => "a woolly llama with thick cream and brown patched fleece, bare slender face and legs, a narrow magenta collar round the neck",
+        "buffalo" => "an Asian water buffalo with dark slate-grey wrinkled, sparsely haired hide with dried mud, ribbed dark crescent horns, a narrow magenta collar round the neck",
+        "deer" => "a wild red deer stag with reddish-brown coat, paler belly and rump, darker neck ruff, grey-brown antlers",
+        "ibex" => "a wild Alpine ibex with grey-brown coat, dark legs and belly stripe, heavy ridged horns",
+        "zebra" => "a wild plains zebra, white with crisp bold black stripes over body, neck, face and legs, dark muzzle, striped upright mane",
+        "ostrich" => "a male wild ostrich with shaggy loose black plumes, white wing tips and tail plumes, bare grey-pink neck and powerful bare scaly legs",
+        "boar" => "a wild boar with coarse dark grizzled bristles, lighter cheeks, a bristly ridge along the back, pale tusks",
+        "elephant" => "a wild elephant with deeply wrinkled dusty grey-brown skin, freckled ears, ivory tusks",
+        "wolf" => "a wild grey wolf with thick grizzled fur, dark back, pale cheeks, belly and legs, amber eyes",
+        "bear" => "a wild brown bear with thick shaggy fur, darker legs, lighter muzzle, dark claws",
+        "lion" => "a wild male lion with short tawny coat, visible muscles, thick dark brown mane, tufted tail",
+        "tiger" => "a wild tiger, orange coat with crisp bold black stripes over body, legs, face and tail, white belly and cheeks",
+        "panther" => "a wild jaguar, golden coat covered with crisp black rosettes, solid spots on head and legs, pale belly",
         _ => "a medieval figure",
     }
 }
 
-pub fn skin_prompt(who: &[&str]) -> String {
-    format!("This is a turnaround of simple 3D mannequins, one subject per row; columns are front, side facing left, back, side facing right. {}. Repaint every one as a highly realistic, richly detailed historical subject with real materials: worn woven cloth with folds, seams and stitching, dirt at the hems, creased leather, real metal with scratches, real faces, hair, hands, fur and muscles. KEEP EXACTLY the same position, size, outline, pose, limb angles and proportions, everything in exactly the same place, so that the result can be laid over the original pixel for pixel. Add no weapons, tools or objects. Even soft diffuse light without cast shadows, natural matte earthy colours with good contrast. The purple cloth stays pure strong magenta (#D010D0) hue with natural folds and wear; no other purple or pink. Plain flat grey background (#8c8c8c), no text.",
+/// The animals of art/blender/wild.py.
+pub fn beast(tag: &str) -> bool { matches!(tag, "goat" | "pig" | "turkey" | "llama" | "buffalo" | "deer" | "ibex" | "zebra" | "ostrich" | "boar" | "elephant" | "wolf" | "bear" | "lion" | "tiger" | "panther") }
+
+pub fn skin_prompt(who: &[&str], beasts: bool) -> String {
+    let (one, look, team) = if beasts {
+        ("animal", "a highly realistic, richly detailed living animal as in a wildlife photograph, naked as in nature: real fur, hide, wool or feathers over its whole body, muscles, wrinkles, claws or hooves. Animals never wear clothes, blankets, armour, bandages, straps or any cloth", "Only where the original has a thin purple ring round the neck, paint it as a thin plain collar of pure strong magenta (#D010D0) in the same place; an animal without that ring gets none")
+    } else {
+        ("subject", "a highly realistic, richly detailed historical subject with real materials: worn woven cloth with folds, seams and stitching, dirt at the hems, creased leather, real metal with scratches, real faces, hair, hands, fur and muscles", "The purple cloth stays pure strong magenta (#D010D0) hue with natural folds and wear")
+    };
+    format!("This is a turnaround of simple 3D mannequins, one {one} per row; columns are front, side facing left, back, side facing right. {}. Repaint every one as {look}. KEEP EXACTLY the same position, size, outline, pose, limb angles and proportions, everything in exactly the same place, so that the result can be laid over the original pixel for pixel. Add no weapons, tools or objects. Even soft diffuse light without cast shadows, natural matte earthy colours with good contrast. {team}; no other purple or pink. Plain flat grey background (#8c8c8c), no text.",
         who.iter().enumerate().map(|(i, w)| format!("Row {}: {w}", i + 1)).collect::<Vec<_>>().join(". "))
 }
 
@@ -93,8 +117,9 @@ pub fn all() -> Vec<Art> {
         items("chart", 1, 1, "One painted square-ish game interface icon, bold and readable at tiny size, realistic painted style, not isometric:", &[
             ("i_tree", 64, "a chart of three rows: one large round gold medallion on top, thick gold bars branching down from it to two gold medallions, and from those to three gold medallions, very few big simple shapes, a small steel sword on the top medallion, nothing else"),
         ]),
+        // Of this sheet only the fish are used; the animals come from art/blender/wild.py.
         items("wild", 3, 2, "Wild animals and fish, realistic:", &[
-            ("game0", 80, "red deer stag standing"), ("game1", 76, "deer doe grazing"), ("game2", 80, "wild boar"),
+            ("", 80, "red deer stag standing"), ("", 76, "deer doe grazing"), ("", 80, "wild boar"),
             ("fish0", 84, "shoal of many tiny silver sardines leaping, small splash"), ("fish1", 90, "two large blue tuna leaping, splash"), ("fish2", 96, "big salmon shoal with orange-pink scales kept salmon-orange, splashing"),
         ]),
         items("resources", 3, 2, "Natural resources:", &[

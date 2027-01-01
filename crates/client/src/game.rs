@@ -299,7 +299,7 @@ impl Game {
                     // Timber and stone thud; nothing rings.
                     _ if on.is_building() || on.is_ship() || BASE[*on as usize].class & class::SIEGE != 0 => Sfx::Shield,
                     Kind::Villager => Sfx::Flesh,
-                    _ if matches!(on, Kind::Villager | Kind::Monk | Kind::Sheep | Kind::Cow) => Sfx::Flesh,
+                    _ if matches!(on, Kind::Villager | Kind::Monk) || on.beast().is_some() => Sfx::Flesh,
                     Kind::Spearman if dice < 65 => Sfx::Spear,
                     _ => match dice { 0..45 => Sfx::Clang, 45..75 => Sfx::Shield, _ => Sfx::Flesh },
                 }, gain);
@@ -349,7 +349,7 @@ impl Game {
                 else if kind.is_building() || class & (class::SIEGE | class::SHIP) != 0 { audio.play(Sfx::Crash, gain * if kind.is_building() { 1.0 } else { 0.6 }) }
                 else {
                     audio.play(Sfx::Thud, gain * 0.4);
-                    if class & class::CAV != 0 && *kind != Kind::Camel && macroquad::rand::gen_range(0, 2) == 0 { audio.play(Sfx::Neigh, gain * 0.4) } else if !kind.is_livestock() { audio.play(Sfx::Cry, gain * 0.5) }
+                    if class & class::CAV != 0 && *kind != Kind::Camel && macroquad::rand::gen_range(0, 2) == 0 { audio.play(Sfx::Neigh, gain * 0.4) } else if kind.beast().is_none() { audio.play(Sfx::Cry, gain * 0.5) }
                 }
                 self.view.fell(art, &self.w, *kind, *owner, *x, *y, *face);
             }

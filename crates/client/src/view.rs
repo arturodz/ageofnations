@@ -385,7 +385,7 @@ impl View {
             self.fray.crash(fray::Crash { at, high: 0.4, on: fray::matter(kind, 0), mid: at, half: size / 2.0, way: Vec2::ZERO, force: if size > 1.0 { 1.4 + 0.6 * size } else { 0.9 }, born: self.time });
         }
         if self.bodies.len() > 400 { self.bodies.remove(0); }
-        self.bodies.push(Body { spr, x: px, y: py, ship, team: TEAM[owner as usize % 8], born: self.time, until: self.time + if kind.is_ship() { 5.0 } else if size > 0.0 { fire::RUBBLE } else { 14.0 }, rubble: size, fall, push });
+        self.bodies.push(Body { spr, x: px, y: py, ship, team: tint(owner), born: self.time, until: self.time + if kind.is_ship() { 5.0 } else if size > 0.0 { fire::RUBBLE } else { 14.0 }, rubble: size, fall, push });
     }
 
     /// How far the blow that has just killed someone of `owner`'s at `p` throws him, in tiles.
@@ -417,7 +417,7 @@ impl View {
                 if w.map.cover[t] >= 2 && w.map.terrain[t] == GRASS { px[0] = px[0].max(70) }
                 if w.map.res[t] == R_ROCK { px[0] = 235 }
                 if let Some(e) = w.get(w.map.occ[t]) {
-                    let known = reveal || w.players[e.owner as usize].team == team || e.seen >> team & 1 == 1;
+                    let known = reveal || !w.hostile(me, e.owner) || e.seen >> team & 1 == 1;
                     if known && e.kind == Kind::Farm { let (x, y) = w.map.xy(t); px[3] = (tilled(e, vec2(x as f32, y as f32) + 0.5, 0.0) * 255.0) as u8 } else if known && e.kind.is_wall() { px[0] = px[0].max(150) }
                 }
             }
@@ -432,7 +432,7 @@ impl View {
                     for (a, c) in (-1..=1).flat_map(|c| (-1..=1).map(move |a| (a, c))) { raise(&mut b, x + a, y + c, 0, if a == 0 && c == 0 { 255 } else { 150 }); raise(&mut b, x + a, y + c, 3, if a == 0 && c == 0 { 150 } else { 45 }) }
                 }
             }
-            let mut towns: Vec<&Ent> = w.iter().filter(|e| e.kind.is_building() && e.kind != Kind::Farm && (reveal || w.players[e.owner as usize].team == team || e.seen >> team & 1 == 1)).collect();
+            let mut towns: Vec<&Ent> = w.iter().filter(|e| e.kind.is_building() && e.kind != Kind::Farm && (reveal || !w.hostile(me, e.owner) || e.seen >> team & 1 == 1)).collect();
             let ground = |e: &Ent| { let s = BASE[e.kind as usize].size; (e.x / FP - s / 2, e.y / FP - s / 2, s) };
             self.cam.ground = level(m, &towns.iter().filter(|e| BASE[e.kind as usize].size > 1 && e.kind != Kind::Dock).map(|e| ground(e)).collect::<Vec<_>>());
             // Feet and wheels wear the ground unevenly.
@@ -549,7 +549,7 @@ impl View {
         }
         let team = s.w.players[s.me as usize].team;
         let screen = Rect::new(-260.0 * z, -120.0 * z, sw + 520.0 * z, sh + 520.0 * z);
-        let shown = |e: &Ent| e.inside == 0 && (s.reveal || s.w.sees(s.me, e) || s.w.players[e.owner as usize].team == team || (e.kind.is_building() && e.seen >> team & 1 == 1));
+        let shown = |e: &Ent| e.inside == 0 && (s.reveal || s.w.sees(s.me, e) || !s.w.hostile(s.me, e.owner) || (e.kind.is_building() && e.seen >> team & 1 == 1));
         self.walls.update(art, s.w, s.w.iter().filter(|e| (e.kind.is_wall() || e.kind == Kind::Tower) && shown(e)), dt);
         for (i, p, key) in self.walls.list() {
             if self.light(map, p.x, p.y) > 0.02 && screen.contains(self.cam.flat(p.x, p.y)) { list.push((key, Thing::Wall(i))) }
@@ -658,17 +658,17 @@ impl View {
                     self.draw_ent(art, s, e, scale);
                     if !e.kind.is_building() && self.relief.hides(self.motion.at(e)) {
                         let ((spr, k), p) = (self.pose(art, s, e), self.motion.at(e));
-                        behind.push((art.bounds(spr, self.cam.project(map, p.x, p.y), scale * k, false), spr, TEAM[e.owner as usize % 8]));
+                        behind.push((art.bounds(spr, self.cam.project(map, p.x, p.y), scale * k, false), spr, tint(e.owner)));
                     }
                 }
                 Thing::Grazing(id, i) => {
-                    let (spr, p, k) = self.grazing(art, s.w.get(id).unwrap(), i);
-                    art.stand(spr, self.cam.project(map, p.x, p.y), scale * k, false, TEAM[s.w.get(id).unwrap().owner as usize % 8], self.light(map, p.x, p.y).max(0.35), 0.0);
+                    let (spr, p, k) = self.grazing(art, s.w, s.w.get(id).unwrap(), i);
+                    art.stand(spr, self.cam.project(map, p.x, p.y), scale * k, false, tint(s.w.get(id).unwrap().owner), self.light(map, p.x, p.y).max(0.35), 0.0);
                 }
                 Thing::Fence(id) => {
                     let e = s.w.get(id).unwrap();
                     let p = vec2(e.x as f32, e.y as f32) / FP as f32;
-                    art.block(facade(art, s.w, e), self.cam.project(map, p.x, p.y), scale, TEAM[e.owner as usize % 8], self.light(map, p.x, p.y).max(0.35), fire::harm(e.hp, s.w.stat(e).hp), Part::Front);
+                    art.block(facade(art, s.w, e), self.cam.project(map, p.x, p.y), scale, tint(e.owner), self.light(map, p.x, p.y).max(0.35), fire::harm(e.hp, s.w.stat(e).hp), Part::Front);
                 }
                 Thing::Wall(i) => {
                     let p = self.walls.at(i);
@@ -910,7 +910,7 @@ impl View {
         art.begin_shadows(scale);
         // What throws a shadow of its outline: sprite, ground point, size, mirroring.
         let caster = |art: &Art, thing: Thing| Some(match thing {
-            Thing::Res(t) if matches!(map.res[t], R_TREE | R_BERRY | R_GAME) => {
+            Thing::Res(t) if matches!(map.res[t], R_TREE | R_BERRY) => {
                 let (spr, _, k, flip) = self.res_pose(art, s.w, t)?;
                 let (x, y) = map.xy(t);
                 let j = match map.res[t] { R_TREE => jitter(x, y), R_BERRY => vec2(0.2, 0.2), _ => Vec2::ZERO };
@@ -921,7 +921,7 @@ impl View {
                 (art.get(d.name), vec2(x as f32 + d.dx, y as f32 + d.dy), d.k, false)
             }
             Thing::Prop(id, i) => { let (n, p) = prop(map, s.w.get(id).unwrap(), i)?; (art.get(n), p, 0.85, false) }
-            Thing::Grazing(id, i) => { let (spr, p, k) = self.grazing(art, s.w.get(id).unwrap(), i); (spr, p, k, false) }
+            Thing::Grazing(id, i) => { let (spr, p, k) = self.grazing(art, s.w, s.w.get(id).unwrap(), i); (spr, p, k, false) }
             Thing::Ent(id) => {
                 let e = s.w.get(id).unwrap();
                 let p = self.motion.at(e);
@@ -983,8 +983,8 @@ impl View {
     }
 
     /// An animal in the yard of a pasture: they only show what the place is for. Picture, place and scale.
-    fn grazing(&self, art: &Art, e: &Ent, i: u8) -> (Spr, Vec2, f32) {
-        let u = &art.units[if e.food == 1 { "cow" } else { "sheep" }];
+    fn grazing(&self, art: &Art, w: &World, e: &Ent, i: u8) -> (Spr, Vec2, f32) {
+        let u = &art.units[sheet(w.fauna.herd[(e.food == 1) as usize])];
         let own = self.time * 0.6 + (e.id * 3 + i as u32) as f64 * 1.7;
         (u.at(scatter(e.id as i32, i as i32, 61) as i32, Clip::Idle, (own * 8.0) as usize % u.len(Clip::Idle)), vec2(e.x as f32, e.y as f32) / FP as f32 + HERD[i as usize], u.scale)
     }
@@ -1053,7 +1053,7 @@ impl View {
         if self.ranges {
             for e in list.iter().filter_map(|l| if let Thing::Ent(id) = l.1 { s.w.get(id) } else { None }).filter(|e| e.kind.is_building() && e.done) {
                 let r = s.w.stat(e).range as f32 / 10.0;
-                if r > 0.0 { ring(art, vec2(e.x as f32, e.y as f32) / FP as f32, r, Color { a: 0.65, ..TEAM[e.owner as usize % 8] }) }
+                if r > 0.0 { ring(art, vec2(e.x as f32, e.y as f32) / FP as f32, r, Color { a: 0.65, ..tint(e.owner) }) }
             }
         }
         if let Some((kind, spots)) = &s.ghost {
@@ -1109,7 +1109,7 @@ impl View {
                 let half = BASE[k as usize].size as f32 / 2.0;
                 let d = vec2(x as f32 + 0.5 - gx as f32 - half, y as f32 + 0.5 - gy as f32 - half).length();
                 a = (0.42 * (1.0 - d / R)).max(a);
-                if d < R && (m.occ[t] != 0 || !matches!(m.res[t], R_NONE | R_FISH | R_GAME)) {
+                if d < R && (m.occ[t] != 0 || !matches!(m.res[t], R_NONE | R_FISH)) {
                     art.poly([(0, 0), (1, 0), (1, 1), (0, 1)].map(|(i, j)| self.cam.project(m, (x + i) as f32, (y + j) as f32)), Color::new(1.0, 0.25, 0.15, 0.22 * (1.0 - d / R)));
                 }
             }
@@ -1148,15 +1148,14 @@ impl View {
                 art.get(MINES[(r == R_STONE) as usize][scatter(x, y, 7) as usize % 3][stage])
             }
             R_BERRY => art.get(["berries", "berries1"][salt / 2 % 2]),
-            R_FISH => { k = 0.8; art.fish[m.species(t)] }
-            _ => { k = 0.8; px += ((self.time * 0.25 + salt as f64).sin() * 0.25) as f32; art.game[m.species(t)] }
+            _ => { k = 0.8; art.fish[m.species(t)] }
         };
-        if matches!(r, R_FISH | R_GAME) && self.fog[t] < 0.6 { return None }
+        if r == R_FISH && self.fog[t] < 0.6 { return None }
         // Bushes shrink as they run out.
         if r == R_BERRY { k = 0.72 + 0.33 * (m.amount[t] as f32 / full_amount(r) as f32).min(1.0) }
         let sink = if r == R_BERRY { 0.4 } else { 0.0 };
         // Only animals are mirrored: trees, bushes and rocks are clearly painted with light from the left.
-        Some((spr, self.cam.project(m, px + sink, py + sink), k, salt % 2 == 1 && matches!(r, R_FISH | R_GAME)))
+        Some((spr, self.cam.project(m, px + sink, py + sink), k, salt % 2 == 1 && r == R_FISH))
     }
 
     fn draw_res(&self, art: &mut Art, w: &World, t: usize, scale: f32) {
@@ -1212,7 +1211,7 @@ impl View {
                     let e = s.w.get(id).unwrap();
                     let pos = self.motion.at(e);
                     let light = self.light(map, pos.x, pos.y).max(0.35);
-                    let color = TEAM[e.owner as usize % 8];
+                    let color = tint(e.owner);
                     if e.kind.is_ship() {
                         let speed = self.wakes.note(id, pos, self.time);
                         let p = self.cam.project(map, pos.x, pos.y);
@@ -1257,7 +1256,7 @@ impl View {
         let z = self.cam.zoom;
         let pos = self.motion.at(e);
         let p = self.cam.project(map, pos.x, pos.y);
-        let color = TEAM[e.owner as usize % 8];
+        let color = tint(e.owner);
         let light = self.light(map, pos.x, pos.y).max(0.35);
         let st = s.w.stat(e);
         let size = BASE[e.kind as usize].size;
@@ -1364,7 +1363,7 @@ impl View {
 
     fn ship(&self, art: &Art, e: &Ent, at: Vec2, scale: f32, light: f32) -> water::Ship {
         let dir = self.motion.dir(e);
-        water::Ship { kind: e.kind, id: e.id, spr: art.ships[sheet(e.kind)][dir as usize], dir, at, scale, color: TEAM[e.owner as usize % 8], light }
+        water::Ship { kind: e.kind, id: e.id, spr: art.ships[sheet(e.kind)][dir as usize], dir, at, scale, color: tint(e.owner), light }
     }
 
     /// Sprite and size for what a unit is doing.
@@ -1463,9 +1462,9 @@ impl Mini {
                 for i in 0..3 { px[i] = (c[i] as u32 * l / 100) as u8 }
             }
             for e in w.iter() {
-                let mine = w.players[e.owner as usize].team == team;
+                let mine = !w.hostile(me, e.owner);
                 if !(reveal || mine || w.sees(me, e) || (e.kind.is_building() && e.seen >> team & 1 == 1)) || e.kind == Kind::Farm { continue }
-                let k = TEAM[e.owner as usize % 8];
+                let k = tint(e.owner);
                 if e.kind.is_gate() { for i in w.footprint(e) { self.bytes[i * 4..i * 4 + 3].copy_from_slice(&[(k.r * 255.0) as u8, (k.g * 255.0) as u8, (k.b * 255.0) as u8]) } continue }
                 let (x, y) = (e.x / FP, e.y / FP);
                 let h = (BASE[e.kind as usize].size / 2).max(if e.kind.is_building() { 0 } else { 1 });
@@ -1498,7 +1497,7 @@ pub fn under(v: &View, w: &World, me: u8, mouse: Vec2) -> (u32, Option<usize>) {
     let g = v.cam.pick(&w.map, mouse);
     let t = w.map.idx(g.x as i32, g.y as i32);
     let team = w.players[me as usize].team;
-    let known = |id: u32| w.get(id).is_some_and(|e| w.players[e.owner as usize].team == team || e.seen >> team & 1 == 1);
+    let known = |id: u32| w.get(id).is_some_and(|e| !w.hostile(me, e.owner) || e.seen >> team & 1 == 1);
     if known(w.map.occ[t]) { return (w.map.occ[t], None) }
     if v.fog[t] > 0.02 && !matches!(w.map.res[t], R_NONE | R_ROCK | R_CLIFF) { return (0, Some(t)) }
     // Tall sprites cover the tiles behind them.
@@ -1510,7 +1509,7 @@ pub fn under(v: &View, w: &World, me: u8, mouse: Vec2) -> (u32, Option<usize>) {
     for d in 1..=2 {
         if w.map.inside(x + d, y + d) {
             let u = w.map.idx(x + d, y + d);
-            if v.fog[u] > 0.02 && (w.map.res[u] == R_TREE || (d == 1 && matches!(w.map.res[u], R_GOLD | R_STONE | R_BERRY | R_GAME))) { return (0, Some(u)) }
+            if v.fog[u] > 0.02 && (w.map.res[u] == R_TREE || (d == 1 && matches!(w.map.res[u], R_GOLD | R_STONE | R_BERRY))) { return (0, Some(u)) }
         }
     }
     (0, None)

@@ -16,10 +16,10 @@ pub fn goods(r: u8) -> &'static str { ["i_food", "i_wood", "i_gold", "i_stone"][
 
 /// What a click on this unit or building makes the selected units do.
 pub fn job_on(w: &World, me: u8, t: &Ent, villagers: bool) -> &'static str {
+    if villagers && t.food > 0 && w.edible(me, t) { return "i_food" }
     if w.hostile(t.owner, me) { return FIGHT }
     if !villagers { return WALK }
-    if t.kind.is_livestock() && t.owner == me { "i_food" }
-    else if t.kind == Kind::Farm && t.done && t.owner == me { "i_plough" }
+    if t.kind == Kind::Farm && t.done && t.owner == me { "i_plough" }
     else if t.kind.is_building() && (!t.done || t.hp < w.stat(t).hp) { "i_build" }
     else { WALK }
 }

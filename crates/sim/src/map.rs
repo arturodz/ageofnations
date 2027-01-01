@@ -15,6 +15,7 @@ pub const R_TREE: u8 = 2;
 pub const R_GOLD: u8 = 3;
 pub const R_STONE: u8 = 4;
 pub const R_FISH: u8 = 5;
+/// Meat of wild animals in a gatherer's hands; never on a tile.
 pub const R_GAME: u8 = 6;
 /// A mountain: nobody passes and nothing can be had from it.
 pub const R_ROCK: u8 = 7;
@@ -30,7 +31,7 @@ pub const SC: i32 = 10_000;
 
 /// What an untouched tile of each resource holds.
 pub fn full_amount(r: u8) -> i32 {
-    SC * match r { R_BERRY => 125, R_TREE => 100, R_GOLD => 800, R_STONE => 350, R_GAME => 160, _ => 200 }
+    SC * match r { R_BERRY => 125, R_TREE => 100, R_GOLD => 800, R_STONE => 350, _ => 200 }
 }
 
 /// xorshift64*: small, fast and identical everywhere.
@@ -103,7 +104,7 @@ impl Map {
             self.terrain[t] >= WATER && self.occ[t] == 0
         } else {
             let g = self.gate[t];
-            self.terrain[t] != WATER && matches!(self.res[t], R_NONE | R_FISH | R_GAME) && (self.occ[t] == 0 || g == ANYONE || g & AJAR != 0 || g & 15 == dom + 1)
+            self.terrain[t] != WATER && matches!(self.res[t], R_NONE | R_FISH) && (self.occ[t] == 0 || g == ANYONE || g & AJAR != 0 || g & 15 == dom + 1)
         }
     }
     /// Whether a unit may step here right now: `open` counts on a friendly gate opening, this waits until it has.
@@ -128,11 +129,11 @@ impl Map {
             }
         }
     }
-    /// Species of a fish or game tile, 0..3. Bigger catches are rarer.
+    /// Species of a fish tile, 0..3. Bigger catches are rarer.
     pub fn species(&self, t: usize) -> usize { [0, 0, 0, 1, 1, 2][(t * 7 + t / 13) % 6] }
-    /// Adds animals, bigger species holding more food.
-    pub fn wildlife(&mut self, x: i32, y: i32, r: u8) {
-        if self.put(x, y, r) {
+    /// Adds fish, bigger species holding more food.
+    pub fn shoal(&mut self, x: i32, y: i32) {
+        if self.put(x, y, R_FISH) {
             let t = self.idx(x, y);
             self.amount[t] = self.amount[t] * [80, 130, 200][self.species(t)] / 100;
         }
@@ -164,6 +165,8 @@ impl Map {
     }
 }
 pub const SHIP_DOM: u8 = 255;
+/// Wild animals: no gate opens for them.
+pub const BEAST_DOM: u8 = 30;
 /// Gate value for walkable buildings such as farms.
 pub const ANYONE: u8 = 255;
 /// Door states added to `Map::gate`: open to all comers, closed, and locked (which stands in for the team).
@@ -264,7 +267,7 @@ fn attempt_map(kind: MapKind, size: Size, players: usize, seed: u64) -> (Map, Ve
         if !wet.is_empty() { for _ in 0..(players as i32 * 7).max(wet.len() as i32 / 45) { fish_spots.push(m.xy(wet[rng.below(wet.len() as i32) as usize])) } }
     }
     let far = |x: i32, y: i32, d: i32| starts.iter().all(|s| (s.0 + 2 - x).pow(2) + (s.1 + 2 - y).pow(2) > d * d);
-    for (x, y) in fish_spots { m.wildlife(x, y, R_FISH) }
+    for (x, y) in fish_spots { m.shoal(x, y) }
 
     // Ridges are chains of hills, with low mounds between them; all kept off bases and water.
     let w = n + 1;
@@ -363,10 +366,6 @@ fn attempt_map(kind: MapKind, size: Size, players: usize, seed: u64) -> (Map, Ve
         }
     }
     for t in 0..nn { m.forest[t] = m.res[t] == R_TREE }
-    for _ in 0..n / 4 {
-        let (x, y) = (rng.below(n), rng.below(n));
-        if far(x, y, 12) { m.wildlife(x, y, R_GAME) }
-    }
     m.version = 1;
     (m, starts)
 }

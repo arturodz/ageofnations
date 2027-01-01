@@ -108,11 +108,10 @@ impl World {
             self.run(p, Command::WallLine { ids, kind, from, to, queued: false });
             return;
         }
-        // What is left lies under a farm or something that grazes there, and neither stops anybody.
+        // What is left lies under a farm, which stops nobody.
         for t in open {
             match self.get(self.map.occ[t]).map(|e| (e.id, e.owner, e.kind)) {
                 Some((id, q, Kind::Farm)) if q == p => self.run(p, Command::Delete { ids: vec![id] }),
-                None if self.map.res[t] == R_GAME && !men.iter().any(|m| matches!(m.order, Order::Gather { r: R_GAME, .. })) => self.run(p, Command::Order { ids, act: Act::Gather(t as u32), queued: false }),
                 _ => continue,
             }
             return;
