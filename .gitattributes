@@ -1,0 +1,4 @@
+# The same files on every system: tests read the source, and packed art is read byte by byte.
+*.rs text eol=lf
+*.txt text eol=lf
+*.md text eol=lf
