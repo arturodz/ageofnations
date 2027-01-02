@@ -1,0 +1,17 @@
+page 1024 736
+elite_cannon_galleon/0 108 4 97 251 49 204
+elite_cannon_galleon/0/oars 824 144 96 124 48 82
+elite_cannon_galleon/1 212 240 198 227 99 193
+elite_cannon_galleon/1/oars 4 264 198 183 99 153
+elite_cannon_galleon/2 680 272 256 206 139 188
+elite_cannon_galleon/2/oars 620 484 256 128 139 124
+elite_cannon_galleon/3 212 4 197 232 98 186
+elite_cannon_galleon/3/oars 416 452 197 172 98 132
+elite_cannon_galleon/4 4 4 100 255 51 192
+elite_cannon_galleon/4/oars 824 4 100 135 51 78
+elite_cannon_galleon/5 416 4 198 232 99 186
+elite_cannon_galleon/5/oars 4 452 198 176 99 136
+elite_cannon_galleon/6 416 240 258 206 118 189
+elite_cannon_galleon/6/oars 620 616 258 111 118 109
+elite_cannon_galleon/7 620 4 198 232 98 198
+elite_cannon_galleon/7/oars 208 472 198 159 98 152

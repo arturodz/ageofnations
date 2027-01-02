@@ -1,5 +1,5 @@
 //! The technology tree: what every building trains and researches, age by age, laid out from the game's own tables.
-use crate::{lang::{fixed, raw, tr}, art::*, civs::{self, Picked, Picker}, game::*, hud::*, ui::*, view::portrait};
+use crate::{lang::{fixed, raw, tr}, art::*, civs::{self, Picked, Picker}, game::*, hud::*, ui::*, view::{portrait, tech_picture}};
 use macroquad::prelude::*;
 use sim::*;
 
@@ -290,18 +290,15 @@ impl Tree {
             // An entry with its label; returns where the label ends.
             let mut entry = |what: Thing, x: f32, y: f32, wide: f32, ui: &mut Ui, art: &mut Art| -> f32 {
                 let st = state(who, civ, what, group.head);
-                let step = matches!(what, Thing::Tech(i) if TECHS[i].icon == "i_upgrade" && (i == ELITE || line(i).is_some()));
                 let (spr, kind) = match what {
                     Thing::Kind(Kind::Farm) => (art.get("i_plough"), BUILDING),
                     Thing::Kind(k) if k.is_building() => (art.buildings[civ][&k], BUILDING),
                     Thing::Kind(k) => (portrait(art, sheet(k), k), UNIT),
-                    // A step in a unit's line shows the unit.
-                    Thing::Tech(i) => (if step { let k = line(i).unwrap_or(c.unique); portrait(art, sheet_at(k, TechSet::default().with(i)), k) } else { art.get(TECHS[i].icon) }, TECH),
+                    Thing::Tech(i) => (tech_picture(art, civ, i).0, TECH),
                 };
                 let r = icon(x, y);
                 tile(art, r, Some(spr), if what.unique(civ) { UNIQUE } else { kind }, team, st, s);
-                if step { let i = art.get("i_upgrade"); art.icon(i, Rect::new(r.x + 1.0 * s, r.y + 23.0 * s, 17.0 * s, 21.0 * s), WHITE, if matches!(st, State::Missing | State::Locked) { 0.6 } else { 1.0 }) }
-                if let Thing::Tech(i) = what { crown(art, r, i) }
+                if let Thing::Tech(i) = what { badges(art, r, civ, i, if matches!(st, State::Missing | State::Locked) { 0.6 } else { 1.0 }) }
                 let faint = matches!(st, State::Missing | State::Locked);
                 let mut ty = r.y + r.h + 12.5 * s;
                 let mut lines: Vec<(String, Color)> = whole(art, &what.name(civ), 13.0 * s, wide).into_iter().map(|t| (t, if faint { DIM } else { INK })).collect();

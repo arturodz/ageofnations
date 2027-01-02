@@ -26,6 +26,9 @@ pub struct Host {
     /// Where the force and its riders form up, and what they are after.
     stage: [(i32, i32); 2],
     target: (i32, i32),
+    /// The force has come together and set out, and when it should be there.
+    formed: bool,
+    due: u32,
     /// On the way to an ally under attack.
     aid: bool,
     since: u32,
@@ -52,6 +55,13 @@ pub struct Host {
     fleet: Vec<u32>,
     port: (i32, i32),
     beach: (i32, i32),
+}
+
+impl Host {
+    /// Whether a transport is taken up for an attack.
+    pub(crate) fn needs(&self, ship: u32) -> bool { matches!(self.phase, Phase::Embark | Phase::Cross) && self.fleet.contains(&ship) }
+    /// Whether somebody is with the attacking force.
+    pub(crate) fn leads(&self, who: u32) -> bool { self.main.contains(&who) }
 }
 
 /// Longest the villagers stay in shelter, and shortest from the all-clear to the next alarm, in ticks.
@@ -86,7 +96,7 @@ fn rider(e: &Body) -> bool { class_of(e) & class::MCAV != 0 && BASE[e.kind as us
 pub(crate) fn shoots(e: &Body) -> bool { !siege(e) && BASE[e.kind as usize].range >= 20 }
 /// Riders with bows: they raid and hit and run, and never stand in a line.
 pub(crate) fn fleet(k: Kind) -> bool { let s = &BASE[k as usize]; s.class & class::ARCH != 0 && s.class & class::CAV != 0 && s.speed >= 1300 }
-fn idle(e: &Body) -> bool { e.order == Order::Idle && e.target == 0 }
+pub(crate) fn idle(e: &Body) -> bool { e.order == Order::Idle && e.target == 0 }
 fn fort(k: Kind) -> bool { matches!(k, TownCenter | Castle | Stronghold | Tower | BombardTower) }
 
 impl World {
@@ -97,7 +107,7 @@ impl World {
     }
 
     /// Enemy buildings we know of.
-    fn known(&self, p: u8) -> impl Iterator<Item = &Ent> + '_ {
+    pub(crate) fn known(&self, p: u8) -> impl Iterator<Item = &Ent> + '_ {
         let team = self.players[p as usize].team;
         self.iter().filter(move |b| b.kind.is_building() && !b.kind.is_wall() && b.seen >> team & 1 == 1 && self.hostile(p, b.owner))
     }
@@ -156,12 +166,19 @@ impl World {
         match h.phase {
             Phase::Muster => self.muster(p, ai, h, t, &land),
             Phase::March => {
-                let Some(c) = centre(&force) else { h.phase = Phase::Muster; return };
+                let Some(c) = self.bulk(&force) else { h.phase = Phase::Muster; return };
                 let ambush: i32 = t.foes.iter().filter(|e| from(e, c) < 9 * FP).map(|e| self.price(e)).sum();
                 let ready = [false, true].into_iter().enumerate().all(|(i, r)| centre(force.iter().filter(|e| rider(e) == r)).is_none_or(|c| apart(c, h.stage[i]) < 7 * FP));
+                if !h.formed && ambush * 5 <= power {
+                    // Those who come from all over the town set out together, or the enemy meets them one by one.
+                    let late: Vec<Body> = force.iter().copied().filter(|e| from(e, c) > 9 * FP).collect();
+                    if late.iter().map(|e| self.price(e)).sum::<i32>() * 8 < power || self.tick > h.since + 800 { self.depart(p, h, &force) }
+                    else if self.due(ai, 80) { self.send(p, &ids(&late), go(c.0, c.1, false)) }
+                    return;
+                }
                 // Both arms strike together, and with them whoever of our side is on the way to the same place.
                 let friends = || self.allies(p).filter_map(|q| self.players[q as usize].ai.as_ref()).any(|o| o.host.phase == Phase::March && apart(o.host.target, h.target) < 25 * FP && self.tick < o.host.since + PATIENCE);
-                if ambush * 5 > power || self.tick > h.since + 1800 || ready && (self.tick > h.since + PATIENCE * 2 || !friends()) {
+                if ambush * 5 > power || self.tick > h.due || ready && (self.tick > h.since + PATIENCE * 2 || !friends()) {
                     h.phase = Phase::Assault;
                     h.since = self.tick;
                 }
@@ -194,12 +211,13 @@ impl World {
         let mut away = vec![];
         for m in land.iter().filter(|e| e.kind == Monk) {
             let e = self.get(m.id).unwrap();
+            if ai.sea.takes(m.id) { away.push(m.id); continue }
             if self.carries(m.id) {
                 away.push(m.id);
-                if let Some(b) = self.cloister(e).filter(|_| due && idle(m)) { self.run(p, Command::Order { ids: vec![m.id], act: Act::Enter(b), queued: false }) }
+                if let Some(b) = self.cloister(e).filter(|b| due && idle(m) && self.get(*b).is_some_and(|b| self.land((b.x, b.y)) == self.land((m.x, m.y)))) { self.run(p, Command::Order { ids: vec![m.id], act: Act::Enter(b), queued: false }) }
                 continue;
             }
-            let safe = |at: (i32, i32)| !t.foes.iter().any(|f| f.kind != Monk && from(f, at) < 11 * FP) && self.walls_near(p, at, 11).is_empty();
+            let safe = |at: (i32, i32)| self.safe(p, t, at);
             if let Order::Fetch(i) = m.order {
                 let r = self.relics[i as usize];
                 if safe((r.x, r.y)) && safe((m.x, m.y)) { away.push(m.id) } else { self.run(p, Command::Order { ids: vec![m.id], act: go(t.home.0, t.home.1, false), queued: false }) }
@@ -223,8 +241,9 @@ impl World {
     fn stake(&self, p: u8, b: &Ent) -> i32 { self.rush(p, |how, of| of == b.id || how == How::Relics && self.relics.iter().any(|r| r.by == b.id)) }
 
     fn sail(&mut self, p: u8, ai: &AiState, h: &Host, ships: &[Body], t: &Town) {
+        self.burst(p, ai, t);
         if !self.due(ai, 120) { return }
-        let mut ships = ships.to_vec();
+        let mut ships: Vec<Body> = ships.iter().copied().filter(|e| !charge(e)).collect();
         // While nobody has found their town, one ship goes to look for it.
         if let Some(i) = ships.iter().position(|e| !gunship(e.kind)).filter(|_| !self.known(p).any(|b| b.kind == TownCenter)) {
             let e = ships.remove(i);
@@ -293,7 +312,7 @@ impl World {
     fn aboard(party: &[Body], seats: usize) -> Vec<Body> { if party.len() <= seats { party.to_vec() } else { (0..seats).map(|i| party[i * party.len() / seats]).collect() } }
 
     /// Ships that can take people over, and how many each.
-    fn ferries(&self, t: &Town) -> Vec<(Body, usize)> { t.ferries.iter().filter(|f| idle(f)).map(|f| { let e = self.get(f.id).unwrap(); (*f, self.room(e).saturating_sub(e.guests.len())) }).filter(|f| f.1 > 0).collect() }
+    pub(crate) fn ferries(&self, t: &Town) -> Vec<(Body, usize)> { t.ferries.iter().filter(|f| idle(f)).map(|f| { let e = self.get(f.id).unwrap(); (*f, self.room(e).saturating_sub(e.guests.len())) }).filter(|f| f.1 > 0).collect() }
 
     /// Where to land for an attack: near the target, out of reach of the forts and soldiers we know of, and not too far from the ships.
     fn beach(&mut self, p: u8, ai: &AiState, t: &Town, ship: (i32, i32), target: (i32, i32)) -> Option<((i32, i32), (i32, i32))> {
@@ -380,7 +399,7 @@ impl World {
             let (x, y) = if over { h.beach } else { t.home };
             self.run(p, Command::Order { ids: vec![f.id], act: Act::Unload { x, y }, queued: false });
         }
-        let mut wait: Vec<Body> = land.iter().copied().filter(|e| idle(e) && !fleet(e.kind) && !h.main.contains(&e.id) && !h.raid.contains(&e.id)).collect();
+        let mut wait: Vec<Body> = land.iter().copied().filter(|e| idle(e) && !fleet(e.kind) && e.kind != Monk && !h.main.contains(&e.id) && !h.raid.contains(&e.id)).collect();
         if over && t.threat.is_empty() { wait.retain(|e| self.land((e.x, e.y)) == home); if wait.len() < 6 { wait.clear() } }
         else if !over && h.phase == Phase::Muster && self.tick > h.since + 1800 { wait.retain(|e| self.land((e.x, e.y)) != home) }
         else { wait.clear() }
@@ -408,7 +427,7 @@ impl World {
     }
 
     /// Fortified buildings of the enemy within reach of a point.
-    fn walls_near(&self, p: u8, at: (i32, i32), r: i32) -> Vec<Squad<'_>> {
+    pub(crate) fn walls_near(&self, p: u8, at: (i32, i32), r: i32) -> Vec<Squad<'_>> {
         self.known(p).filter(|b| fort(b.kind) && b.done && apart(at, (b.x, b.y)) < r * FP).map(|b| Squad { s: &BASE[b.kind as usize], n: 100 }).collect()
     }
     fn our_walls(&self, t: &Town, p: u8, at: (i32, i32)) -> Vec<Squad<'_>> {
@@ -756,6 +775,11 @@ impl World {
 
         // --- To go or to wait, with whom and where ---
         let manner = ai.course.manner();
+        // Nobody sets out before those who came back from the last attack stand together again.
+        if self.tick < h.since + 1200 {
+            let sum = |r: i32| men.iter().filter(|e| from(e, post) < r).map(|e| self.price(e)).sum::<i32>();
+            if sum(12 * FP) * 4 < sum(i32::MAX) * 3 { return }
+        }
         let full = self.players[me].pop >= self.pop_limit * 9 / 10;
         let mut need = manner.need[age as usize] + ai.temper.care() + h.wary - ((self.tick - h.since) / 60) as i32 - if full { 250 } else { 0 } - if ai.heir > 0 { 200 } else { 0 };
         // Waiting is only worth something to those it makes stronger.
@@ -857,7 +881,7 @@ impl World {
         best.2
     }
 
-    /// Sends the force to form up before the target, riders on one flank of it.
+    /// Calls the force together and picks where it will form up before the target, riders on one flank.
     fn launch(&mut self, p: u8, ai: &mut AiState, h: &mut Host, party: &[Body], target: (i32, i32)) {
         let c = centre(party).unwrap();
         let (dx, dy) = (c.0 - target.0, c.1 - target.1);
@@ -866,18 +890,54 @@ impl World {
         let sides: Vec<(i32, i32)> = [6, -6, 9, -9].map(|o| { let q = at(self, k + o, 16); (100 + self.height_at(q.0, q.1) * 4 - apart(q, c) / FP - (o as i32).abs() + 9, o) }).to_vec();
         let side = self.choose(ai.level, 60, sides).unwrap();
         h.stage = [at(self, k, 16), at(self, k + side, 16)];
-        let (horse, foot): (Vec<Body>, Vec<Body>) = party.iter().partition(|e| rider(e));
-        for (v, at) in [(&foot, h.stage[0]), (&horse, h.stage[1])] {
-            if !v.is_empty() { self.send(p, &ids(v), Act::Move { x: at.0, y: at.1, fx: target.0 - at.0, fy: target.1 - at.1, attack: true, width: 0 }) }
-        }
         let pl = &self.players[p as usize];
         (h.lost_mark, h.killed_mark) = (pl.lost, pl.killed);
         (h.phase, h.main, h.aid, h.target, h.since, h.call) = (Phase::March, ids(party), false, target, self.tick, Some((target, self.tick)));
+        h.formed = false;
         self.tell(p, ai, "Marching on them now. Join me!");
     }
 
-    fn assault(&mut self, p: u8, ai: &mut AiState, h: &mut Host, t: &Town, land: &[Body], force: &[Body]) {
-        let Some(c) = centre(force) else { return self.stand_down(p, h) };
+    /// Sets out for there, and reckons when the slowest should have arrived.
+    fn depart(&mut self, p: u8, h: &mut Host, party: &[Body]) {
+        let (horse, foot): (Vec<Body>, Vec<Body>) = party.iter().partition(|e| rider(e));
+        let mut way = 0;
+        for (v, at) in [(&foot, h.stage[0]), (&horse, h.stage[1])] {
+            let Some(c) = centre(v) else { continue };
+            self.send(p, &ids(v), Act::Move { x: at.0, y: at.1, fx: h.target.0 - at.0, fy: h.target.1 - at.1, attack: true, width: 0 });
+            let pace = v.iter().map(|e| self.players[p as usize].stats[e.kind as usize].speed).min().unwrap();
+            way = way.max(apart(c, at) / pace.max(1) * GSEC);
+        }
+        // Half as long again for the turns of the road.
+        (h.formed, h.due) = (true, self.tick + way as u32 * 3 / 2 + 600);
+    }
+
+    /// The middle of the main body: an army strung out over the map stands nowhere near its mean.
+    fn bulk(&self, v: &[Body]) -> Option<(i32, i32)> {
+        let side = self.map.n / 8 + 1;
+        let cell = |e: &Body| (e.y / (8 * FP) * side + e.x / (8 * FP)) as usize;
+        let mut sum = vec![0; (side * side) as usize];
+        for e in v { sum[cell(e)] += self.price(e) }
+        let most = (0..sum.len()).max_by_key(|&i| sum[i])?;
+        let at = centre(v.iter().filter(|e| cell(e) == most))?;
+        centre(v.iter().filter(|e| from(e, at) < 10 * FP))
+    }
+
+    /// Everybody runs at his own pace, not at that of the slowest, to the nearest fort of ours; enemies about one make it that much further.
+    fn fall_back(&mut self, p: u8, t: &Town, force: &[Body], c: (i32, i32)) {
+        let land = self.land(c);
+        let to = t.sites.iter().filter(|s| s.done && fort(s.kind) && self.land((s.x, s.y)) == land)
+            .map(|s| (apart((s.x, s.y), c) + t.foes.iter().filter(|e| from(e, (s.x, s.y)) < 12 * FP).count() as i32 * 3 * FP, s.id, (s.x, s.y))).min().map_or(t.home, |s| s.2);
+        let mut kinds: Vec<Kind> = force.iter().map(|e| e.kind).collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        for k in kinds { self.send(p, &ids(force.iter().filter(|e| e.kind == k)), go(to.0, to.1, false)) }
+    }
+
+    fn assault(&mut self, p: u8, ai: &mut AiState, h: &mut Host, t: &Town, land: &[Body], all: &[Body]) {
+        let Some(c) = self.bulk(all) else { return self.stand_down(p, h) };
+        let force = &all.iter().copied().filter(|e| from(e, c) < 13 * FP).collect::<Vec<Body>>()[..];
+        // The town is out of danger, and nothing is at stake any more.
+        if t.threat.is_empty() { h.gamble = false }
         let near: Vec<Body> = t.foes.iter().copied().filter(|e| from(e, c) < 13 * FP).collect();
         if self.due(ai, 40) {
             let ours = self.squads(force.iter());
@@ -892,17 +952,20 @@ impl World {
             // Those who fall make room for better ones.
             let away = if ai.heir > 0 { away * 2 } else { away };
             let floor = if ai.temper == Temper::Bold { -away * 3 / 2 } else { -away };
-            let leave = m + self.error(ai.level, have / 2) < floor && !h.gamble;
+            let leave = m + self.error(ai.level, have / 2) < floor;
             if !near.is_empty() && self.due(ai, 80) { ai.deeds[if leave { Deed::FieldLeave } else { Deed::FieldFight } as usize] += 1 }
-            if force.len() < 4 || leave {
+            if all.len() < 4 || leave {
                 self.stand_down(p, h);
-                self.send(p, &ids(force), go(t.home.0, t.home.1, false));
+                self.fall_back(p, t, all, c);
                 if leave { self.tell(p, ai, "Falling back.") }
                 return;
             }
         }
         if !near.is_empty() { self.battle(p, ai, h, force, &near) }
         if !self.due(ai, 80) { return }
+        // Whoever is on his own joins the main body.
+        let lost = ids(all.iter().filter(|e| from(e, c) >= 13 * FP && idle(e)));
+        if !lost.is_empty() { self.send(p, &lost, go(c.0, c.1, true)) }
         // Engines whose cover has gone fall back on the main body.
         let engines: Vec<Body> = force.iter().copied().filter(siege).collect();
         if let Some(s) = centre(&engines) {
@@ -968,17 +1031,25 @@ impl World {
         let Some((id, crew)) = self.choose(ai.level, scale, options).unwrap() else {
             ai.deeds[Deed::NothingPays as usize] += 1;
             self.stand_down(p, h);
-            return self.send(p, &ids(force), go(t.home.0, t.home.1, false));
+            return self.send(p, &ids(all), go(t.home.0, t.home.1, false));
         };
         let b = self.get(id).unwrap();
         let (at, wall) = ((b.x, b.y), b.kind.is_building());
+        // A long way is gone together, at the pace of the slowest.
+        if wall && near.is_empty() && apart(c, at) > 16 * FP && force.iter().any(siege) {
+            let to = towards(at, c, 12);
+            let late = ids(force.iter().filter(|e| !matches!(e.order, Order::Go { gx, gy, .. } if apart((gx, gy), to) < 4 * FP)));
+            if late.len() * 4 > force.len() { self.send(p, &ids(force), go(to.0, to.1, true)) }
+            h.target = at;
+            return;
+        }
         let climbing = if wall { self.storm(p, force, &near, id, zeal) } else { vec![] };
         if wall { h.target = at; ai.deeds[Deed::Raze as usize] += 1 }
         let on = |e: &Body| wall && crew.contains(&e.id);
         let hands = ids(force.iter().filter(|e| !climbing.contains(&e.id) && on(e) && e.order != Order::Attack(id) && (near.is_empty() || siege(e))));
         if !hands.is_empty() { self.send(p, &hands, Act::Target(id)) }
         // The others stand between it and home, out of reach of its arrows, or go for the people.
-        let post = if wall { towards(at, c, 12) } else { at };
+        let post = if wall { towards(at, c, self.screen(p, at, c)) } else { at };
         let rest = ids(force.iter().filter(|e| !climbing.contains(&e.id) && !on(e) && near.is_empty() && from(e, post) > 4 * FP && !matches!(e.order, Order::Go { gx, gy, .. } if apart((gx, gy), post) < 3 * FP)));
         if !rest.is_empty() { self.send(p, &rest, go(post.0, post.1, !wall)) }
         // Fresh troops join in a body once they are worth the trip.
@@ -989,6 +1060,12 @@ impl World {
             h.main.extend(ids(&fresh));
             self.send(p, &ids(&fresh), go(c.0, c.1, true));
         }
+    }
+
+    /// How many tiles from a building the rest stand who do not work on it: as near as no arrow comes.
+    fn screen(&self, p: u8, at: (i32, i32), c: (i32, i32)) -> i32 {
+        let reach: Vec<((i32, i32), i32)> = self.known(p).filter(|b| b.done && fort(b.kind)).map(|b| { let s = &BASE[b.kind as usize]; ((b.x, b.y), s.range * FP / 10 + s.size * FP / 2 + 2 * FP) }).collect();
+        (5..12).find(|&d| { let q = towards(at, c, d); reach.iter().all(|f| apart(f.0, q) > f.1) }).unwrap_or(12)
     }
 
     /// Over the wall in siege towers, if there are some, the way to the goal is barred and those who fit in could do something there.
@@ -1268,5 +1345,55 @@ mod tests {
                 w.players[0].ai = Some(ai);
             }
         }
+    }
+
+    #[test]
+    fn a_lost_attack_is_broken_off_even_with_the_town_at_stake_and_nobody_waits_for_the_slow() {
+        let (mut w, at) = world(3);
+        let mut men = squad(&mut w, 0, Militia, 10, at);
+        men.extend(squad(&mut w, 0, Scout, 4, at));
+        squad(&mut w, 1, Knight, 30, (at.0 + 6 * FP, at.1));
+        let mut ai = w.players[0].ai.take().unwrap();
+        // So that they are seen.
+        for _ in 0..10 { w.step(&[]) }
+        let mut h = Host { phase: Phase::Assault, main: ids(&men), gamble: true, ..Host::default() };
+        let t = w.look_round(0, &mut ai).unwrap();
+        w.tick = 200_000;
+        w.assault(0, &mut ai, &mut h, &t, &men, &men);
+        assert!(h.phase == Phase::Muster && h.main.is_empty());
+        let pace = |e: &Body| match w.get(e.id).unwrap().order { Order::Go { cap, attack: false, gx, gy, .. } => { assert!(apart((gx, gy), t.home) < 6 * FP); cap } _ => panic!("he stays") };
+        assert!(pace(&men[13]) > pace(&men[0]), "riders at the pace of men on foot");
+    }
+
+    #[test]
+    fn an_army_is_where_most_of_it_is_and_sets_out_together() {
+        let (mut w, at) = world(3);
+        let far = towards(at, (0, 0), 25);
+        let (mut men, late) = (squad(&mut w, 0, Militia, 16, at), squad(&mut w, 0, Ram, 4, far));
+        men.extend(&late);
+        assert!(apart(w.bulk(&men).unwrap(), at) < 4 * FP);
+        let mut ai = w.players[0].ai.take().unwrap();
+        let mut h = Host::default();
+        w.tick = 8000;
+        w.launch(0, &mut ai, &mut h, &men, (at.0 + 40 * FP, at.1));
+        let t = w.look_round(0, &mut ai).unwrap();
+        w.lead_army(0, &mut ai, &mut h, &t);
+        assert!(!h.formed && w.get(men[0].id).unwrap().order == Order::Idle, "the others wait for the rams");
+        for e in &late { let b = w.get_mut(e.id).unwrap(); (b.x, b.y) = at }
+        let t = w.look_round(0, &mut ai).unwrap();
+        w.lead_army(0, &mut ai, &mut h, &t);
+        assert!(h.formed && matches!(w.get(men[0].id).unwrap().order, Order::Go { .. }));
+    }
+
+    #[test]
+    fn the_escort_stands_close_to_the_engines_but_out_of_reach_of_a_castle() {
+        let (mut w, at) = world(3);
+        let house = w.add_building(1, House, at.0 / FP + 12, at.1 / FP, true);
+        w.get_mut(house).unwrap().seen = 1;
+        let goal = { let b = w.get(house).unwrap(); (b.x, b.y) };
+        assert_eq!(w.screen(0, goal, at), 5);
+        let castle = w.add_building(1, Castle, at.0 / FP + 12, at.1 / FP + 3, true);
+        w.get_mut(castle).unwrap().seen = 1;
+        assert!(w.screen(0, goal, at) >= 11);
     }
 }

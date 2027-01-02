@@ -438,6 +438,73 @@ fn miners_stand_all_round_an_outcrop() {
     assert!(tiles >= 6, "eight miners stood on {tiles} tiles");
 }
 
+/// However many are sent, two work side by side on a tile and nobody in a second row; the rest go elsewhere or say that there is no room.
+#[test]
+fn no_second_row_at_any_resource() {
+    use sim::map::*;
+    for (r, what) in [(R_TREE, "tree"), (R_GOLD, "gold"), (R_STONE, "stone"), (R_BERRY, "berries")] {
+        let mut w = world(0);
+        let (x, y) = arena(&mut w);
+        // One alone in the open.
+        let lone = w.map.tile_at(x, y);
+        w.map.res[lone] = r;
+        w.map.amount[lone] = i32::MAX / 2;
+        let camp = w.add_building(0, Kind::TownCenter, x / FP + 5, y / FP, true);
+        assert!(w.get(camp).is_some());
+        let ids: Vec<u32> = (0..20).map(|i| w.add_unit(0, Kind::Villager, x - 4 * FP, y + (i - 10) * 300)).collect();
+        w.step(&[(0, Command::Order { ids: ids.clone(), act: Act::Gather(lone as u32), queued: false })]);
+        let mut most = 0;
+        for _ in 0..1500 {
+            w.step(&[]);
+            let at: Vec<(i32, i32)> = ids.iter().filter_map(|i| w.get(*i)).filter(|e| e.anim == Anim::Work && matches!(e.order, Order::Gather { t, .. } if t as usize == lone)).map(|e| (e.x, e.y)).collect();
+            most = most.max(at.len());
+            let mut tiles: Vec<usize> = at.iter().map(|p| w.map.tile_at(p.0, p.1)).collect();
+            tiles.sort_unstable();
+            assert!(tiles.windows(3).all(|t| t[0] != t[2]), "{what}: three on a tile");
+            for p in &at { assert!(dist(p.0 - x - FP / 2, p.1 - y - FP / 2) < FP * 3 / 2, "{what}: too far to work") }
+        }
+        assert_eq!(most, 8, "{what}: at work on one in the open");
+    }
+}
+
+/// A carcass has seven sides; an eighth finds no place at it, and no two share one.
+#[test]
+fn everybody_has_a_side_of_the_sheep() {
+    let mut w = world(0);
+    let (x, y) = arena(&mut w);
+    w.add_building(0, Kind::TownCenter, x / FP + 6, y / FP, true);
+    let sheep = w.add_unit(0, Kind::Sheep, x, y);
+    let ids: Vec<u32> = (0..12).map(|i| w.add_unit(0, Kind::Villager, x - 3 * FP, y + (i - 6) * 300)).collect();
+    w.step(&[(0, Command::Order { ids: ids.clone(), act: Act::Target(sheep), queued: false })]);
+    let mut most = 0;
+    for _ in 0..1200 {
+        w.step(&[]);
+        let at: Vec<(i32, i32)> = ids.iter().filter_map(|i| w.get(*i)).filter(|e| e.anim == Anim::Work).map(|e| (e.x, e.y)).collect();
+        most = most.max(at.len());
+    }
+    assert!((5..=7).contains(&most), "{most} at one sheep");
+}
+
+/// Two on a tile get in each other's way.
+#[test]
+fn sharing_a_tile_slows_the_work() {
+    use sim::map::*;
+    let mined = |n: i32| {
+        let mut w = world(0);
+        let (x, y) = arena(&mut w);
+        let seam = w.map.tile_at(x, y);
+        w.map.res[seam] = R_GOLD;
+        w.map.amount[seam] = i32::MAX / 2;
+        w.add_building(0, Kind::TownCenter, x / FP + 5, y / FP, true);
+        let ids: Vec<u32> = (0..n).map(|i| w.add_unit(0, Kind::Villager, x - 3 * FP, y + (i - n / 2) * 400)).collect();
+        w.step(&[(0, Command::Order { ids, act: Act::Gather(seam as u32), queued: false })]);
+        for _ in 0..6000 { w.step(&[]) }
+        w.players[0].gathered[GOLD]
+    };
+    let (four, eight) = (mined(4), mined(8));
+    assert!(eight > four * 13 / 10 && eight < four * 19 / 10, "four bring {four}, eight {eight}");
+}
+
 /// New villagers take up the work at the rally point, also when the tree there is gone, and eat what stands there.
 #[test]
 fn new_villagers_work_at_the_rally_point() {

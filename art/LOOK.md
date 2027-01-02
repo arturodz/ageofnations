@@ -14,6 +14,7 @@ its own tilt and perspective, and the result looks pasted however good the paint
 How to: the header of `art/kit/make.py`. Pattern to copy: `art/kit/west_sample.py`. Prompt text: `art/kit/look.txt`.
 One file per style: `west east asia north africa india america`; yard props the last four share: `yard.py`. The banner poles that mark an embassy: `kit.envoy`.
 Units are 3D figures rendered through the same camera (`art/blender`), never mirrored.
+The ages: `art/kit/ages.py` turns the Castle Age models into a poor Feudal and a rich Imperial town. Same foot and door, so that a building does not jump when its owner advances.
 Rocks, gold and stone: `art/kit/rocks.py`. A mine is three pictures on one foot, dug away in steps, never one picture scaled.
 Walls: `art/kit/paint_walls.py`. Long stretches are painted in one go and cut into tiles that all begin and end with the same
 strip, so every piece joins every other; one brightness for sunlit, shaded and flat stone is set for all pieces of a style.

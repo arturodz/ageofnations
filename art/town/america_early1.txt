@@ -1,0 +1,4 @@
+america_barracks1 3 174.17 248.2 218.9 418.0 206.0
+america_archery_range1 3 174.17 244.1 232.8 418.0 208.0
+america_stable1 3 174.17 208.2 294.6 418.0 208.0
+america_blacksmith1 3 174.17 196.4 265.7 418.0 206.0

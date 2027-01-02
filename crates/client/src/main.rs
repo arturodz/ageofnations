@@ -707,6 +707,23 @@ fn flock(g: &mut Game) {
 }
 
 /// The same for farms: a mill with villagers sent to lay out fields around it, `--ticks` later, and what the next click would do.
+/// Far more people than there is room for, sent to one gold mine.
+fn mine(g: &mut Game) {
+    use sim::map::{R_GOLD, R_NONE};
+    let c = g.w.map.n / 2;
+    for t in 0..g.w.map.res.len() { let (x, y) = g.w.map.xy(t); if (x - c).abs() < 13 && (y - c).abs() < 13 && g.w.map.occ[t] == 0 { g.w.map.res[t] = R_NONE; g.w.map.terrain[t] = GRASS } }
+    g.w.players[0].ai = None;
+    let seams: Vec<usize> = [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1), (1, 2)].iter().map(|d| g.w.map.idx(c + d.0, c + d.1)).collect();
+    for &t in &seams { (g.w.map.res[t], g.w.map.amount[t]) = (R_GOLD, i32::MAX / 2) }
+    g.w.add_building(0, Kind::MiningCamp, c - 4, c, true);
+    let ids: Vec<u32> = (0..28).map(|i| g.w.add_unit(0, Kind::Villager, (c - 4 + i % 7) * FP, (c - 5 - i / 7) * FP)).collect();
+    g.view.remember(&g.w);
+    g.w.step(&[(0, Command::Order { ids, act: Act::Gather(seams[4] as u32), queued: false })]);
+    for _ in 0..arg("--ticks").and_then(|s| s.parse().ok()).unwrap_or(1500) { g.view.remember(&g.w); g.w.step(&[]) }
+    println!("{} gold", g.w.players[0].gathered[2]);
+    g.focus(c as f32 + 0.5, c as f32 + 0.5);
+}
+
 fn farming(g: &mut Game) {
     let c = g.w.map.n / 2;
     for t in 0..g.w.map.res.len() { let (x, y) = g.w.map.xy(t); if (x - c).abs() < 13 && (y - c).abs() < 13 && g.w.map.occ[t] == 0 { g.w.map.res[t] = sim::map::R_NONE; g.w.map.terrain[t] = GRASS } }
@@ -827,6 +844,17 @@ fn fleet(g: &mut Game) {
             e.face = [(724, 724), (0, 1024), (-724, 724), (-1024, 0), (-724, -724), (0, -1024), (724, -724), (1024, 0)][d as usize];
         }
     }
+    // Before and after their upgrades, seen with `--guns`.
+    for t in ["War Galley", "Fast Fire Ship", "Heavy Demolition Ship", "Elite Cannon Galleon"] { w.grant(1, TECHS.iter().position(|x| x.name == t).unwrap()) }
+    if flag("--galleon") { w.grant(1, TECHS.iter().position(|x| x.name == "Galleon").unwrap()) }
+    for (i, k) in [Kind::Galley, Kind::FireShip, Kind::DemoShip, Kind::CannonGalleon].into_iter().enumerate() {
+        for d in 0..4 {
+            let (x, y) = at(d * 7 - 13 + (i as i32 % 2) * 2, 24 + i as i32 * 5);
+            let id = w.add_unit(d as u8 % 2, k, x, y);
+            let e = w.get_mut(id).unwrap();
+            (e.stance, e.face) = (Stance::Passive, [(0, 1024), (-724, 724)][d as usize / 2]);
+        }
+    }
     let ship = { let (x, y) = at(-22, 0); w.add_unit(0, Kind::Transport, x, y) };
     for k in [Kind::Militia, Kind::Archer, Kind::Knight, Kind::Villager, Kind::Ram] {
         let e = w.get(ship).unwrap();
@@ -859,7 +887,8 @@ fn fleet(g: &mut Game) {
     g.view = view::View::new(&g.w);
     g.view.remember(&g.w);
     g.w.step(&orders);
-    g.focus(c as f32, c as f32);
+    let (x, y) = if flag("--guns") { at(-2, 32) } else { at(0, 0) };
+    g.focus(x as f32 / FP as f32, y as f32 / FP as f32);
 }
 
 /// Every unit that upgrades change, and the special unit of each player's people: a row for each player, who has one step more than the last.
@@ -1010,7 +1039,7 @@ fn siege(g: &mut Game) {
 }
 
 /// Saves a picture of a computer match for checking the art and interface:
-/// `--shot FILE [--minutes N] [--players N] [--map 0..31] [--zoom Z] [--select KIND | army] [--menu TAB] [--open SAVED] [--chat] [--paused | --paused-online] [--game-menu] [--loading] [--scene N] [--tree [PLAYER]] [--copies N] [--find TEXT] [--clicks "X,Y X,Y"] [--server HOST] [--right PIXELS] [--ui SCALE] [--mx X --my Y] [--stage | --ranks | --harbour | --fleet | --quarter | --clash | --siege | --allied] [--glory] [--victory N] [--start N] [--bell] [--civ N] [--rival N] [--fight SOLDIERS] [--bare] [--update] [--film SECONDS] [--age N] [--warm N] [--frames N] [--guide STEP] [--trial N [--won N]] [--offer] [--spanish] [--safe] [--sides]`.
+/// `--shot FILE [--minutes N] [--players N] [--map 0..31] [--zoom Z] [--select KIND | army] [--menu TAB] [--open SAVED] [--chat] [--paused | --paused-online] [--game-menu] [--loading] [--scene N] [--tree [PLAYER]] [--copies N] [--find TEXT] [--clicks "X,Y X,Y"] [--server HOST] [--right PIXELS] [--ui SCALE] [--mx X --my Y] [--stage | --ranks | --harbour | --fleet [--guns [--galleon]] | --quarter | --clash | --siege | --allied] [--glory] [--victory N] [--start N] [--bell] [--civ N] [--rival N] [--fight SOLDIERS] [--bare] [--update] [--film SECONDS] [--age N] [--warm N] [--frames N] [--guide STEP] [--trial N [--won N]] [--offer] [--spanish] [--safe] [--sides]`.
 /// `--bare` leaves the interface out. With `--frames` the last N of them, a twentieth of a second apart, go to FILE with a number before the extension.
 async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &str, scenes: &mut scenes::Scenes) {
     cfg.edge_scroll = false;
@@ -1080,6 +1109,7 @@ async fn shot(art: &mut Art, audio: &mut sound::Audio, mut cfg: Config, file: &s
             if flag("--fall") { let c = g.w.map.n / 2 * FP; for (k, x, y) in [(Kind::House, 18, -6), (Kind::TownCenter, 18, 4), (Kind::Galley, -4, 9)] { g.view.fell(art, &g.w, k, 0, c - x * FP, c + y * FP, (1024, 0)) } }
         }
         if flag("--farming") { farming(&mut g) }
+        if flag("--mine") { mine(&mut g) }
         if flag("--flock") { flock(&mut g) }
         if flag("--own") { own(&mut g, num("--skip", 0.0) as usize) }
         if flag("--glory") { glory(&mut g) }

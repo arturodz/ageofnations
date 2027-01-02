@@ -1,0 +1,4 @@
+africa_barracks3 3 172.01 239.7 402.3 418.0 208.0
+africa_archery_range3 3 174.17 240.3 284.8 418.0 208.0
+africa_stable3 3 174.17 217.3 377.8 418.0 206.0
+africa_siege_workshop3 3 174.17 243.0 274.0 418.0 206.0

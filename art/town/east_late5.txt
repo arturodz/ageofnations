@@ -1,0 +1,2 @@
+byzantines_monastery3 3 158.95 209.3 393.9 418.0 206.0
+east_monastery3 3 158.71 217.5 398.2 418.0 208.0

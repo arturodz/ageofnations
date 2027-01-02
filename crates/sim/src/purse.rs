@@ -5,6 +5,8 @@ use Kind::*;
 
 /// Minutes of income and spending that are weighed against each other.
 const SPAN: i32 = 3;
+/// Looks at the town over which the usual prices are taken.
+pub(crate) const SLOW: i32 = 400;
 
 impl World {
     /// What a hand brings in per minute, walking included.
@@ -49,6 +51,7 @@ impl World {
             let cover = ((need[r] - pl.res[r]).max(0) as i64 * 100 / (on[r] * make[r] * SPAN + 30) as i64).clamp(5, 250) as i32;
             // Slowly, or the town would run after every purchase.
             ai.prices[r] += (cover * 16 * 20 / make[r] - ai.prices[r]) / 48;
+            ai.usual[r] += ai.prices[r] - ai.usual[r] / SLOW;
         }
         // In quarters of a hand, so that small needs are not lost.
         let mut to = hands_for(low);

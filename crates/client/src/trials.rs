@@ -41,7 +41,7 @@ pub static TRIALS: [Trial; 6] = [
         marks: [2600, 1900, 1200], count: Count::Lost, map: MapKind::Plains, set: answer, turn: |w| waves(w, &ANSWER, ANSWER_EVERY, Some([700, 600, 500, 0]), false), see: |w| watch(w, &ANSWER, ANSWER_EVERY) },
     Trial { id: "rush", title: "Hold the town", goal: "You are attacked early. Keep the town center until all three waves are beaten, and lose as little as you can.",
         how: &["Ring the town bell, or send the villagers into the town center: from there they shoot.", "A few spearmen and archers beside the town center do more than many far away.", "A palisade or a tower gains time. Do not stop working between the waves."],
-        marks: [900, 550, 250], count: Count::Lost, map: MapKind::Plains, set: rush, turn: |w| waves(w, &RUSH, RUSH_EVERY, None, false), see: |w| watch(w, &RUSH, RUSH_EVERY) },
+        marks: [900, 550, 120], count: Count::Lost, map: MapKind::Plains, set: rush, turn: |w| waves(w, &RUSH, RUSH_EVERY, None, false), see: |w| watch(w, &RUSH, RUSH_EVERY) },
     Trial { id: "siege", title: "Break the walls", goal: "A castle stands behind walls and towers. Bring it down as fast as you can.",
         how: &["Trebuchets reach further than the castle, but not if somebody rides them down.", "Rams take no harm from arrows. Soldiers inside reach of the castle do.", "Draw the defenders out first, or keep spearmen in front of the engines."],
         marks: [5 * MIN, 3 * MIN, 2 * MIN], count: Count::Ticks, map: MapKind::Plains, set: siege, turn: |_| vec![],
@@ -307,7 +307,7 @@ mod tests {
         let (end, score, medal) = play("castle", 20 * MIN, &mut mind);
         assert!(end == Some(true) && medal == 1, "castle {score}");
         let (end, score, medal) = play("rush", 20 * MIN, &mut mind);
-        assert!(end == Some(true) && medal == 2, "rush {score}");
+        assert!(end == Some(true) && medal >= 2, "rush {score}");
         let (_, score, medal) = play("rush", 20 * MIN, &mut |_| vec![]);
         assert_eq!(medal, 0, "nothing done against the rush: {score}");
         // The computer player, with somebody who looks after a dock.

@@ -239,6 +239,7 @@ carry {} less|cargan {} menos
 {} see {} tiles farther and {} attack|{} ven {} casillas más lejos y tienen {} de ataque
 Militia cost {} less|La milicia cuesta {} menos
 {} cost {} less|{} cuestan {} menos
+{} cost {} less and have {} more health|{} cuestan {} menos y tienen {} más de salud
 {} costs {} less|{} cuesta {} menos
 cost {} less|cuestan {} menos
 {} cost {} less gold|{} cuestan {} menos oro
@@ -252,7 +253,8 @@ Wood gathered {} faster|La madera se recolecta {} más rápido
 Wood cut {} faster|La madera se corta {} más rápido
 Gold mined {} faster|El oro se extrae {} más rápido
 Stone mined {} faster|La piedra se extrae {} más rápido
-Gold and stone mined {} faster|El oro y la piedra se extraen {} más rápido
+Gold mined {} faster|El oro se extrae {} más rápido
+Stone mined {} faster|La piedra se extrae {} más rápido
 Gold mines last {} longer|Las minas de oro duran {} más
 Start with {} more gold|Empiezan con {} más de oro
 Start with {} more food and wood|Empiezan con {} más de comida y madera
@@ -271,7 +273,9 @@ Horse Collar|Collera
 Heavy Plow|Arado pesado
 Crop Rotation|Rotación de cultivos
 Gold Mining|Minería de oro
-Shaft Mining|Minería de pozo
+Gold Shaft Mining|Minería de oro en pozo
+Stone Mining|Minería de piedra
+Stone Shaft Mining|Minería de piedra en pozo
 Gillnet|Red de enmalle
 Forging|Forja
 Iron Casting|Fundición de hierro
@@ -348,15 +352,12 @@ Your markets take a fee of 10% instead of 15%, and 15 more percent of what allie
 Bills of Exchange|Letras de cambio
 Your markets take a fee of 7% instead of 15%|Tus mercados cobran una comisión de 7% en lugar de 15%
 Pay of the Cantons|Paga de los cantones
-Reislaufers train 20% faster and move 5% faster; troops you give to an ally keep 10% more health|Los Reislaufers se entrenan 20% más rápido y se mueven 5% más rápido; las tropas que das a un aliado conservan 10% más de salud
 Hill Clans|Clanes de las colinas
 Zasechnaya Line|Línea Zasechnaya
 Pospolite Call|Llamado a la leva
 Border Riders|Jinetes de frontera
 Wagon Fort|Fuerte de carros
-War Wagons +4 pierce armour while they stand still|Los carros de guerra tienen +4 de armadura contra flechas mientras están quietos
 Great Bombard|Gran bombarda
-Trebuchets +25% damage to walls and gates|Trabuquetes +25% de daño a murallas y puertas
 Royal Road|Camino Real
 Trade carts move 25% faster, War Elephants 10%|Las carretas mercantes se mueven 25% más rápido, los elefantes de guerra 10%
 Mountain Towers|Torres de montaña
@@ -455,13 +456,15 @@ Elite {}|{} de élite
 War Galley|Galera de guerra
 Fast Fire Ship|Brulote rápido
 Heavy Demolition Ship|Barco de demolición pesado
+Cannon galleons {} health, {} attack against buildings, {} range|Galeones de cañones: {} de salud, {} de ataque contra edificios, {} de alcance
+More technologies|Más tecnologías
+Elite Cannon Galleon|Galeón de cañones de élite
 Yeomen|Labradores libres
 Tournaments|Torneos
 Sea Fire|Fuego marino
 Relay Riders|Jinetes de relevo
 Jarls|Jarls
 House of Wisdom|Casa de la Sabiduría
-Blacksmith, university and archery range technologies cost 25% less|Las tecnologías de la herrería, la universidad y el campo de tiro cuestan 25% menos
 Castle Towns|Ciudades castillo
 Long Walls|Largas murallas
 Ironclad Engines|Máquinas acorazadas
@@ -469,7 +472,7 @@ Toledo Steel|Acero de Toledo
 Infantry and cavalry +1 attack, Jinetes +2|Infantería y caballería +1 de ataque, jinetes +2
 School of Pilots|Escuela de pilotos
 The Arsenal|El Arsenal
-Ships and siege engines are built 30% faster and cost 10% less gold|Los barcos y las máquinas de asedio se construyen 30% más rápido y cuestan 10% menos oro
+Ships and siege engines are built 30% faster and cost 20% less gold|Los barcos y las máquinas de asedio se construyen 30% más rápido y cuestan 20% menos oro
 Deep Squares|Cuadros profundos
 Clan Muster|Reunión de clanes
 Boyar Mail|Cota de boyardo
@@ -490,8 +493,6 @@ Crucible Steel|Acero de crisol
 Winched Bows|Arcos con torno
 Elephant Trails|Sendas de elefantes
 Powder Arrows|Flechas de pólvora
-Hwachas +1 attack, galleys +2|Hwachas +1 de ataque, galeras +2
-Repeating crossbows +1 attack, mangonels +10, demolition ships +25|Ballestas de repetición +1 de ataque, manganas +10, barcos de demolición +25
 House of Eagles|Casa de las Águilas
 Woven Mail|Armadura tejida
 Butchers|Carniceros
@@ -574,7 +575,7 @@ Start with 2 extra villagers, but fewer resources|Empiezan con 2 aldeanos más, 
 Put the extra villagers to work at once and answer whatever the enemy builds.|Pon a trabajar de inmediato a los aldeanos adicionales y responde a lo que construya el enemigo.
 Allies' farms are worked 8% faster; joint sieges with it hit 20% harder, not 15%.|Las granjas de los aliados se trabajan 8% más rápido; los asedios conjuntos con ellos pegan 20% más fuerte, no 15%.
 Farm in peace behind towers and castles, then walk forward with Brother Knights and rams.|Cultiva en paz detrás de torres y castillos, y luego avanza con caballeros de la Orden y arietes.
-Allies' castles have 10% more health.|Los castillos de los aliados tienen 10% más de salud.
+Allies' castles have 5% more health.|Los castillos de los aliados tienen 5% más de salud.
 Raid in the Castle Age with Jinetes and let the plunder pay for the next attack.|Saquea con jinetes en la Edad de los Castillos y deja que el botín pague el siguiente ataque.
 Allies plunder 3 more percent.|Los aliados saquean 3 por ciento más.
 Hold the water with Caravels in a line, trade, and pay for a late army in gold.|Domina el agua con carabelas en línea, comercia y paga con oro un ejército tardío.
@@ -619,7 +620,7 @@ Allies on its ground move 5% faster.|Los aliados en su terreno se mueven 5% más
 Cover your land with towers and hold until Hwachas can rake whoever comes close.|Cubre tu tierra de torres y aguanta hasta que las hwachas puedan barrer a quien se acerque.
 Allies' watch towers see 1 tile farther.|Las torres de vigilancia de los aliados ven 1 casilla más lejos.
 Attack early on foot, carry villagers off, and meet horses with spearmen.|Ataca temprano a pie, llévate aldeanos y recibe a los caballos con lanceros.
-Allies plunder 5 more points from what falls in a joint siege.|Los aliados saquean 5 puntos más de lo que cae en un asedio conjunto.
+Allies plunder 2 more points from what falls in a joint siege.|Los aliados saquean 2 puntos más de lo que cae en un asedio conjunto.
 Farm the hills and shoot from them; cheap spearmen keep horses off the Sling Guard.|Cultiva las colinas y dispara desde ellas; los lanceros baratos alejan a los caballos de la guardia hondera.
 Allies' embassies cost nothing.|Las embajadas de los aliados no cuestan nada.
 English law required longbow practice every Sunday; massed archers broke French knights at Crecy and Agincourt.|La ley inglesa exigía practicar con el arco largo cada domingo; los arqueros en masa quebraron a los caballeros franceses en Crécy y Azincourt.
@@ -1838,3 +1839,68 @@ Click a place on land: the ship sails to the nearest shore and lets everybody of
 Only beside open land. Click a picture in the panel to let off just one|Solo junto a tierra libre. Haz clic en una imagen del panel para bajar solo a uno
 Garrison which building or ship?|¿Guarnecer qué edificio o barco?
 Ships +15% health, +1 pierce armour; transports carry 5 more|Barcos +15% de salud, +1 de armadura contra flechas; los de transporte llevan 5 más
+Longbowmen and archers shoot 15% faster|Los arqueros de arco largo y los arqueros disparan 15% más rápido
+Knights and scouts cost 10% less and train 25% faster|Los caballeros y exploradores cuestan 10% menos y se entrenan 25% más rápido
+Archers and Repeating Crossbows +1 attack, mangonels +10, demolition ships +25|Arqueros y ballestas de repetición +1 de ataque, manganas +10, barcos de demolición +25
+Walls, gates and towers +30% health, villagers build a quarter faster|Murallas, puertas y torres +30% de vida, los aldeanos construyen una cuarta parte más rápido
+Trebuchets and Bombard Cannons shoot 20% faster, trebuchets +25% damage to walls and gates|Los trabuquetes y cañones bombarda disparan 20% más rápido, trabuquetes +25% de daño a murallas y puertas
+Janissaries and Hand Cannoneers +15 accuracy and +6 health|Jenízaros y cañoneros de mano +15 de precisión y +6 de vida
+Ships move 15% faster, fishing ships bring in 15% more|Los barcos se mueven 15% más rápido, los pesqueros traen 15% más
+On your own ground your units +4 attack in the first blow of a fight|En tu propio terreno tus unidades tienen +4 de ataque en el primer golpe de un combate
+Watch towers see 4 tiles farther, towers and castles +2 attack|Las torres de vigilancia ven 4 casillas más lejos, torres y castillos +2 de ataque
+Eagle and Jaguar Warriors +3 attack, other infantry +1|Guerreros águila y jaguar +3 de ataque, el resto de la infantería +1
+Farms hold 15% more food, those on hills another 30%|Las granjas tienen 15% más de comida, las de las colinas otro 30%
+Spearmen, Eagle Warriors and Sling Guards +1/+1 armour|Lanceros, guerreros águila y guardias honderos +1/+1 de armadura
+Archers and Hwachas +1 attack, galleys +2|Arqueros y Hwachas +1 de ataque, galeras +2
+Knights and Winged Hussars cost 10% less and train 30% faster|Los caballeros y húsares alados cuestan 10% menos y se entrenan 30% más rápido
+War Wagons +15 health, and +4 pierce armour while they stand still|Carros de guerra +15 de vida, y +4 de armadura contra flechas mientras están quietos
+Farms hold 20% more food and are worked 8% faster|Las granjas tienen 20% más de comida y se trabajan 8% más rápido
+Your units +8% health and +8% attack on your own ground|Tus unidades tienen +8% de vida y +8% de ataque en tu propio terreno
+Reislaufers cost 12% less, train 20% faster and move 5% faster; troops you give to an ally keep 10% more health|Los Reislaufers cuestan 12% menos, se entrenan 20% más rápido y se mueven 5% más rápido; las tropas que das a un aliado conservan 10% más de vida
+Gold mines last 25% longer and gold is mined 8% faster|Las minas de oro duran 25% más y el oro se extrae 8% más rápido
+Blacksmith, university and archery range technologies cost 15% less|Las tecnologías de la herrería, la universidad y el campo de tiro cuestan 15% menos
+Done in {}|Listo en {}
+Waits for its turn|Espera su turno
+Wood cut 5% faster|La madera se corta 5% más rápido
+Town centers cost 35% less, food gathered 11% faster|Los centros urbanos cuestan 35% menos, la comida se recolecta 11% más rápido
+Farms cost 25% less, food gathered 14% faster|Las granjas cuestan 25% menos, la comida se recolecta 14% más rápido
+Villagers carry 10% more|Los aldeanos cargan 10% más
+Villagers carry 25% more|Los aldeanos cargan 25% más
+Infantry costs 12% less|La infantería cuesta 12% menos
+Food gathered 7% faster|La comida se recolecta 7% más rápido
+Wood cut 18% faster, food gathered 9% faster|La madera se corta 18% más rápido, la comida se recolecta 9% más rápido
+Infantry +15% health|Infantería +15% de vida
+Food gathered 28% faster, wood cut 6% faster|La comida se recolecta 28% más rápido, la madera se corta 6% más rápido
+Gold mined 14% faster|El oro se extrae 14% más rápido
+Gold mined 8% faster, wood cut 6% faster|El oro se extrae 8% más rápido, la madera se corta 6% más rápido
+Food gathered 19% faster|La comida se recolecta 19% más rápido
+The population limit is reached|Se alcanzó el límite de población
+Gold mined 8% faster|El oro se extrae 8% más rápido
+Villagers carry 6% more|Los aldeanos cargan 6% más
+Farms worked 5% faster|Las granjas se trabajan 5% más rápido
+Wood cut 10% faster|La madera se corta 10% más rápido
+Units +4% health on home ground|Unidades +4% de vida en terreno propio
+Stone mined 10% faster|La piedra se extrae 10% más rápido
+Food gathered 8% faster|La comida se recolecta 8% más rápido
+Infantry +6% health|Infantería +6% de vida
+Wood cut 25% faster, gold mined 25% faster|La madera se corta 25% más rápido, el oro se extrae 25% más rápido
+Spearmen, skirmishers and camels cost 6% less|Lanceros, hostigadores y camellos cuestan 6% menos
+Infantry +18% health|Infantería +18% de vida
+Food gathered 23% faster|La comida se recolecta 23% más rápido
+Food gathered 28% faster, wood cut 12% faster|La comida se recolecta 28% más rápido, la madera se corta 12% más rápido
+Wood cut 18% faster, food gathered 14% faster|La madera se corta 18% más rápido, la comida se recolecta 14% más rápido
+Gold mined 19% faster|El oro se extrae 19% más rápido
+No room left to work there|Ya no cabe nadie más trabajando ahí
+Warships cost 12% less|Los barcos de guerra cuestan 12% menos
+Wood cut 13% faster, food gathered 12% faster|La madera se corta 13% más rápido, la comida se recolecta 12% más rápido
+Villagers carry 21% more|Los aldeanos cargan 21% más
+Stone mined 5% faster|La piedra se extrae 5% más rápido
+Militia cost 2% less|La milicia cuesta 2% menos
+Food gathered 9% faster|La comida se recolecta 9% más rápido
+Infantry attack 7% faster from the Castle Age|La infantería ataca 7% más rápido desde la Edad de los Castillos
+Food gathered 28% faster, wood cut 16% faster|La comida se recolecta 28% más rápido, la madera se corta 16% más rápido
+Gold mined 11% faster, wood cut 6% faster|El oro se extrae 11% más rápido, la madera se corta 6% más rápido
+Villagers carry 18% more|Los aldeanos cargan 18% más
+Wood cut 11% faster, food gathered 10% faster|La madera se corta 11% más rápido, la comida se recolecta 10% más rápido
+Wood cut 22% faster, gold mined 25% faster|La madera se corta 22% más rápido, el oro se extrae 25% más rápido
+Food gathered 11% faster|La comida se recolecta 11% más rápido

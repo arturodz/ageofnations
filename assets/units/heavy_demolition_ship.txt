@@ -1,0 +1,17 @@
+page 1024 320
+heavy_demolition_ship/0 556 4 81 142 41 114
+heavy_demolition_ship/0/oars 908 4 81 108 41 81
+heavy_demolition_ship/1 884 148 134 138 76 115
+heavy_demolition_ship/1/oars 224 164 134 65 76 45
+heavy_demolition_ship/2 728 4 175 137 100 124
+heavy_demolition_ship/2/oars 184 236 175 54 100 43
+heavy_demolition_ship/3 224 4 148 154 75 131
+heavy_demolition_ship/3/oars 376 160 143 83 75 63
+heavy_demolition_ship/4 140 4 80 178 40 135
+heavy_demolition_ship/4/oars 644 4 80 144 40 113
+heavy_demolition_ship/5 4 4 130 178 55 133
+heavy_demolition_ship/5/oars 556 152 130 95 55 62
+heavy_demolition_ship/6 376 4 174 149 74 122
+heavy_demolition_ship/6/oars 4 188 174 59 74 43
+heavy_demolition_ship/7 728 148 151 139 75 116
+heavy_demolition_ship/7/oars 364 248 144 55 69 35

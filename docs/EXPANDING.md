@@ -21,7 +21,8 @@ Rules that hold for everything:
    Bonuses have five places, three of them for the unit itself; `no_bonus_is_lost_for_want_of_room` counts.
 2. **Upgrades**: `t(...)` in `TECHS`. `req` is an index, so add at the end; 256 is the limit (`TechSet`, and orders name them in a byte).
    `(k(Kind), Opens, 1)` makes a unit or building wait for it. An effect that only one rule reads is a field of `Eco`, a word in `What`, and a line in
-   `gain` (`plan.rs`), or the computer player never buys it; its test goes into `crates/sim/tests/techs.rs`. The icon is an `i_...` of the interface.
+   `gain` (`plan.rs`), or the computer player never buys it; its test goes into `crates/sim/tests/techs.rs`. Its picture is a line with its name in a new sheet of
+   `TECHS` in `crates/spritegen/src/manifest.rs`, painted with `spritegen -- gen techsN`; a test names those without one. A step in a unit's line shows the unit instead.
 3. **Something no other unit can do** is a new field of `Stats` used in `combat.rs` or `units.rs`, and must also count in `forecast.rs`
    (what the computer expects of a fight): `once`, for instance, is a charge spent with its blow. Who carries others says how many in `room`
    (`garrison.rs`). `arena mix` shows whether forecast and fight agree; a small test goes into `crates/sim/tests/civs.rs`.
@@ -41,7 +42,7 @@ Rules that hold for everything:
    in `fray.rs` and `game.rs` if it has one. `cargo test` says if a movement is missing.
 7. **Its upgrades**: a step that should be seen gets a look in `art/blender/upgrades.py`, rendered and painted like a special unit, into `art/raw/upgrade`. The sheet
    has the name of the technology in small letters (`long_swordsman`), or `elite_` and the unit's own for the elite; the game finds it by that name and shows
-   the unit unchanged where there is none. In `topple` (`view.rs`) say how a new figure falls.
+   the unit unchanged where there is none. A better ship is one more model in `art/kit/ships.py` by that name, made like any other ship. In `topple` (`view.rs`) say how a new figure falls.
 8. **Look at it**: `ageofnations --shot FILE --stage` (every movement), `--clash` and `--seafight` (in battle), then `arena even` (worth its price?) and the balance rounds.
 
 What to look for on the review pages: a limb, weapon or cloth that vanishes, doubles or jumps; smears, holes, wrong magenta; feet that do not
@@ -60,6 +61,9 @@ Several reviewers with a dozen pages each find more than one with all.
 5. `ageofnations --shot FILE --quarter` shows all buildings; add `--built 45` for the building site, `--map 13` for snow.
 
 A **style**: a new file in `art/kit` after the pattern of `west_sample.py`, all buildings, walls with `paint_walls.py`, and its name as `set` of a `Civ`.
+Then the same town in the Feudal and the Imperial Age: `art/kit/ages.py` makes them from the style's own models. Give the style a tower, a line in `POOR`
+and one in `RICH`, and run `make.py all ages STYLE_early0` and so on. A picture `NAME1` is the Feudal one, `NAME` the Castle one, `NAME3` the Imperial one;
+where one is missing the game shows `NAME`. A test in `art.rs` says which buildings must have all three.
 
 An **icon** of the interface is an entry `i_...` in `crates/spritegen/src/manifest.rs`, on `icons2` or a new sheet; the older sheets are full. `spritegen -- gen SHEET`
 paints a missing sheet; to stay close to the others, give the painter `art/raw/icons.png` as a pattern.
@@ -101,8 +105,10 @@ Text is written in English in the code and translated where it is drawn or measu
 
 ## Balance
 
-Judge by what a side paid and what it got. Limits: no pairing outside 42 to 58%, every civilization 49 to 51% over all others; then the
-same for teams of two and three.
+Judge by what a side paid and what it got. Limits: no pairing outside 42 to 58%, every civilization 47 to 53% over all others; then the
+same for teams of two and three. A round of `balance` mixes the maps in `BALANCE` (`arena.rs`): open land, in between, walled and islands; give it a multiple of
+four rounds so that every pair meets on each. Four rounds are 248 matches per civilization, a standard error of 3.2 points: correct by about half of
+what you see, and judge a single map only after many more.
 
     cargo run --release -p sim --bin arena -- balance 8 FIRST --log b.jsonl && python3 tools/balance.py b.jsonl
 

@@ -23,7 +23,7 @@ pub const MAP_KINDS: [MapKind; 42] = [
     Plains, Lake, River, Arabia, Arena, Islands, GoldRush, Hideout, Acropolis, FourLakes, Continental, Panama, Mexico, Alps, Iberia, Italy, Bosphorus, Fjords, Nile, Mesopotamia, Khyber, InlandSea, Gorges, Mekong,
     Rift, Oases, Crimea, Baltic, Taiga, Andes, GreatLakes, Steppe, Iceland, Danube, Carpathians, SilkRoad, Aegean, Ganges, Yucatan, BlackForest, Archipelago, Treasure,
 ];
-/// The maps of ranked games and of the balance rounds.
+/// The maps of ranked games.
 pub const RANKED: [MapKind; 3] = [Plains, Lake, River];
 
 /// How large a map is for its number of players.
@@ -254,7 +254,10 @@ pub(crate) fn classic(m: &mut Map, kind: MapKind, towns: &[P], seed: u64) -> Opt
                 if mid + fray < n * 15 / 100 { m.climate[t] = DRY }
             }
             Hideout => {
-                let (dx, dy) = (x - home.0, y - home.1);
+                // The ways in turn with the town, so that all of them lie alike towards the middle and the enemy.
+                let (dx, dy, hx, hy) = (x - home.0, y - home.1, home.0 - c, home.1 - c);
+                let far = apart((0, 0), (hx, hy)).max(1);
+                let (dx, dy) = ((dx * hx + dy * hy) / far, (dy * hx - dx * hy) / far);
                 let way = [0, 11, 21].iter().map(|k| (cos32(turn + k), sin32(turn + k))).any(|(a, b)| dx * a + dy * b > 0 && (dx * b - dy * a).abs() < 3 * 1024);
                 if (17..22).contains(&(d + fray / 2)) && !way { m.put(x, y, R_TREE); }
             }

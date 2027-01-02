@@ -1,0 +1,17 @@
+page 1024 560
+war_galley/0 4 4 112 220 56 167
+war_galley/0/oars 644 204 109 127 54 74
+war_galley/1 596 4 169 193 90 159
+war_galley/1/oars 120 340 167 124 89 91
+war_galley/2 772 200 231 181 125 151
+war_galley/2/oars 292 392 230 82 125 56
+war_galley/3 772 4 183 189 88 148
+war_galley/3/oars 816 388 174 98 88 60
+war_galley/4 292 4 112 204 56 145
+war_galley/4/oars 4 228 110 109 55 64
+war_galley/5 120 4 167 202 79 147
+war_galley/5/oars 644 388 166 102 78 61
+war_galley/6 408 204 231 181 106 152
+war_galley/6/oars 4 468 231 82 106 56
+war_galley/7 408 4 184 193 94 160
+war_galley/7/oars 120 212 175 124 85 91

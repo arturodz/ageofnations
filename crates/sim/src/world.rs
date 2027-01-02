@@ -87,9 +87,11 @@ pub struct Ent {
     pub returning: bool,
     /// Last gathering order, resumed after building.
     pub job: Option<Order>,
-    /// The tile this gatherer works from, or 0, and whether it has reached it since the last load.
+    /// The place this gatherer works from, or 0: twice the tile, and one more for the second on it. A butcher's is a side of the animal, a guard's a tile.
     pub post: u32,
+    /// Whether it has reached it since the last load, and whether somebody else worked on the same tile then.
     pub posted: bool,
+    pub cramped: bool,
     // Movement
     pub wp: (i32, i32),
     pub wp_until: u32,
@@ -253,6 +255,8 @@ pub enum Event {
     Death { kind: Kind, owner: u8, x: i32, y: i32, face: (i32, i32) },
     Attacked { owner: u8, x: i32, y: i32 },
     Work { r: u8, x: i32, y: i32 },
+    /// Somebody found every place beside a resource taken, and none free nearby.
+    Crowded { owner: u8, x: i32, y: i32 },
     Built { kind: Kind, owner: u8, x: i32, y: i32 },
     Trained { kind: Kind, owner: u8 },
     Researched { tech: u8, owner: u8 },
@@ -429,7 +433,7 @@ impl World {
         let food = kind.beast().map_or(0, |b| b.food * SC);
         self.ents[i as usize] = Some(Ent {
             id, kind, owner, x, y, face: (724, 724), hp: s.hp, order: Order::Idle, queue: VecDeque::new(), target: 0, cooldown: 0,
-            anim: Anim::Idle, stance: Stance::Aggressive, shape: Shape::Line, patrol: false, inside: 0, left: None, capture: false, captive: 0, dazed: 0, carry: 0, carry_res: 0, returning: false, job: None, post: 0, posted: false, wp: (x, y), wp_until: 0,
+            anim: Anim::Idle, stance: Stance::Aggressive, shape: Shape::Line, patrol: false, inside: 0, left: None, capture: false, captive: 0, dazed: 0, carry: 0, carry_res: 0, returning: false, job: None, post: 0, posted: false, cramped: false, wp: (x, y), wp_until: 0,
             mark: (x, y), stuck: 0, home: (x, y), run: 0, still: 0, hit_from: [0; 4], felled: Kind::Villager, fought: 0, done: true, work: 0, need: 0, hands: 0,
             prod: VecDeque::new(), prog: 0, rally: None, rally_for: R_NONE, food, worker: 0, dir: 0, ajar: 0, locked: false, guests: vec![], seen: 0, raid: vec![], host: 0, gift: 0, lodged: 0,
         });

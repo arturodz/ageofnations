@@ -80,9 +80,18 @@ def castle(k,x0,x1,w,z,h=.13):               # raised fighting deck with a notch
     n=round(2*w/.07)//2*2+1; d=2*w/n
     for i in range(2,n-1,2):
         for a,b in ((x0,x0+t),(x1-t,x1)): k.box(a,-w+i*d,Z+h*.6,b,-w+(i+1)*d,Z+h,'wood')
-def galley(k):
+def square(k,x,H,rows,foot,belly,wide=.24):  # mast at x, H high, from height `foot`; rows of square sails, each (bottom, top, breadth); pennant; shrouds `wide` apart
+    tube(k,[(x,0,foot),(x,0,H)],[.032,.016],'timber'); at=turn(x,.36)
+    for z0,z1,w in rows: sail(k,at,lambda s,t:((s-.5)*(w*1.08-w*.12*t),z0*(1-t)+z1*t),belly,(6,12)); tube(k,[at(-w*.53,z1+.01,.03),at(0,z1+.01,.035),at(w*.53,z1+.01,.03)],[.012,.020,.012],'timber')
+    k.mesh([(x,0,H),(x,0,H-.10),(x-.24,.04,H-.07),(x-.26,.03,H-.02)],[(0,1,2,3)],'cloth')
+    for y in (-1,1): rope(k,(x,0,H-.2),(x-.13,y*wide,foot+.12)); rope(k,(x,0,H-.2),(x+.05,y*wide,foot+.12))
+def shields(k,xs,y,z,r=.062):                 # round shields hung along both sides, every other one in team colour
+    for i,x in enumerate(xs):
+        for d in (-1,1): tube(k,[(x,d*y,z),(x,d*(y+.018),z)],[r,r*.92],'cloth' if i%2==0 else 'wood',14); blob(k,x,d*(y+.022),z,.02,.014,.02,'bronze',1,0)
+def galley(k,war=False):                      # the war galley: bronze ram, shields along the rowing frame, a second mast, a roofed stern castle
     h=Hull(2.2,lambda s:.24+(.12*s**4 if s>0 else .24*s**4),lambda s:-.13+(.44 if s>0 else .60)*abs(s)**5,lambda s:.235*(1-abs(s)**3)**.8+.004,.17); h.build(k)
-    tube(k,[(1.00,0,.16),(1.12,0,.17),(1.24,0,.185)],[.042,.034,.012],'iron')                                  # spur
+    if war: tube(k,[(.94,0,.13),(1.14,0,.15),(1.32,0,.18),(1.36,0,.185)],[.062,.056,.046,.02],'bronze',12); shields(k,[-.56+i*.145 for i in range(8)],.31,.315)
+    else: tube(k,[(1.00,0,.16),(1.12,0,.17),(1.24,0,.185)],[.042,.034,.012],'iron')                             # spur
     tube(k,[(-1.08,0,.44),(-1.13,0,.55),(-1.10,0,.66),(-1.02,0,.70)],[.026,.024,.02,.014],'timber')            # sternpost curling in
     for d in (-1,1):                                                                                           # rowing frame
         k.box(-.62,min(d*.255,d*.305),.255,.50,max(d*.255,d*.305),.285,'timber')
@@ -91,17 +100,24 @@ def galley(k):
     for i in range(8): x=-.46+i*.12; k.box(x-.02,-.2,.21,x+.02,.2,.23,'plank')                                  # benches
     k.box(-.62,-.045,.235,.52,.045,.262,'deck')                                                                # gangway
     castle(k,.52,.90,.17,.42); castle(k,-.96,-.62,.17,.42)
-    tube(k,[(.02,0,.17),(.02,0,1.62)],[.032,.018],'timber'); at=turn(.02,.36)
-    p=lambda s,t:((s-.5)*(.96+.06*(1-t)),.70*(1-t)+1.38*t); sail(k,at,p,.15,(6,12)); tube(k,[at(-.54,1.39,.03),at(0,1.39,.035),at(.54,1.39,.03)],[.013,.022,.013],'timber')
-    k.mesh([(.02,0,1.62),(.02,0,1.52),(-.22,.04,1.55),(-.24,.03,1.60)],[(0,1,2,3)],'cloth')
-    rope(k,(.02,0,1.55),(1.05,0,.36)); rope(k,(.02,0,1.55),(-1.0,0,.60))
-    for d in (-1,1):
-        rope(k,(.02,0,1.45),(-.10,d*.28,.28)); rope(k,(.02,0,1.45),(.10,d*.28,.28)); rope(k,at(d*.5,.70),(-.55,d*.24,.29))
+    if war:
+        square(k,-.14,1.92,((.74,1.28,.92),(1.34,1.72,.64)),.17,.14); square(k,.44,1.56,((.72,1.32,.66),),.17,.11,.2); rope(k,(.44,0,1.5),(1.06,0,.36)); rope(k,(-.14,0,1.85),(.44,0,1.45))
+        # a pitched roof in team colour over the stern castle
+        for x in (-.95,-.63):
+            for y in (-.155,.155): k.post(x,y,.80,'timber',.012,.56)
+        k.mesh([(x,y,z) for x in (-1.0,-.58) for y,z in ((-.20,.78),(0,.93),(.20,.78))],[(0,1,4,3),(1,2,5,4)],'cloth')
+    else:
+        tube(k,[(.02,0,.17),(.02,0,1.62)],[.032,.018],'timber'); at=turn(.02,.36)
+        p=lambda s,t:((s-.5)*(.96+.06*(1-t)),.70*(1-t)+1.38*t); sail(k,at,p,.15,(6,12)); tube(k,[at(-.54,1.39,.03),at(0,1.39,.035),at(.54,1.39,.03)],[.013,.022,.013],'timber')
+        k.mesh([(.02,0,1.62),(.02,0,1.52),(-.22,.04,1.55),(-.24,.03,1.60)],[(0,1,2,3)],'cloth')
+        rope(k,(.02,0,1.55),(1.05,0,.36)); rope(k,(.02,0,1.55),(-1.0,0,.60))
+        for d in (-1,1):
+            rope(k,(.02,0,1.45),(-.10,d*.28,.28)); rope(k,(.02,0,1.45),(.10,d*.28,.28)); rope(k,at(d*.5,.70),(-.55,d*.24,.29))
     tube(k,[(-.86,-.16,.40),(-.92,-.27,.20),(-.99,-.34,-.02)],.015,'plank'); tube(k,[(-.98,-.335,.0),(-1.03,-.38,-.13)],[.03,.045],'plank',6)
-def fire(k):
+def fire(k,fast=False):                       # the fast one: a dragon's head on the siphon, two more siphons, two sails, more oars
     h=Hull(2.1,lambda s:.16+(.10*s**4 if s>0 else .30*s**4),lambda s:-.12+(.34 if s>0 else .56)*abs(s)**5,lambda s:.225*(1-abs(s)**3)**.8+.004,.10); h.build(k,'tar','oak')
     for y in (-.04,.04): tube(k,[(-1.03,y,.42),(-1.10,y*1.3,.55),(-1.06,y*1.6,.68),(-.96,y*1.8,.73)],[.022,.02,.018,.012],'timber')
-    oars(k,[-.42+i*.125 for i in range(8)],.23,.19,.58)
+    oars(k,[-.54+i*.105 for i in range(11)] if fast else [-.42+i*.125 for i in range(8)],.23,.19,.58)
     for i in range(7): x=-.36+i*.125; k.box(x-.02,-.2,.135,x+.02,.2,.155,'plank')
     k.box(-.52,-.04,.16,.45,.04,.185,'deck')
     # bow: deck, shields of wet hide, bronze siphon on a trestle, cauldron and pump behind it
@@ -110,11 +126,17 @@ def fire(k):
     for y in (-.05,.05): k.post(.84,y,.36,'timber',.014,.2)
     k.box(.82,-.07,.33,.86,.07,.355,'timber')
     tube(k,[(.52,0,.33),(.70,0,.36),(1.06,0,.40),(1.13,0,.41),(1.20,0,.42)],[.042,.034,.027,.034,.050],'bronze',14); tube(k,[(1.202,0,.42),(1.206,0,.42)],.034,'dark',12)
+    if fast:
+        blob(k,1.14,0,.47,.13,.085,.085,'bronze',2,0); k.slab([(1.14,-.06,.48),(1.36,-.035,.48),(1.36,.035,.48),(1.14,.06,.48)],.045,'bronze'); k.slab([(1.12,-.05,.385),(1.31,-.03,.37),(1.31,.03,.37),(1.12,.05,.385)],.03,'bronze')
+        for d in (-1,1):
+            tube(k,[(1.10,d*.045,.53),(1.02,d*.075,.63),(.92,d*.10,.68)],[.024,.018,.006],'bronze'); tube(k,[(.62,d*.10,.36),(.84,d*.24,.39),(.94,d*.30,.41)],[.026,.020,.036],'bronze',10)
+        for i in range(5): x=.98-i*.06; k.slab([(x-.03,-.008,.46),(x+.02,-.008,.46),(x+.02,.008,.46),(x-.03,.008,.46)],.10-.012*i,'bronze')
+        shields(k,[-.50+i*.155 for i in range(6)],.235,.205,.05); lateen(k,-.42,1.18,.58,.70,(8,13))
     blob(k,.50,0,.32,.09,.09,.10,'bronze',1,0); tube(k,[(.50,0,.41),(.50,0,.46)],[.05,.035],'bronze',12)
     for y in (-.11,.11): tube(k,[(.36,y,.16),(.36,y,.33)],.04,'bronze',10)
     k.box(.345,-.14,.36,.375,.14,.385,'timber')
     # small round awning astern
-    A=[math.pi*i/8 for i in range(9)]; k.mesh([(x,.165*math.cos(a),.27+.17*math.sin(a)) for x in (-.90,-.56) for a in A],[(i,i+1,i+10,i+9) for i in range(8)],'hide')
+    A=[math.pi*i/8 for i in range(9)]; k.mesh([(x,.165*math.cos(a),.27+.17*math.sin(a)) for x in (-.90,-.56) for a in A],[(i,i+1,i+10,i+9) for i in range(8)],'cloth' if fast else 'hide')
     for x in (-.88,-.58):
         for y in (-.16,.16): k.post(x,y,.28,'timber',.012,.12)
     # lateen sail
@@ -123,7 +145,7 @@ def fire(k):
     p=lambda s,t:tuple((a+(c-a)*s)*(1-t)+(a+(b-a)*s)*t); sail(k,at,p,.12,(9,14)); y0,y1=a+(a-b)*.06,b+(b-a)*.05; tube(k,[at(*y0,.02),at(*((y0+y1)/2),.03),at(*y1,.02)],[.012,.022,.010],'timber')
     rope(k,(.03,0,1.2),(-.62,.17,.26)); rope(k,(.03,0,1.2),(-.62,-.17,.26)); rope(k,(.03,0,1.2),(.46,.17,.2)); rope(k,(.03,0,1.2),(.46,-.17,.2)); rope(k,at(.55,.52),(-.8,0,.45))
     tube(k,[(-.80,-.15,.36),(-.86,-.25,.18),(-.92,-.32,-.02)],.015,'plank'); tube(k,[(-.91,-.315,.0),(-.96,-.36,-.12)],[.03,.045],'plank',6)
-def demolition(k):
+def demolition(k,heavy=False):                # the heavy one: iron plates and a spiked ram, one more layer of bigger barrels, a real sail
     h=Hull(1.6,lambda s:.27+.17*s*s,lambda s:-.13+.50*abs(s)**4,lambda s:.33*(1-abs(s)**3)**.75+.004,.14); h.build(k,'tar','oak')
     for x in (-.36,-.14,.08):                                                                                   # standing barrels, a second layer on its side
         for y in (-.165,0,.165): barrel(k,(x,y,.14),(x,y,.36),.082)
@@ -137,10 +159,20 @@ def demolition(k):
         tube(k,[(x-c*.018,y-s*.018,z),(x+c*.018,y+s*.018,z)],.062,'rope',10)
     faggot(-.52,.0,.27,1.5,.26); faggot(-.54,-.01,.37,1.7,.24); faggot(.47,.0,.28,1.5,.26); faggot(-.14,.03,.55,.15,.36); faggot(.28,-.14,.26,.35,.2); faggot(.28,.14,.26,-.35,.2)
     for i,(x,y,z) in enumerate(((.20,-.05,.2),(.19,.09,.2),(-.44,.17,.24),(-.44,-.17,.24))): blob(k,x,y,z,.09,.08,.06,'straw',i,.25)
-    tube(k,[(.32,0,.14),(.32,0,1.12)],[.028,.018],'timber'); at=turn(.32,.36); tube(k,[at(-.24,1.02,.02),at(.24,1.02,.02)],.014,'timber')
-    n=8; k.mesh([at(-.19+.38*i/n,1.01-.42*j/4,.055+.025*math.sin(i*1.5)*j/4) for i in range(n+1) for j in range(5)],[(i*5+j,i*5+j+1,i*5+6+j,i*5+5+j) for i in range(n) for j in range(4)],'cloth')
-    rope(k,(.32,0,1.08),(.78,0,.45)); rope(k,(.32,0,1.08),(-.76,0,.44))
-    for d in (-1,1): rope(k,(.32,0,1.0),(.16,d*.31,.28))
+    if heavy:
+        for x in (-.28,.0): barrel(k,(x,-.20,.60),(x,.20,.60),.115)
+        barrel(k,(-.14,-.17,.78),(-.14,.17,.78),.10)
+        for x in (-.52,-.26,.0,.26,.52):           # iron straps round the hull, plates at the bow
+            for d in (-1,1): tube(k,[(x,d*(h.wide(x,z)+.008),z) for z in (.28,.18,.08,.0)],.022,'iron',6)
+        for d in (-1,1): X=[.50+.27*i/6 for i in range(7)]; k.mesh([(x,d*(h.wide(x,z)+.012),z) for x in X for z in (h.sheer(x/.8)-.02,.20,.06)],[(i*3+j,i*3+j+1,i*3+j+4,i*3+j+3) for i in range(6) for j in range(2)],'iron')
+        tube(k,[(.72,0,.26),(.92,0,.30),(1.10,0,.34)],[.07,.05,.008],'iron',10)
+        for d in (-1,1): tube(k,[(.70,d*.07,.32),(.84,d*.16,.38),(.96,d*.22,.42)],[.035,.024,.005],'iron')
+        square(k,.34,1.52,((.74,1.30,.84),),.14,.12,.31); rope(k,(.34,0,1.45),(.78,0,.45)); rope(k,(.34,0,1.45),(-.76,0,.44))
+    else:
+        tube(k,[(.32,0,.14),(.32,0,1.12)],[.028,.018],'timber'); at=turn(.32,.36); tube(k,[at(-.24,1.02,.02),at(.24,1.02,.02)],.014,'timber')
+        n=8; k.mesh([at(-.19+.38*i/n,1.01-.42*j/4,.055+.025*math.sin(i*1.5)*j/4) for i in range(n+1) for j in range(5)],[(i*5+j,i*5+j+1,i*5+6+j,i*5+5+j) for i in range(n) for j in range(4)],'cloth')
+        rope(k,(.32,0,1.08),(.78,0,.45)); rope(k,(.32,0,1.08),(-.76,0,.44))
+        for d in (-1,1): rope(k,(.32,0,1.0),(.16,d*.31,.28))
     tube(k,[(-.56,-.05,.52),(-.62,-.24,.26),(-.68,-.33,.0)],.015,'plank'); tube(k,[(-.675,-.325,.03),(-.72,-.37,-.12)],[.032,.05],'plank',6)
 
 def lateen(k,x,h,z,size=1,stripe=(9,14)):   # mast at x, h high; the slanting yard hangs at height z and is `size` long
@@ -206,7 +238,17 @@ def transport(k):
     p=lambda s,t:((s-.5)*(1.14+.08*(1-t)),.78*(1-t)+1.50*t); sail(k,at,p,.17,(6,12)); tube(k,[at(-.63,1.51,.03),at(0,1.51,.035),at(.63,1.51,.03)],[.014,.024,.014],'timber')
     k.mesh([(.08,0,1.72),(.08,0,1.62),(-.16,.04,1.65),(-.18,.03,1.70)],[(0,1,2,3)],'cloth'); rope(k,(.08,0,1.66),(-1.02,0,.62))
     for y in (-1,1): rope(k,(.08,0,1.55),(-.06,y*.41,.45)); rope(k,(.08,0,1.55),(.22,y*.41,.45)); rope(k,at(y*.58,.79),(-.62,y*.33,.50))
-def cannon_galleon(k):
+def galleon(k):                               # the last step of the galley: high sides, no oars, archers behind battlements; the breadth of the galley at the waterline
+    h=Hull(2.3,lambda s:.44+(.12*s**4 if s>0 else .22*s**4),lambda s:-.16+(.66 if s>0 else .54)*abs(s)**5,lambda s:.30*(1-abs(s)**(3 if s>0 else 5))**.75+.004,.34); h.build(k)
+    for d in (-1,1): tube(k,h.rail(d,-1.0,1.0,-.20,.006),.016,'timber'); tube(k,h.rail(d,-1.05,1.05,-.01,.010),.018,'bronze')
+    shields(k,[-.46+i*.14 for i in range(8)],.315,.415,.066)
+    castle(k,.58,1.02,.20,.58); castle(k,-1.06,-.52,.25,.60); castle(k,-1.10,-.78,.20,.80)
+    k.box(-1.04,-.22,.44,-.54,.22,.61,'wood'); k.box(.60,-.17,.44,1.0,.17,.59,'wood'); k.box(-.55,-.05,.44,-.525,.05,.58,'dark')
+    for y in (-.10,.10): k.box(-1.065,y-.04,.48,-1.035,y+.04,.58,'bronze')
+    rudder(k,-1.13,.56); tube(k,[(.96,0,.60),(1.44,0,.86)],[.024,.012],'timber'); tube(k,[(-1.10,0,.92),(-1.14,0,1.10)],.010,'timber'); blob(k,-1.14,0,1.12,.035,.035,.05,'bronze',1,0)
+    square(k,-.06,2.02,((.80,1.34,.96),(1.40,1.82,.68)),.34,.15,.30); square(k,.50,1.74,((.82,1.24,.72),(1.29,1.58,.50)),.34,.12,.26); lateen(k,-.62,1.56,.98,.58,(8,13))
+    rope(k,(.50,0,1.68),(1.42,0,.85)); rope(k,(-.06,0,1.95),(.50,0,1.35)); k.box(-.34,-.10,.34,-.18,.10,.44,'wood')
+def cannon_galleon(k,elite=False):        # the elite one: a third row of guns, a higher gilded stern, a third row of sails, cloth along the sides
     h=Hull(2.5,lambda s:.56+(.10*s**4 if s>0 else .24*s**4),lambda s:-.18+(.78 if s>0 else .56)*abs(s)**5,lambda s:.36*(1-abs(s)**(3 if s>0 else 6))**.7+.004,.46); h.build(k)
     for d in (-1,1):                         # two decks of guns behind lidded ports
         for z,X in ((.20,(-.72,-.42,-.12,.18,.48)),(.40,(-.58,-.28,.02,.32,.62))):
@@ -227,7 +269,15 @@ def cannon_galleon(k):
         for z0,z1,w in rows: sail(k,at,lambda s,t:((s-.5)*(w*1.10-w*.14*t),z0*(1-t)+z1*t),.13*size,(6,12)); tube(k,[at(-w*.53,z1+.01,.03),at(0,z1+.01,.035),at(w*.53,z1+.01,.03)],[.012,.020,.012],'timber')
         k.mesh([(x,0,H),(x,0,H-.10),(x-.24,.04,H-.07),(x-.26,.03,H-.02)],[(0,1,2,3)],'cloth')
         for y in (-1,1): rope(k,(x,0,H-.3),(x-.14,y*.34,.57)); rope(k,(x,0,H-.3),(x+.04,y*.34,.57))
-    square(.52,1.86,((.86,1.30,.78),(1.36,1.72,.58)),.9); square(-.08,2.06,((.86,1.40,.92),(1.46,1.90,.68)),1)
+    if elite:
+        square(.52,2.12,((.86,1.30,.84),(1.36,1.70,.64),(1.76,2.00,.44)),.9); square(-.08,2.38,((.86,1.40,1.0),(1.46,1.88,.76),(1.94,2.24,.52)),1)
+        house(-1.20,-.98,.24,1.05,1.24)
+        for d in (-1,1):                     # guns on the open deck between the castles, cloth hung below them, gilded rails
+            for x in (-.40,-.14,.12,.38): gun(k,x,d*(h.wide(x,.56)-.03),.60,d,.18)
+            X=[-.50+1.10*i/16 for i in range(17)]; k.mesh([(x,d*(h.wide(x,z)+.022),z) for x in X for z in (.575,.475)],[(i*2,i*2+1,i*2+3,i*2+2) for i in range(16)],'cloth')
+            tube(k,h.rail(d,-1.15,1.15,-.30,.012),.020,'bronze'); tube(k,[(-1.12,d*.30,.60),(-.56,d*.30,.60)],.022,'bronze'); tube(k,[(-1.17,d*.27,.92),(-.83,d*.27,.92)],.022,'bronze')
+            tube(k,[(-1.21,d*.20,1.24),(-1.25,d*.22,1.44)],.010,'timber'); blob(k,-1.25,d*.22,1.46,.04,.04,.055,'bronze',1,0)
+    else: square(.52,1.86,((.86,1.30,.78),(1.36,1.72,.58)),.9); square(-.08,2.06,((.86,1.40,.92),(1.46,1.90,.68)),1)
     rope(k,(.52,0,1.80),(1.50,0,.97)); rope(k,(-.08,0,2.0),(.52,0,1.3)); lateen(k,-.72,1.72,1.16,.58,(8,13))
 SHIPS=dict(
   fishing=(fishing,"small clinker-built fishing boat of weathered oak, open inside with thwarts, brown nets heaped astern and hung over both rails with cork floats, two wicker baskets of silver fish, one small mast with a small undyed linen lugsail, the middle third of the sail is one plain vertical magenta stripe, steering oar at the stern"),
@@ -238,4 +288,9 @@ SHIPS=dict(
   galleass=(galleass,"great Venetian galleass, a large heavy broad oak war galley, eleven long oars on each side below a low plank wall, iron guns between the oars, a round wooden fore castle with five iron guns, iron-tipped spur, square cabin with a small round magenta awning at the stern, stern rudder, two masts with triangular undyed lateen sails on long slanting yards, one plain magenta stripe down each sail"),
   dhow=(dhow,"Swahili trading dhow, long sharp bow raking far forward, low open hull of dark teak planks, small raised deck with a rail at the stern, stern rudder, cargo under a rounded woven palm mat, clay jars, a rolled magenta cloth, one mast with one very large triangular undyed sail on a long slanting yard, one plain magenta stripe down the sail"),
   transport=(transport,"broad medieval cargo ship that carries soldiers and horses, tubby deep oak hull with an open hold, benches, ribs, a barrel, a crate and a bale of straw inside, a plank ramp with cross cleats hoisted over the bow on two ropes, small stern deck with a railing, stern rudder, one mast with one large square undyed linen sail, the middle third of the sail is one plain vertical magenta stripe, small magenta pennant, no guns, no oars"),
-  cannon_galleon=(cannon_galleon,"war galleon of about 1570, high oak hull with two decks of iron guns looking out of square gun ports on each side, every port lid plain magenta, high stern castle in two steps with railings, three small bronze-framed cabin windows and a lantern, low fore castle, beak and bowsprit, stern rudder, two masts with two square undyed linen sails each and one plain vertical magenta stripe down the middle of every sail, a small triangular lateen sail at the stern, magenta pennants"))
+  cannon_galleon=(cannon_galleon,"war galleon of about 1570, high oak hull with two decks of iron guns looking out of square gun ports on each side, every port lid plain magenta, high stern castle in two steps with railings, three small bronze-framed cabin windows and a lantern, low fore castle, beak and bowsprit, stern rudder, two masts with two square undyed linen sails each and one plain vertical magenta stripe down the middle of every sail, a small triangular lateen sail at the stern, magenta pennants"),
+  elite_cannon_galleon=(lambda k:cannon_galleon(k,True),"great royal war galleon of about 1590, the flagship of a fleet, high dark oak hull with two decks of iron guns looking out of square gun ports on each side, every port lid plain magenta, a third row of bronze guns on the open deck above a long plain magenta cloth hung along the side, gilded rails along the hull and the stern, very high stern castle in three steps with railings, three gold-framed cabin windows and three golden lanterns, low fore castle, beak and bowsprit, stern rudder, two tall masts with three square clean undyed linen sails each and one plain vertical magenta stripe down the middle of every sail, a small triangular lateen sail at the stern, magenta pennants"),
+  war_galley=(lambda k:galley(k,True),"heavy war galley around 1300, long slim oak hull, big bronze ram at the bow, nine oars on each side in a rowing frame, a row of round shields hung along each side, by turns plain magenta and brown wood with a bronze boss, benches and a central gangway, an archers' deck with notched wooden parapet at the bow and another at the stern, the stern one under a small pitched plain magenta cloth roof, sternpost curling inward, two masts with square undyed linen sails, two sails on the larger and one on the front one, the middle third of every sail is one plain vertical magenta stripe, magenta pennants"),
+  galleon=(galleon,"fast war galleon of about 1480 with archers, high oak hull without oars and without guns or gun ports, a gilded rail, a row of round shields along each side by turns plain magenta and brown wood with a bronze boss, fore castle and a two-step stern castle with notched wooden battlements, two small gold-framed stern windows, one golden lantern, bowsprit, stern rudder, two masts with two square clean undyed linen sails each and one plain vertical magenta stripe down the middle of every sail, a small triangular lateen sail at the stern, magenta pennants"),
+  fast_fire_ship=(lambda k:fire(k,True),"large fast Byzantine dromon, black tarred hull, eleven oars on each side, polished bronze flame siphon at the bow shaped as a horned dragon's head with open jaws, two smaller bronze siphons beside it, bronze cauldron and two pump cylinders behind it, a row of round shields along each side by turns plain magenta and brown wood, small rounded plain magenta awning at the stern, twin curved sternposts, two masts with triangular undyed lateen sails on long slanting yards, one plain magenta stripe down each sail; no fire, no flame, no smoke"),
+  heavy_demolition_ship=(lambda k:demolition(k,True),"heavy tarred hulk armoured for ramming, a tubby worn hull held by thick iron straps, riveted black iron plates and long iron spikes at the bow, packed high with wooden powder barrels in iron hoops, three very large barrels on top, bundles of brushwood kindling tied with rope and tufts of straw, one mast with one square undyed linen sail, the middle third of the sail is one plain vertical magenta stripe, small magenta pennant, steering oar at the stern; nobody aboard, no fire, no smoke"))

@@ -1,0 +1,4 @@
+america_blacksmith3 3 174.17 197.4 386.6 418.0 206.0
+america_market3 3 174.17 262.7 320.3 418.0 206.0
+america_monastery3 3 157.74 209.8 401.3 418.0 208.0
+america_university3 3 160.65 209.3 396.3 418.0 206.0

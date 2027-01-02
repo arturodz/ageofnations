@@ -137,8 +137,10 @@ pub struct Art {
     pub buildings: Vec<HashMap<Kind, Spr>>,
     /// What watch towers become, by people.
     pub keeps: Vec<Spr>,
-    /// By civ: the first town centre and barracks, two huts, and the houses that follow them.
-    looks: Vec<Vec<Spr>>,
+    /// By civ and kind of building: its picture in each age.
+    ages: Vec<HashMap<Kind, [Spr; 4]>>,
+    /// By civ: two huts, the houses that follow them, and the two manors of the Imperial Age.
+    homes: Vec<Vec<Spr>>,
     /// Trees by climate, each kind of wood by itself: `view::tree` picks among them.
     pub woods: [[Vec<Spr>; 2]; 4],
     /// How deep snow lies on what is drawn next, 0 to 9. Only things standing in the world take it.
@@ -593,13 +595,17 @@ pub fn sheet(k: Kind) -> &'static str {
 /// How a unit looks after each step of its line, the latest first: the technology, and the sheet that has its name.
 pub fn steps(k: Kind) -> &'static [(usize, &'static str)] {
     static ALL: OnceLock<HashMap<Kind, Vec<(usize, &'static str)>>> = OnceLock::new();
-    ALL.get_or_init(|| sim::ALL.into_iter().filter(|k| k.is_military()).map(|k| (k, (0..TECHS.len()).rev().filter_map(|i| {
+    // A step may have joined the list long after the one that follows it.
+    ALL.get_or_init(|| { let mut by_age: Vec<usize> = (0..TECHS.len()).collect(); by_age.sort_by_key(|&i| TECHS[i].age); sim::ALL.into_iter().filter(|k| k.is_military()).map(|k| (k, by_age.iter().rev().filter_map(|&i| {
         let name = if i == ELITE && BASE[k as usize].class & sim::class::UNIQ != 0 { format!("elite_{}", sheet(k)) } else if line(i) == Some(k) { TECHS[i].name.to_lowercase().replace([' ', '-'], "_") } else { return None };
         painted("units", &name).then(|| (i, &*name.leak()))
-    }).collect())).collect()).get(&k).map_or(&[], |v| v)
+    }).collect())).collect() }).get(&k).map_or(&[], |v| v)
 }
 /// The sheet of a unit whose owner has researched `done`.
 pub fn sheet_at(k: Kind, done: TechSet) -> &'static str { steps(k).iter().find(|s| done.has(s.0)).map_or(sheet(k), |s| s.1) }
+
+/// The name of a technology's painting in the atlas.
+pub fn painting(i: usize) -> String { format!("tech/{}", TECHS[i].name.replace(' ', "_")) }
 
 /// Whether there is art of this name.
 fn painted(folder: &str, name: &str) -> bool { asset_dir().join(folder).join(format!("{name}.txt")).exists() }
@@ -648,7 +654,8 @@ fn share(sheets: &[(&str, (usize, usize))], units: &[usize], now: &Laid) -> Laid
     };
     let stay = now.clone().map(|p| p.into_iter().filter(|(i, small)| !small && units.contains(i)).collect());
     if let Some(pages) = spread(stay, &[]) { return pages }
-    let rank = |i: usize| sim::ALL.into_iter().find(|k| steps(*k).iter().any(|s| s.1 == sheets[i].0)).map_or(2, |k| if crate::tree::rare(k) { 0 } else { 1 });
+    // Nothing would draw a ship of half the size larger again.
+    let rank = |i: usize| sim::ALL.into_iter().filter(|k| !k.is_ship()).find(|k| steps(*k).iter().any(|s| s.1 == sheets[i].0)).map_or(2, |k| if crate::tree::rare(k) { 0 } else { 1 });
     let mut order = units.to_vec();
     order.sort_by_key(|&i| (rank(i), std::cmp::Reverse(sheets[i].1.0 * sheets[i].1.1)));
     (0..=order.len()).find_map(|n| spread(Default::default(), &order[..n])).expect("room for all sheets at half their size")
@@ -680,8 +687,11 @@ impl Art {
         let named = |c: &sim::Civ, b: &str| names.get(&format!("{}_{b}", c.name.to_lowercase())).or_else(|| names.get(&format!("{}_{b}", style(c)))).copied();
         // Until every style has painted its university, its monastery stands in.
         let of = |c: &sim::Civ, b: &str| named(c, b).or_else(|| if b == "university" { named(c, "monastery") } else { None }).unwrap_or_else(|| get(b));
-        let looks: Vec<Vec<Spr>> = CIVS.iter().map(|c| ["town_center0", "barracks0", "hut0", "hut1", "house0", "house1"].into_iter().map(|b| of(c, b)).chain(names.get(&format!("{}_house2", style(c))).copied()).collect()).collect();
+        let homes: Vec<Vec<Spr>> = CIVS.iter().map(|c| ["hut0", "hut1", "house0", "house1"].into_iter().map(|b| of(c, b)).chain(names.get(&format!("{}_house2", style(c))).copied()).chain(["manor0", "manor1"].map(|b| of(c, b))).collect()).collect();
         let buildings: Vec<HashMap<Kind, Spr>> = CIVS.iter().map(|c| sim::ALL[Kind::TownCenter as usize..].iter().map(|&k| (k, sim::OWN.iter().find(|o| CIVS[o.civ].name == c.name && o.kind == k).and_then(|o| names.get(o.look)).copied().unwrap_or_else(|| of(c, building(k))))).collect()).collect();
+        // `west_stable` is how it looks in the Castle Age; a 0, 1 or 3 behind the name makes it the look of another age. An age without one borrows that of the next, or keeps the last.
+        let called: HashMap<Spr, &str> = names.iter().map(|(n, s)| (*s, n.as_str())).collect();
+        let ages = buildings.iter().map(|b| b.iter().map(|(&k, &s)| { let of = |ages: &[u8]| ages.iter().find_map(|a| names.get(&format!("{}{a}", called[&s]))).copied().unwrap_or(s); (k, [of(&[0, 1]), of(&[1]), s, of(&[3])]) }).collect()).collect();
         let keeps = CIVS.iter().map(|c| of(c, "keep")).collect();
         // Pages that are put together later stay empty for now.
         let (mut half, mut full, mut size, mut rocky) = (vec![], vec![], vec![], 0);
@@ -727,7 +737,7 @@ impl Art {
         let mut art = Art {
             woods: WOODS.map(|w| w.map(|w| w.split(' ').map(get).collect())), snow: 0.0, crops: std::array::from_fn(|i| get(&format!("wheat{i}"))), fish: std::array::from_fn(|i| get(&format!("fish{i}"))),
             white: get("white"), units, buildings, keeps, body: font("AlegreyaSans-Medium.ttf"), title: font("AlegreyaSC-Bold.ttf"),
-            size, plots: HashMap::new(), ground_art, cover: Vec2::ONE, unit: 1.0, ships, looks, frames, names, pieces, civs: vec![], beasts: vec![], mustered: Default::default(), full, half, sprite, mask, decal, shade, ground, grass: tiled("t_grass.png", Some("t_snow.png"), low), earth: tiled("t_dirt.png", None, low), hearths: HashMap::new(), _effects: fx, shadows: None, pass: Pass::Sprites, verts: vec![], idx: vec![], texts: vec![], on_half: false, plain: true, drawn: 0,
+            size, plots: HashMap::new(), ground_art, cover: Vec2::ONE, unit: 1.0, ships, ages, homes, frames, names, pieces, civs: vec![], beasts: vec![], mustered: Default::default(), full, half, sprite, mask, decal, shade, ground, grass: tiled("t_grass.png", Some("t_snow.png"), low), earth: tiled("t_dirt.png", None, low), hearths: HashMap::new(), _effects: fx, shadows: None, pass: Pass::Sprites, verts: vec![], idx: vec![], texts: vec![], on_half: false, plain: true, drawn: 0,
         };
         // Three styles for the first screen.
         art.equip([0, 2, 3], &[]);
@@ -871,15 +881,14 @@ impl Art {
     /// The picture of one building. Towns grow out of huts: each house is rebuilt an age earlier or later than the next.
     /// `plot` tells them apart, see `view::plot`.
     pub fn building(&self, civ: usize, k: Kind, age: u8, plot: u32) -> Spr {
-        let l = &self.looks[civ];
         let pick = { let h = plot.wrapping_mul(0x9E37_79B1); (h ^ h >> 15).wrapping_mul(0x2C1B_3C6D) >> 24 };
-        match k {
-            Kind::House if age as u32 + (pick & 1) >= 2 => l[4 + (pick >> 1) as usize % (l.len() - 4)],
-            Kind::House => l[2 + (pick >> 1 & 1) as usize],
-            Kind::TownCenter if age == 0 => l[0],
-            Kind::Barracks if age == 0 => l[1],
-            _ => self.buildings[civ][&k],
-        }
+        let age = age.min(3);
+        if k != Kind::House { return self.ages[civ][&k][age as usize] }
+        let (huts, rest) = self.homes[civ].split_at(2);
+        let (houses, manors) = rest.split_at(rest.len() - 2);
+        // One house in four is still the old one in the end.
+        let of = if age as u32 + (pick & 1) < 2 { huts } else if age == 3 && pick >> 4 & 3 != 0 { manors } else { houses };
+        of[(pick >> 1) as usize % of.len()]
     }
 
     /// Starts batching sprites that will be drawn at about `scale` screen pixels per atlas pixel.
@@ -1065,6 +1074,16 @@ impl Art {
         let (x, y) = (r.x + (r.w - w) / 2.0, r.y + (r.h - h) / 2.0);
         self.quad([vec2(x, y), vec2(x + w, y), vec2(x + w, y + h), vec2(x, y + h)], s, 0.0, false, color, light, 0.0);
     }
+    /// The same for small squares: of somebody who stands, only the upper part, larger.
+    pub fn bust(&mut self, s: Spr, r: Rect, color: Color, light: f32) {
+        let f = self.frames[s];
+        if f.h < f.w * 1.15 { return self.icon(s, r, color, light) }
+        let (high, wide) = (f.h * 0.62, f.w.min(f.h * 0.62 * r.w / r.h));
+        let (k, size) = (r.h / high, self.size[f.page]);
+        let (x, u) = (r.x + (r.w - wide * k) / 2.0, f.x + (f.w - wide) / 2.0);
+        let uv = corners(Rect::new(u / size.x, f.y / size.y, wide / size.x, high / size.y));
+        self.push(corners(Rect::new(x, r.y, wide * k, r.h)), uv, color, [vec4(light, 100.0 * f.page as f32, 0.0, 0.0); 4]);
+    }
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, c: Color) {
         self.quad([vec2(x, y), vec2(x + w, y), vec2(x + w, y + h), vec2(x, y + h)], self.white, 3.0, false, c, 1.0, 1.0);
     }
@@ -1129,6 +1148,22 @@ impl Art {
     }
 }
 
+/// Every people has a picture of each building it can put up, and of those that change, one for every age.
+#[test]
+fn every_people_has_all_its_buildings() {
+    let names: std::collections::HashSet<String> = std::fs::read_dir(asset_dir().join("town")).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "txt"))
+        .flat_map(|p| std::fs::read_to_string(p).unwrap().lines().filter_map(|l| l.split(' ').next().map(String::from)).collect::<Vec<_>>()).collect();
+    for (i, c) in CIVS.iter().enumerate() {
+        let has = |b: &str| names.contains(&format!("{}_{b}", c.name.to_lowercase())) || names.contains(&format!("{}_{b}", style(c)));
+        let drawn = |k: &Kind| civ_has(i, *k) && !matches!(k, Kind::Wall | Kind::Gate | Kind::Palisade | Kind::PalisadeGate | Kind::Farm | Kind::Camp) && !sim::OWN.iter().any(|o| o.civ == i && o.kind == *k);
+        let bare: Vec<&str> = sim::ALL[Kind::TownCenter as usize..].iter().filter(|k| drawn(k)).map(|k| building(*k)).filter(|b| !has(b)).collect();
+        assert!(bare.is_empty(), "{} has no picture of {bare:?}", c.name);
+        let changing = ["town_center0", "town_center1", "town_center3", "barracks0", "castle3", "manor0", "manor1"].map(String::from).into_iter().chain(["barracks", "archery_range", "stable", "blacksmith", "market", "dock", "mill"].iter().flat_map(|b| [format!("{b}1"), format!("{b}3")])).chain(["siege_workshop3", "monastery3", "university3"].map(String::from));
+        let still: Vec<String> = changing.filter(|b| !has(b)).collect();
+        assert!(still.is_empty(), "{} lacks {still:?}", c.name);
+    }
+}
+
 /// Every unit has its sheet, and every sheet the movements its unit makes.
 #[test]
 fn every_unit_has_its_movements() {
@@ -1144,9 +1179,17 @@ fn every_unit_has_its_movements() {
     units.remove("");
     let kinds = sim::ALL.iter().filter(|k| !k.is_building() && !k.is_ship()).map(|&k| sheet(k));
     for k in sim::ALL.iter().filter(|k| k.is_ship()) { assert!(names.contains_key(&format!("{}/0", sheet(*k))), "no pictures of the {}", k.name()) }
+    for k in sim::ALL {
+        let at = |i: usize| steps(k).iter().position(|s| s.0 == i);
+        for s in steps(k) { assert!(TECHS[s.0].req.and_then(|r| at(r as usize)).is_none_or(|before| before > at(s.0).unwrap()), "{} is hidden by the step before it", s.1) }
+    }
+    // A step in a unit's line shows the unit, every other technology a painting that no other has.
+    let steps_of = |i: usize| i == ELITE || line(i).is_some_and(|k| steps(k).iter().any(|s| s.0 == i));
+    let bare: Vec<&str> = (0..TECHS.len()).filter(|&i| !steps_of(i) && !names.contains_key(&painting(i))).map(|i| TECHS[i].name).collect();
+    assert!(bare.is_empty(), "no painting of {bare:?}");
     // The steps of common lines, and the elite of every people that fights on land.
     let better: Vec<_> = sim::ALL.iter().flat_map(|&k| steps(k)).collect();
-    assert_eq!(better.len(), 24 + sim::ALL.iter().filter(|k| BASE[**k as usize].class & sim::class::UNIQ != 0 && !k.is_ship()).count(), "{better:?}");
+    assert_eq!(better.len(), 29 + sim::ALL.iter().filter(|k| BASE[**k as usize].class & sim::class::UNIQ != 0 && !k.is_ship()).count(), "{better:?}");
     assert_eq!((sheet_at(Kind::Militia, 0.into()), sheet_at(Kind::Militia, (1 << 29 | 1 << 30).into()), sheet_at(Kind::Samurai, (1 << ELITE).into())), ("militia", "long_swordsman", "elite_samurai"));
     for name in kinds.chain(["villager_f", "captive_m", "captive_f"]) { assert!(units.contains_key(name), "no sheet for {name}") }
     for (name, u) in &units {
@@ -1186,7 +1229,7 @@ fn the_largest_match_fits_on_the_pages() {
         assert_eq!(pages.iter().flatten().count(), units.len());
         let small: Vec<&str> = pages.iter().flatten().filter(|s| s.1).map(|s| sheets[s.0].0).collect();
         assert!(n == 8 || small.is_empty(), "{civs:?}: {small:?}");
-        assert!(small.iter().all(|s| kinds().any(|k| steps(k).iter().any(|t| t.1 == *s))), "{civs:?}: {small:?}");
+        assert!(small.iter().all(|s| kinds().any(|k| !k.is_ship() && steps(k).iter().any(|t| t.1 == *s))), "{civs:?}: {small:?}");
         most = most.max(small.len());
     }
     println!("at most {most} looks at half their size");

@@ -383,6 +383,10 @@ impl Game {
                 }
                 self.view.fell(art, &self.w, *kind, *owner, *x, *y, *face);
             }
+            Event::Crowded { owner, .. } if *owner == me && !self.watch && !self.viewer() => {
+                let s = "No room left to work there";
+                if !self.log.iter().any(|l| l.1 == s && now - l.0 < 8.0) { self.say(s.into(), BAD) }
+            }
             Event::Attacked { owner, x, y } if *owner == me && !self.watch && !self.viewer() => {
                 self.hit = (now, tile(*x), tile(*y));
                 self.alarm = Some((now, tile(*x), tile(*y)));

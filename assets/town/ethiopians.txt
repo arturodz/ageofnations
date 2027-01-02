@@ -1,2 +1,4 @@
-ethiopians_monastery 2 2 326 264 156.46532 174.72536
+ethiopians_monastery 332 2 326 264 156.46532 174.72536
+ethiopians_monastery3 2 2 328 407 159.0586 317.92
 ethiopians_monastery 2 2 268 136 134 68 3
+ethiopians_monastery3 272 2 268 136 134 68 3

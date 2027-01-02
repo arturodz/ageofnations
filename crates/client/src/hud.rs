@@ -151,10 +151,10 @@ fn wants(p: &Player, k: Kind) -> (String, Color) {
 fn slots(g: &Game, art: &Art) -> Vec<Slot> {
     let mut v: Vec<Slot> = vec![];
     let p = g.mine();
-    let blds = &art.buildings[p.civ];
-    let spr = |k: Kind| if k == Kind::Tower { front(art, &g.w, k, g.me, 0, 0) } else if k == Kind::Farm { art.get("i_plough") } else if k.is_building() { blds[&k] } else { portrait(art, sheet_at(k, p.done), k) };
+    let built = |k: Kind| art.building(p.civ, k, p.age, 0);
+    let spr = |k: Kind| if k == Kind::Tower { front(art, &g.w, k, g.me, 0, 0) } else if k == Kind::Farm { art.get("i_plough") } else if k.is_building() { built(k) } else { portrait(art, sheet_at(k, p.done), k) };
     let line = |s: &str| (s.to_string(), DIM);
-    let garrison = |at: usize| Slot { at, spr: blds[&Kind::Tower], tip: vec![("Garrison".into(), GOLD_C), line("Click one of your town centers, castles or watch towers, or right-click it with Alt held. Units inside are safe and heal; archers and villagers add arrows. Riders fit only in castles, siege nowhere. People on foot can ride in a siege tower")], on: true, lit: g.aiming == Some(Aim::Garrison), cost: [0; 4], act: Do::Aim(Aim::Garrison) };
+    let garrison = |at: usize| Slot { at, spr: built(Kind::Tower), tip: vec![("Garrison".into(), GOLD_C), line("Click one of your town centers, castles or watch towers, or right-click it with Alt held. Units inside are safe and heal; archers and villagers add arrows. Riders fit only in castles, siege nowhere. People on foot can ride in a siege tower")], on: true, lit: g.aiming == Some(Aim::Garrison), cost: [0; 4], act: Do::Aim(Aim::Garrison) };
     let give = |v: &mut Vec<Slot>| if g.allies() { v.push(Slot { at: 9, spr: art.get("i_give"), tip: vec![("Give to an ally".into(), GOLD_C), line("Click a unit or building of an ally, or its name in the list. The units are theirs for good, and need housing there")], on: true, lit: g.aiming == Some(Aim::Donate), cost: [0; 4], act: Do::Aim(Aim::Donate) }) };
     let vills = g.own(|e| e.kind == Kind::Villager);
     let units = g.own(|e| !e.kind.is_building());
@@ -274,15 +274,21 @@ fn slots(g: &Game, art: &Art) -> Vec<Slot> {
     let open = |i: &usize| { let t = &TECHS[*i]; t.at == e.kind && !p.done.has(*i) && !p.pending.has(*i) && civ_tech(p.civ, *i) && t.req.is_none_or(|r| p.done.has(r as usize)) && (*i > 2 || p.age as usize == *i) };
     let mut techs: Vec<usize> = (0..TECHS.len()).filter(open).collect();
     techs.sort_by_key(|&i| TECHS[i].age > p.age);
-    let free: Vec<usize> = (if at > 0 { 5 } else { 0 }..14).chain(0..5).filter(|c| !v.iter().any(|s| s.at == *c)).collect();
+    let mut free: Vec<usize> = (if at > 0 { 5 } else { 0 }..14).chain(0..5).filter(|c| !v.iter().any(|s| s.at == *c)).collect();
+    // What does not fit is on a second page.
+    let rest = if techs.len() > free.len() { techs.split_off(free.len() - 1) } else { vec![] };
+    let second = !rest.is_empty() && g.page != Page::Main;
+    if second { (techs, free) = (rest, (0..14).collect()); v.clear() }
+    else if !rest.is_empty() { v.push(Slot { at: free.pop().unwrap(), spr: art.get("i_upgrade"), tip: vec![("More technologies".into(), GOLD_C)], on: true, lit: false, cost: [0; 4], act: Do::Page(Page::Economy) }) }
     for (i, at) in techs.into_iter().zip(free) {
         let t = &TECHS[i];
         let mut tip = vec![(tech_name(p.civ, i), GOLD_C), (cost_text(&p.price(i)), INK), (t.desc.into(), INK)];
         tip.extend(crowned(i).map(|c| (c.1.to_string(), c.0)));
         if i < 3 { tip.push((format!("Needs two different {} buildings (you have {})", AGES[i], g.w.age_buildings(g.me).min(2)), if g.w.age_buildings(g.me) >= 2 { GOOD } else { BAD })) }
         else if t.age > p.age { tip.push((format!("Needs the {}", AGES[t.age as usize]), BAD)) }
-        v.push(Slot { at, spr: art.get(t.icon), tip, on: g.w.can_research(g.me, i), lit: i < 3, cost: p.price(i), act: Do::Research(i) });
+        v.push(Slot { at, spr: tech_picture(art, p.civ, i).0, tip, on: g.w.can_research(g.me, i), lit: i < 3, cost: p.price(i), act: Do::Research(i) });
     }
+    if second { v.push(Slot { at: 14, spr: art.get("i_back"), tip: vec![("Back".into(), GOLD_C)], on: true, lit: false, cost: [0; 4], act: Do::Page(Page::Main) }); return v }
     v.push(Slot { at: 14, spr: art.get("i_delete"), tip: vec![("Demolish".into(), GOLD_C)], on: true, lit: false, cost: [0; 4], act: Do::Delete });
     v
 }
@@ -293,10 +299,11 @@ pub fn crowned(i: usize) -> Option<(Color, &'static str)> {
     (t.civs.count_ones() == 1).then(|| if t.age < 3 { (SILVER_C, "Silver crown: your people's own technology of the Castle Age") } else { (GOLD_C, "Gold crown: your people's own technology of the Imperial Age") })
 }
 
-/// Draws that crown in the upper left corner of the picture `r`, if `i` wears one.
-pub fn crown(art: &mut Art, r: Rect, i: usize) {
-    let Some((c, _)) = crowned(i) else { return };
+/// Draws that crown in the upper left corner of the picture `r`, if `i` wears one, and chevrons at the lower right of a step in a unit's line.
+pub fn badges(art: &mut Art, r: Rect, civ: usize, i: usize, light: f32) {
     let k = r.w / 46.0;
+    if tech_picture(art, civ, i).1 { let up = art.get("i_upgrade"); art.icon(up, Rect::new(r.x + 28.0 * k, r.y + r.h - 22.0 * k, 17.0 * k, 21.0 * k), WHITE, light) }
+    let Some((c, _)) = crowned(i) else { return };
     for (grow, c) in [(1.6, BLACK), (0.0, c)] {
         let at = |x: f32, y: f32| vec2(r.x + x * k, r.y + y * k);
         for (x, top) in [(5.0, 4.0), (11.0, 2.0), (17.0, 4.0)] {
@@ -372,7 +379,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
         let i = art.get(RES[r]);
         art.icon(i, Rect::new(x, 6.0 * s, 26.0 * s, 26.0 * s), WHITE, 1.0);
         art.text(&rep[r].to_string(), x + 31.0 * s, 26.0 * s, 20.0 * s, INK, true);
-        art.text(&counts[r].to_string(), x + 82.0 * s, 26.0 * s, 14.0 * s, DIM, false);
+        art.text(&counts[r].to_string(), x + 37.0 * s + art.width(&rep[r].to_string(), 20.0 * s, true), 26.0 * s, 14.0 * s, DIM, false);
         let price = if r == sim::GOLD { "Currency".to_string() } else { format!("Market price {} gold per 100", g.w.market.price[r]) };
         ui.hint(Rect::new(x, 0.0, 100.0 * s, bar_h), [(RES_NAME[r].to_string(), GOLD_C), (format!("{} gathering", counts[r]), INK), (price, DIM)]);
         x += 106.0 * s;
@@ -390,8 +397,11 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
     ui.hint(r, [("Idle villagers".to_string(), GOLD_C), (format!("Press {} to cycle through them", keys::label(cfg, "idle")), INK)]);
     x += 62.0 * s;
     let named = (art.width(AGES[age as usize], 19.0 * s, true) + 12.0 * s).max(132.0 * s);
-    art.text(AGES[age as usize], x, 26.0 * s, 19.0 * s, GOLD_C, true);
-    ui.hint(Rect::new(x, 0.0, named - 12.0 * s, bar_h), std::iter::once((CIVS[done].name.to_string(), GOLD_C)).chain(CIVS[done].bonuses.iter().map(|b| (b.to_string(), INK))).chain([(format!("Lacks {}", crate::civs::lacks(done)), DIM)]));
+    let next = coming_age(&g.w, g.me);
+    art.text(AGES[age as usize], x, if next.is_some() { 21.0 } else { 26.0 } * s, 19.0 * s, GOLD_C, true);
+    if let Some((_, k, _)) = next { strip(art, x, 27.5 * s, named - 14.0 * s, 6.0 * s, 1.0, k, Some(GOOD)) }
+    let soon = next.map(|(t, _, left)| (format!("{}: {}", AGES[t + 1], clock(left)), GOOD));
+    ui.hint(Rect::new(x, 0.0, named - 12.0 * s, bar_h), soon.into_iter().chain([(CIVS[done].name.to_string(), GOLD_C)]).chain(CIVS[done].bonuses.iter().map(|b| (b.to_string(), INK))).chain([(format!("Lacks {}", crate::civs::lacks(done)), DIM)]));
     x += named;
     // Who holds the land, as one strip.
     let menu_w = 74.0 * s;
@@ -443,7 +453,7 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
             }
             hit
         } else { ui.icon(art, r, a.spr, team, a.on, a.lit) };
-        if let Do::Research(i) = a.act { crown(art, r, i) }
+        if let Do::Research(i) = a.act { badges(art, r, g.mine().civ, i, 1.0) }
         if hit { chosen = Some(a.act) }
         if a.on && !rich { art.rect(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 4.0, Color::new(0.35, 0.0, 0.0, 0.35)) }
         art.text(label, r.x + 4.0 * s, r.y + r.h - 4.0 * s, 13.0 * s, GOLD_C, false);
@@ -578,7 +588,8 @@ pub fn hud(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, cfg: &mu
 
     // ---- Messages ----
     g.log.retain(|l| now - l.0 < 9.0);
-    let (x, mut y) = (14.0 * s, bar_h + if g.viewer() { 84.0 } else { 26.0 } * s);
+    let made = making_strip(g, ui, art, bar_h + 6.0 * s).max(bar_h + if g.viewer() { 64.0 } else { 6.0 } * s);
+    let (x, mut y) = (14.0 * s, made + 20.0 * s);
     for (t, m, c) in &g.log {
         let a = ((9.0 - (now - t)) as f32).min(1.0);
         for l in wrap(art, m, 17.0 * s, sw * 0.6) {
@@ -628,6 +639,85 @@ const HIGH_GROUND: &str = "High ground: +20% damage and longer shots against ene
 
 fn face(g: &Game, art: &Art, e: &Ent) -> Spr {
     if e.kind == Kind::Farm { art.get("i_plough") } else if e.kind.is_building() { front(art, &g.w, e.kind, e.owner, e.x, e.y) } else { portrait(art, crate::motion::look(&g.w, e), e.kind) }
+}
+
+/// How many ticks a player's building works on something.
+fn takes(p: &Player, item: Item) -> i32 { GSEC * match item { Item::Unit(k) => p.stats[k as usize].time, Item::Tech(t) => TECHS[t as usize].time, Item::DeepMine => DEEP_TIME } }
+
+fn item_face(art: &Art, p: &Player, item: Item) -> (Spr, String) {
+    match item { Item::Unit(k) => (portrait(art, sheet_at(k, p.done), k), k.name().to_string()), Item::Tech(t) => (tech_picture(art, p.civ, t as usize).0, tech_name(p.civ, t as usize)), Item::DeepMine => (art.get("i_pick"), "Deep mine".into()) }
+}
+
+fn no_room(g: &Game) -> &'static str { if g.w.exile(g.me) { "Your host has room for no more" } else if g.mine().cap >= g.w.pop_limit as i32 { "The population limit is reached" } else { "Build more houses" } }
+
+/// The first unit in a building's queue finds no room.
+fn held_up(p: &Player, e: &Ent) -> bool { matches!(e.prod.front(), Some(Item::Unit(k)) if !k.is_livestock()) && p.pop >= p.cap && e.prog == 0 }
+
+/// The age a player's town is working towards: its technology, how far it is, and the ticks left.
+fn coming_age(w: &World, me: u8) -> Option<(usize, f32, u32)> {
+    w.iter().filter(|e| e.owner == me).find_map(|e| {
+        let (i, t) = e.prod.iter().enumerate().find_map(|(i, x)| match x { Item::Tech(t) if *t < 3 => Some((i, *t)), _ => None })?;
+        let (need, had) = (takes(&w.players[me as usize], Item::Tech(t)), if i == 0 { e.prog } else { 0 });
+        Some((t as usize, had as f32 / need.max(1) as f32, (need - had).max(0) as u32))
+    })
+}
+
+/// Equal things in a row in one building's queue. `k` is how far the first of them is, none while they wait for their turn.
+struct Making { at: u32, item: Item, n: usize, k: Option<f32>, left: u32, held: bool }
+
+/// All that a player's buildings train and research. Ages have their own bar, and pastures breed by themselves.
+fn making(w: &World, me: u8) -> Vec<Making> {
+    let p = &w.players[me as usize];
+    let mut all: Vec<Making> = vec![];
+    for e in w.iter().filter(|e| e.owner == me && e.kind != Kind::Pasture) {
+        let from = all.len();
+        for (i, &item) in e.prod.iter().enumerate() {
+            if matches!(item, Item::Tech(t) if t < 3) { continue }
+            if let Some(m) = all[from..].last_mut().filter(|m| m.item == item) { m.n += 1; continue }
+            let need = takes(p, item);
+            all.push(Making { at: e.id, item, n: 1, k: (i == 0).then(|| e.prog as f32 / need.max(1) as f32), left: (need - e.prog).max(0) as u32, held: i == 0 && held_up(p, e) });
+        }
+    }
+    all
+}
+
+/// The queues of all buildings at the upper left. A click selects the building and goes there. Returns where the strip ends.
+fn making_strip(g: &mut Game, ui: &mut Ui, art: &mut Art, top: f32) -> f32 {
+    let (s, all) = (ui.s, making(&g.w, g.me));
+    if all.is_empty() { return top }
+    let (size, x0) = (38.0 * s, 8.0 * s);
+    // Leaves the middle to what is written there.
+    let fits = |half: f32| ((screen_width() / 2.0 - half * s - x0) / size) as usize;
+    let mut across = fits(170.0).clamp(4, 15);
+    // Beside the bar of who only watches, or below it where that leaves no room.
+    let mut top = top;
+    if g.viewer() { let n = fits(if g.replay.is_some() { 326.0 } else { 262.0 }); if n >= 6 { across = n.min(15) } else { top += 62.0 * s } }
+    let room = across * 3;
+    let shown = if all.len() > room { room - 1 } else { all.len() };
+    let cell = |i: usize| Rect::new(x0 + (i % across) as f32 * size, top + (i / across) as f32 * size, size - 2.0 * s, size - 2.0 * s);
+    let mut go = None;
+    for (i, m) in all[..shown].iter().enumerate() {
+        let (r, (spr, name)) = (cell(i), item_face(art, g.mine(), m.item));
+        ui.block(r);
+        if ui.button(art, r, "", true) { go = Some(m.at) }
+        art.bust(spr, Rect::new(r.x + 2.0 * s, r.y + 2.0 * s, r.w - 4.0 * s, r.h - 4.0 * s), tint(g.me), 1.0);
+        if let Item::Tech(t) = m.item { badges(art, r, g.mine().civ, t as usize, 1.0) }
+        let (veil, high) = if m.held { (Color::new(1.0, 0.6, 0.05, 0.5), 1.0) } else { (Color::new(0.1, 0.8, 0.2, 0.42), m.k.unwrap_or(0.0).clamp(0.0, 1.0)) };
+        art.rect(r.x + 1.0, r.y + 1.0 + (r.h - 2.0) * (1.0 - high), r.w - 2.0, (r.h - 2.0) * high, veil);
+        if matches!(m.item, Item::Unit(_)) {
+            let n = m.n.to_string();
+            art.text(&n, r.x + 4.0 * s, r.y + 16.0 * s, 17.0 * s, BLACK, true);
+            art.text(&n, r.x + 3.0 * s, r.y + 15.0 * s, 17.0 * s, WHITE, true);
+        }
+        let how = if m.held { (no_room(g).to_string(), BAD) } else if m.k.is_some() { (format!("Done in {}", clock(m.left)), INK) } else { ("Waits for its turn".to_string(), INK) };
+        ui.hint(r, [(name, GOLD_C), how, ("Click to go there".to_string(), DIM)]);
+    }
+    if shown < all.len() { let r = cell(shown); art.text(&format!("+{}", all.len() - shown), r.x + 4.0 * s, r.y + 25.0 * s, 17.0 * s, INK, true); }
+    if let Some((id, x, y)) = go.and_then(|id| g.w.get(id)).map(|e| (e.id, e.x, e.y)) {
+        g.select(vec![id], false);
+        g.focus(x as f32 / FP as f32, y as f32 / FP as f32);
+    }
+    top + all.len().min(room).div_ceil(across) as f32 * size
 }
 
 /// The numbered groups in a row above the selection, and a "+" that makes the selection the next one.
@@ -764,22 +854,21 @@ fn selection_panel(g: &mut Game, ui: &mut Ui, art: &mut Art, audio: &mut Audio, 
     }
     let guests = if owner == g.me { garrison_row(g, ui, art, r, &e) } else { false };
     if owner == g.me && !e.prod.is_empty() {
-        let need = match e.prod[0] { Item::Unit(k) => g.mine().stats[k as usize].time, Item::Tech(t) => TECHS[t as usize].time, Item::DeepMine => DEEP_TIME } * GSEC;
+        let need = takes(g.mine(), e.prod[0]);
         let q = 40.0 * s;
         let mut cancel = None;
         for (i, item) in e.prod.iter().enumerate() {
             let b = Rect::new(tx + i as f32 * (q + 3.0 * s), y, q, q);
             if b.x + q > r.x + r.w - 6.0 * s { break }
-            let (spr, name) = match item { Item::Unit(k) => (portrait(art, sheet_at(*k, g.mine().done), *k), k.name().to_string()), Item::Tech(t) => (art.get(TECHS[*t as usize].icon), tech_name(g.mine().civ, *t as usize)), Item::DeepMine => (art.get("i_pick"), "Deep mine".into()) };
+            let (spr, name) = item_face(art, g.mine(), *item);
             if ui.icon(art, b, spr, tint(owner), true, i == 0) { cancel = Some(i) }
-            if let Item::Tech(t) = item { crown(art, b, *t as usize) }
+            if let Item::Tech(t) = item { badges(art, b, g.mine().civ, *t as usize, 1.0) }
             ui.hint(b, [(name, GOLD_C), ("Click to cancel for a full refund".to_string(), DIM)]);
         }
         if let Some(i) = cancel { g.out.push(Command::Cancel { at: e.id, slot: i as u8 }) }
         let k = e.prog as f32 / need.max(1) as f32;
         bar(art, tx, y + q + 6.0 * s, 200.0 * s, k, Some(GOLD_C));
-        let blocked = matches!(e.prod[0], Item::Unit(k) if !k.is_livestock()) && g.mine().pop >= g.mine().cap && e.prog == 0;
-        if blocked { art.text(if g.w.exile(g.me) { "Your host has room for no more" } else { "Build more houses" }, tx + 208.0 * s, y + q + 13.0 * s, 15.0 * s, BAD, false); }
+        if held_up(g.mine(), &e) { art.text(no_room(g), tx + 208.0 * s, y + q + 13.0 * s, 15.0 * s, BAD, false); }
     } else if !guests || e.kind.is_ship() && e.guests.is_empty() {
         // A line or two of advice fills the space.
         for l in wrap(art, counsel(e.kind), 15.0 * s, r.x + r.w - tx - 14.0 * s) { art.text(&l, tx, y + 4.0 * s, 15.0 * s, DIM, false); y += 18.0 * s }
@@ -1084,4 +1173,27 @@ fn a_watcher_sees_what_everybody_has() {
         assert!(*folk > 0);
     }
     assert!(WEALTH.windows(2).all(|w| w[0].2 < w[1].2) && WEALTH[7].2 < WEALTH_W + 150.0, "columns run into each other");
+}
+
+#[cfg(test)]
+#[test]
+fn queues_of_all_buildings_are_gathered_and_the_age_apart() {
+    let seats = (0..2).map(|i| sim::world::Seat { civ: i, team: i, ai: 0, boost: 0 }).collect();
+    let mut w = World::new(&sim::world::Setup { map: sim::lands::MapKind::Plains, size: Default::default(), rules: Default::default(), seed: 5, pop: 200, seats });
+    let town = w.iter().find(|e| e.owner == 0 && e.kind == Kind::TownCenter).unwrap().id;
+    let villager = Item::Unit(Kind::Villager);
+    let e = w.get_mut(town).unwrap();
+    e.prod = [villager, villager, Item::Tech(0), Item::Tech(3), villager].into();
+    e.prog = 10;
+    let all = making(&w, 0);
+    assert_eq!(all.iter().map(|m| (m.item, m.n, m.k.is_some())).collect::<Vec<_>>(), [(villager, 2, true), (Item::Tech(3), 1, false), (villager, 1, false)]);
+    assert!(making(&w, 1).is_empty() && !all[0].held);
+    assert_eq!(coming_age(&w, 0).map(|a| (a.0, a.1)), Some((0, 0.0)));
+    w.get_mut(town).unwrap().prod.drain(..2);
+    assert!(coming_age(&w, 0).unwrap().1 > 0.0);
+    // A full town holds up what has not begun.
+    w.get_mut(town).unwrap().prod = [villager].into();
+    w.get_mut(town).unwrap().prog = 0;
+    w.players[0].pop = w.players[0].cap;
+    assert!(making(&w, 0)[0].held);
 }

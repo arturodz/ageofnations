@@ -9,7 +9,11 @@ pub(crate) enum Trip { There, Going, Lost }
 /// How close a worker stands to what it works on.
 pub(crate) const TOUCH: i32 = FP * 6 / 10;
 /// Half the distance between people at work.
-const ELBOW: i32 = 290;
+const ELBOW: i32 = 250;
+/// What is left of the work of two who share a tile, in percent: they get in each other's way.
+const CRAMPED: i32 = 80;
+/// Where people stand around a carcass, in sixteenths of a tile. There is no room for more.
+const SIDES: [(i32, i32); 7] = [(-7, 7), (7, -7), (-10, 0), (0, -10), (10, 2), (2, 10), (-7, -7)];
 /// How far an idle soldier strays from its post.
 const LEASH: i32 = 9 * FP;
 /// The same on the defensive.
@@ -93,9 +97,11 @@ impl World {
             if dist(e.x - e.mark.0, e.y - e.mark.1) < speed * 4 { e.stuck += 1; e.wp_until = 0 } else { e.stuck = 0 }
             e.mark = (e.x, e.y);
         }
-        if matches!(goal, Goal::Pt { .. }) && e.stuck >= 1 && gap < FP * 5 / 2 { return Trip::There }
+        // Near is good enough in a crowd, but not for a gatherer: beside his place is somebody else's.
+        let loose = matches!(goal, Goal::Pt { .. }) && !matches!(e.order, Order::Gather { .. });
+        if loose && e.stuck >= 1 && gap < FP * 5 / 2 { return Trip::There }
         // On a march only a crowd stops us, such as at a gate: wait for our turn. Without a way through, the search says so.
-        if e.stuck >= if matches!(goal, Goal::Pt { .. }) { 40 } else { 5 } { return Trip::Lost }
+        if e.stuck >= if loose { 40 } else { 5 } { return Trip::Lost }
 
         let here = self.map.tile_at(e.x, e.y);
         let free = self.map.open(here, dom);
@@ -274,7 +280,7 @@ impl World {
             Order::Butcher(id) => self.butcher(e, id),
             Order::Build(id) => self.build(e, id),
             Order::Fetch(i) => self.fetch(e, i as usize),
-            Order::Enter(id) if self.carries(e.id) => self.stow(e, id),
+            Order::Enter(id) if self.carries(e.id) && !self.get(id).is_some_and(|b| b.kind.is_ship()) => self.stow(e, id),
             Order::Enter(id) => {
                 let trip = match self.get(id).filter(|b| self.welcomes(b, e)) { Some(b) if b.kind.is_ship() => self.board(e, id), Some(b) => { let reach = if b.kind.is_building() { TOUCH } else { FP * 5 / 4 }; self.travel(e, Goal::Ent(id), reach, 0) }, None => Trip::Lost };
                 match trip {
@@ -485,7 +491,7 @@ impl World {
             R_STONE => 300 * eco.gather[STONE] / 100,
             _ => 390 * eco.fish / 100,
         };
-        if e.captive > 0 { v * 7 / 10 } else { v }
+        v * if e.cramped { CRAMPED } else { 100 } / 100 * if e.captive > 0 { 7 } else { 10 } / 10
     }
     fn capacity(&self, e: &Ent, r: u8) -> i32 {
         let base = match r { R_FISH => 18, R_GAME => 20, _ => 10 };
@@ -504,7 +510,7 @@ impl World {
     /// Walks the load home. Returns true while still busy with that.
     fn haul(&mut self, e: &mut Ent) -> bool {
         let r = stock_of(e.carry_res);
-        let usable = |w: &World, id: u32| w.get(id).is_some_and(|b| b.owner == e.owner && b.done && takes(b.kind, r) && (b.kind == Kind::Dock) >= e.kind.is_ship());
+        let usable = |w: &World, id: u32| w.get(id).is_some_and(|b| b.owner == e.owner && b.done && takes(b.kind, r) && (b.kind == Kind::Dock) >= e.kind.is_ship() && (e.kind.is_ship() || w.land((b.x, b.y)) == w.land((e.x, e.y))));
         if !usable(self, e.worker) {
             let best = self.depots[e.owner as usize].iter().filter(|&&d| usable(self, d)).map(|&d| (self.gap(e.x, e.y, self.get(d).unwrap()), d)).min();
             let Some((_, d)) = best else { return true };
@@ -518,9 +524,10 @@ impl World {
         }
     }
 
-    /// Where `n` more people find work on resource `r` around `t`: what they work on and the open tile beside it to stand on.
-    /// A place nobody has taken is worth a short walk, so a crew closes round an outcrop instead of packing the near side.
-    pub(crate) fn places(&self, t: usize, r: u8, radius: i32, dom: u8, me: u32, n: usize) -> Vec<(usize, usize)> {
+    /// Where `n` more people find work on resource `r` around `t`: what they work on and the place beside it, see `Ent::post`.
+    /// `may` says which are allowed, by resource and open tile beside it. Two fit on a tile, side by side; one to oneself is worth a short walk.
+    /// Nobody stands in a second row: whoever finds no place has to look further away, so the answer can be shorter than `n`.
+    pub(crate) fn places(&self, t: usize, r: u8, radius: i32, dom: u8, me: u32, n: usize, may: impl Fn(usize, usize) -> bool) -> Vec<(usize, u32)> {
         let (cx, cy) = self.map.xy(t);
         let mut spots = vec![];
         for y in (cy - radius).max(0)..=(cy + radius).min(self.map.n - 1) {
@@ -530,51 +537,82 @@ impl World {
                 for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                     if !self.map.inside(x + d.0, y + d.1) { continue }
                     let post = self.map.idx(x + d.0, y + d.1);
-                    if self.map.open(post, dom) { spots.push((((x - cx).pow(2) + (y - cy).pow(2)) * 4 + ((post as u32 ^ me) % 7) as i32, u, post)) }
+                    if self.isles[post] == self.isles[t] && self.map.open(post, dom) && may(u, post) { spots.push((((x - cx).pow(2) + (y - cy).pow(2)) * 4 + ((post as u32 ^ me) % 7) as i32, u, post as u32)) }
                 }
             }
         }
         if spots.is_empty() { return vec![] }
-        let mut taken: Vec<u32> = self.iter().filter(|o| o.id != me && matches!(o.order, Order::Gather { r: s, .. } if s == r)).map(|o| o.post).collect();
-        (0..n).map(|_| {
-            let (_, u, post) = *spots.iter().min_by_key(|s| (s.0 + 24 * (taken.iter().filter(|&&p| p == s.2 as u32).count() as i32).pow(2), s.1, s.2)).unwrap();
-            taken.push(post as u32);
-            (u, post)
+        let mut taken: Vec<u32> = self.iter().filter(|o| o.id != me && o.post != 0 && matches!(o.order, Order::Gather { r: s, .. } if s == r)).map(|o| o.post).collect();
+        let halves = if r == R_FISH { 1 } else { 2 };
+        (0..n).map_while(|_| {
+            let (_, u, place) = spots.iter().filter_map(|s| {
+                let free = |h: u32| !taken.contains(&(s.2 * 2 + h));
+                let h = (0..halves).find(|&h| free(h))?;
+                Some((s.0 + if halves == 2 && !(free(0) && free(1)) { 24 } else { 0 }, s.1, s.2 * 2 + h))
+            }).min()?;
+            taken.push(place);
+            Some((u, place))
         }).collect()
     }
 
     /// Closest gatherable tile of the same resource around `t` with room beside it.
     pub fn find_res(&self, t: usize, r: u8, radius: i32, dom: u8, me: u32) -> Option<usize> {
-        self.places(t, r, radius, dom, me, 1).first().map(|p| p.0)
+        self.places(t, r, radius, dom, me, 1, |_, _| true).first().map(|p| p.0)
+    }
+
+    /// Used up, or every place beside it taken: on to the next, with what he carries.
+    fn move_on(&mut self, e: &mut Ent, t: usize, r: u8) {
+        let fish = r == R_FISH;
+        // Shoals come back somewhere else, so ships wait and range further.
+        if fish && (self.tick + e.id) % 10 != 0 { return }
+        match self.places(t, r, if fish { 30 } else { 12 }, self.dom(e), e.id, 1, |_, _| true).first() {
+            Some(&(u, post)) => { let back = e.worker; e.start(Order::Gather { t: u as u32, r }); (e.worker, e.post) = (back, post) }
+            None if e.carry > 0 => e.returning = true,
+            None if fish => {}
+            None => {
+                if self.map.res[t] == r { self.events.push(Event::Crowded { owner: e.owner, x: e.x, y: e.y }) }
+                e.job = None;
+                e.next()
+            }
+        }
     }
 
     fn gather(&mut self, e: &mut Ent, t: usize, r: u8) {
         if e.carry > 0 && stock_of(e.carry_res) != stock_of(r) { e.returning = true }
         if e.returning && self.haul(e) { return }
         let dom = self.dom(e);
-        if self.map.res[t] != r {
-            // Fishing crews range further, because shoals reappear somewhere else.
-            match self.find_res(t, r, if r == R_FISH { 30 } else { 12 }, dom, e.id) {
-                Some(u) => { let back = e.worker; e.start(Order::Gather { t: u as u32, r }); e.worker = back }
-                None if e.carry > 0 => e.returning = true,
-                None if r == R_FISH => {}
-                None => { e.job = None; e.next() }
-            }
-            return;
-        }
-        if r != R_FISH && !e.posted {
+        if self.map.res[t] != r { return self.move_on(e, t, r) }
+        if !e.posted {
             // Everybody keeps his own place beside the resource until it is built over or used up.
             let (tx, ty) = self.map.xy(t);
-            let beside = |p: u32| p != 0 && { let (x, y) = self.map.xy(p as usize); (x - tx).abs() + (y - ty).abs() == 1 };
-            if !beside(e.post) || !self.map.open(e.post as usize, dom) { e.post = self.places(t, r, 0, dom, e.id, 1).first().map_or(0, |p| p.1 as u32) }
-            if e.post != 0 && self.travel(e, Goal::Tile(e.post as usize), 0, 0) == Trip::Going && e.stuck < 2 { return }
+            let beside = |p: u32| p != 0 && { let (x, y) = self.map.xy(p as usize / 2); (x - tx).abs() + (y - ty).abs() == 1 };
+            let me = e.id;
+            let holds = |w: &World, p: u32| w.iter().any(|o| o.id != me && o.post == p && matches!(o.order, Order::Gather { r: s, .. } if s == r));
+            if !beside(e.post) || !self.map.open(e.post as usize / 2, dom) || (self.tick + e.id) % 8 == 0 && holds(self, e.post) {
+                let Some(&(_, post)) = self.places(t, r, 0, dom, e.id, 1, |_, _| true).first() else { return self.move_on(e, t, r) };
+                e.post = post;
+            }
+            // Side by side along the edge of the seam.
+            let (x, y) = self.map.xy(e.post as usize / 2);
+            let off = if r == R_FISH { 0 } else if e.post & 1 == 0 { -FP / 4 } else { FP / 4 };
+            let (x, y) = (x * FP + FP / 2 + (y - ty).abs() * off, y * FP + FP / 2 + (x - tx).abs() * off);
+            match self.travel(e, Goal::Pt { x, y, gx: x, gy: y }, FP / 10, 0) {
+                Trip::Going => return,
+                Trip::There => {}
+                // No way there: another place, if only on the other side.
+                Trip::Lost => return match self.places(t, r, 12, dom, me, 1, |_, post| post != e.post as usize / 2).first() {
+                    Some(&(u, post)) => { e.start(Order::Gather { t: u as u32, r }); e.post = post }
+                    None => { e.job = None; e.next() }
+                },
+            }
+            e.cramped = holds(self, e.post ^ 1);
             e.posted = true;
             e.wp_until = 0;
         }
         match self.travel(e, Goal::Tile(t), if r == R_FISH { FP } else { TOUCH }, 0) {
             Trip::Going => {}
-            Trip::Lost => match self.find_res(t, r, 12, dom, e.id) {
-                Some(u) if u != t && e.stuck < 5 => e.start(Order::Gather { t: u as u32, r }),
+            Trip::Lost => match self.places(t, r, 12, dom, e.id, 1, |u, _| u != t).first() {
+                Some(&(u, post)) if e.stuck < 5 => { e.start(Order::Gather { t: u as u32, r }); e.post = post }
                 _ => { e.job = None; e.next() }
             },
             Trip::There => {
@@ -648,23 +686,35 @@ impl World {
     }
 
     /// Eats an animal: one's own, or a wild one, which has to be brought down first.
+    /// A free side of an animal for somebody, his own if he has one, counted from 1.
+    fn side(&self, animal: u32, e: &Ent) -> Option<u32> {
+        let taken: Vec<u32> = self.iter().filter(|o| o.id != e.id && o.order == Order::Butcher(animal)).map(|o| o.post).collect();
+        let n = SIDES.len() as u32;
+        (if e.order == Order::Butcher(animal) { Some(e.post) } else { None }).into_iter().chain((0..n).map(|i| (e.id + i) % n + 1)).find(|p| (1..=n).contains(p) && !taken.contains(p))
+    }
+
     fn butcher(&mut self, e: &mut Ent, id: u32) {
         if e.carry > 0 && stock_of(e.carry_res) != FOOD { e.returning = true }
         if e.returning && self.haul(e) { return }
-        let Some(a) = self.get(id).filter(|a| self.edible(e.owner, a)) else {
+        let full = !e.posted && self.get(id).is_some_and(|a| a.carcass() || a.owner != NOBODY) && self.side(id, e).is_none();
+        let Some(a) = self.get(id).filter(|a| !full && self.edible(e.owner, a)) else {
             if (self.tick + e.id) % 10 != 0 { return }
             // Hunters go on with what lies or runs nearby, but pick no fight of their own accord.
             let game = e.carry_res == R_GAME && id != 0;
             // Eat the one already cut into before slaughtering another.
             let next = self.iter()
-                .filter(|a| self.edible(e.owner, a) && (a.owner == NOBODY) == game && (!game || self.sees(e.owner, a) && (a.carcass() || a.kind.beast().unwrap().way == Way::Flees)))
+                .filter(|a| a.id != id && self.side(a.id, e).is_some() && self.edible(e.owner, a) && (a.owner == NOBODY) == game && (!game || self.sees(e.owner, a) && (a.carcass() || a.kind.beast().unwrap().way == Way::Flees)))
                 .map(|a| (dist(a.x - e.x, a.y - e.y) - if a.carcass() { 4 * FP } else { 0 }, a.id))
                 .filter(|a| a.0 < 12 * FP)
                 .min();
             match next {
                 Some((_, a)) => e.start(Order::Butcher(a)),
                 None if e.carry > 0 => e.returning = true,
-                None if game => { e.job = None; e.next() }
+                None if game || full => {
+                    if full { self.events.push(Event::Crowded { owner: e.owner, x: e.x, y: e.y }) }
+                    e.job = None;
+                    e.next()
+                }
                 // Nothing yet: wait for the next delivery.
                 None => {}
             }
@@ -677,8 +727,9 @@ impl World {
             return;
         }
         // Each has a side of his own; a side that is built over does not keep him from it.
-        const SIDES: [(i32, i32); 7] = [(-7, 7), (7, -7), (-10, 0), (0, -10), (10, 2), (2, 10), (-7, -7)];
-        let (ax, ay, side) = (a.x, a.y, SIDES[(e.id % 7) as usize]);
+        let (ax, ay) = (a.x, a.y);
+        if !e.posted { (e.post, e.posted) = (self.side(id, e).unwrap_or(1), true) }
+        let side = SIDES[(e.post as usize - 1) % SIDES.len()];
         let (x, y) = (ax + side.0 * FP / 16, ay + side.1 * FP / 16);
         let goal = if self.map.open(self.map.tile_at(x, y), self.dom(e)) { Goal::Pt { x, y, gx: x, gy: y } } else { Goal::Ent(id) };
         let trip = self.travel(e, goal, if matches!(goal, Goal::Ent(_)) { TOUCH } else { FP / 5 }, 0);

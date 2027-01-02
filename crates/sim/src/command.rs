@@ -409,11 +409,13 @@ impl World {
                 let r = self.map.res[t];
                 let crew: Vec<u32> = units.into_iter().filter(|&i| self.get(i).unwrap().kind == if r == R_FISH { Kind::FishingShip } else { Kind::Villager }).collect();
                 let Some(&first) = crew.first() else { return };
-                let mut places = self.places(t, r, 4, self.dom(self.get(first).unwrap()), first, crew.len());
+                // Those who work there already give up their places, to be handed out again.
+                if !queued { for &id in &crew { self.get_mut(id).unwrap().post = 0 } }
+                let mut places = self.places(t, r, 4, self.dom(self.get(first).unwrap()), first, crew.len(), |_, _| true);
                 places.resize(crew.len(), (t, 0));
                 for (id, (t, post)) in crew.into_iter().zip(places) {
                     self.give(id, Order::Gather { t: t as u32, r }, queued);
-                    if !queued { self.get_mut(id).unwrap().post = post as u32 }
+                    if !queued { self.get_mut(id).unwrap().post = post }
                 }
             }
             Act::Relic(i) => {

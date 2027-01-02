@@ -218,3 +218,25 @@ fn good_books_trade_quietly_and_drains_reach_deeper() {
     // On top of the ore that is there: twice as much, and three times.
     assert_eq!(seam(&["Deep Mining"]) * 3, seam(&["Deep Mining", "Mine Drainage"]) * 2);
 }
+
+#[test]
+fn the_byzantines_have_no_siege_engineers() {
+    assert_eq!(TECHS[sim::data::SIEGE_ENGINEERS].name, "Siege Engineers");
+    assert!(CIVS.iter().find(|c| c.name == "Byzantines").unwrap().missing_tech.contains(&sim::data::SIEGE_ENGINEERS));
+}
+
+#[test]
+fn gold_and_stone_are_learnt_apart() {
+    let gather = |known: &[&str]| derive(0, 3, known.iter().map(|n| tech(n)).collect::<TechSet>(), 0).1.gather;
+    let (none, gold, stone) = (gather(&[]), gather(&["Gold Mining", "Gold Shaft Mining"]), gather(&["Stone Mining", "Stone Shaft Mining"]));
+    assert!(gold[GOLD] > none[GOLD] && gold[STONE] == none[STONE] && stone[STONE] > none[STONE] && stone[GOLD] == none[GOLD]);
+}
+
+#[test]
+fn the_elite_cannon_galleon_needs_chemistry_and_is_stronger() {
+    let t = &TECHS[tech("Elite Cannon Galleon")];
+    assert_eq!(t.req, Some(CHEMISTRY as u8));
+    let ship = |known: TechSet| derive(0, 3, known, 0).0[Kind::CannonGalleon as usize];
+    let (plain, elite) = (ship(TechSet::default()), ship(TechSet::default().with(tech("Elite Cannon Galleon"))));
+    assert!(elite.hp > plain.hp && elite.range > plain.range);
+}

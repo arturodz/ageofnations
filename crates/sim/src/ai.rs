@@ -2,7 +2,7 @@
 //! and acts only through ordinary commands, so it cannot cheat. An optional `Directive` steers its strategy.
 //! It decides by giving every option a score; how clearly it sees the scores is what sets the levels apart.
 //! `plan` holds the strategy and what it knows of the peoples, `town` the economy, `host` the army.
-use crate::{command::*, data::*, forecast::*, host::{Host, DEEDS}, plan::*, ring::Ring, world::*};
+use crate::{purse::SLOW, command::*, data::*, forecast::*, host::{Host, DEEDS}, overseas::Overseas, plan::*, ring::Ring, world::*};
 use Kind::*;
 
 pub struct AiState {
@@ -30,6 +30,8 @@ pub struct AiState {
     pub(crate) levy: Vec<Kind>,
     /// What each resource is worth to us, 1600 being ordinary: see `purse`.
     pub prices: [i32; 4],
+    /// The same over the last few minutes, times `SLOW`, for what pays off slowly.
+    pub usual: [i32; 4],
     /// What we mean to spend in the next minutes.
     pub(crate) need: Cost,
     /// What the soldiers of the last minutes are made of, in parts of 16000.
@@ -49,6 +51,7 @@ pub struct AiState {
     /// Army sighting with the greatest remaining value for each player, and its tick.
     pub(crate) foe: Vec<(i32, u32)>,
     pub(crate) host: Host,
+    pub(crate) sea: Overseas,
     pub(crate) ring: Ring,
     /// When the town bell last changed.
     pub(crate) bell: u32,
@@ -59,7 +62,7 @@ impl AiState {
     pub fn new(level: u8) -> Self {
         AiState {
             level: level.clamp(1, 3), plan: Directive::default(), seen: [0; KINDS], course: Plan::Boom, temper: Temper::Steady, whim: [0; PLANS.len()], taste: [0; 3], lore: vec![], edge: [0; 3], deeds: [0; DEEDS.len()], wet: 0,
-            levy: vec![], prices: [1600; 4], split: [0; 4], full: false, heir: 0, leavers: vec![], bill: [0; 4], need: [0; 4], save: [0; 4], worth: 0, foe: vec![], host: Host::default(), ring: Ring::default(), bell: 0, said: 0,
+            levy: vec![], prices: [1600; 4], usual: [1600 * SLOW; 4], split: [0; 4], full: false, heir: 0, leavers: vec![], bill: [0; 4], need: [0; 4], save: [0; 4], worth: 0, foe: vec![], host: Host::default(), sea: Overseas::default(), ring: Ring::default(), bell: 0, said: 0,
         }
     }
     /// Remaining weight of a sighting, fading over the four-minute recruitment horizon.
@@ -72,8 +75,9 @@ impl AiState {
     pub(crate) fn every(&self) -> u32 { [40, 20, 10][self.level as usize - 1] }
 }
 
-pub(crate) struct Site { pub id: u32, pub kind: Kind, pub x: i32, pub y: i32, pub done: bool, pub queue: usize, pub learns: bool }
-pub(crate) struct Man { pub id: u32, pub x: i32, pub y: i32, pub order: Order }
+pub(crate) struct Site { pub id: u32, pub kind: Kind, pub x: i32, pub y: i32, pub done: bool, pub queue: usize, pub learns: bool, pub land: i16 }
+#[derive(Clone, Copy)]
+pub(crate) struct Man { pub id: u32, pub x: i32, pub y: i32, pub order: Order, pub land: i16 }
 /// A soldier, ours or theirs, as seen this moment.
 #[derive(Clone, Copy)]
 pub(crate) struct Body { pub id: u32, pub kind: Kind, pub owner: u8, pub x: i32, pub y: i32, pub hp: i32, pub target: u32, pub order: Order }
@@ -86,7 +90,7 @@ pub(crate) struct Town {
     pub men: Vec<Man>,
     pub army: Vec<Body>,
     pub boats: Vec<u32>,
-    /// Transports, and the soldiers aboard them.
+    /// Transports that do not carry people to work, and the soldiers aboard any.
     pub ferries: Vec<Body>,
     pub aboard: Vec<Body>,
     pub herd: i32,
@@ -147,6 +151,7 @@ impl World {
         if self.tick < 20 || self.due(ai, 1200) { self.weigh(p, ai) }
         if ai.levy.is_empty() || self.due(ai, 400) { ai.levy = self.draft(p, ai) }
         self.run_town(p, ai, &town);
+        self.voyages(p, ai, &town);
         self.help(p, ai);
         self.reinforce(p, ai, &town);
         self.command_army(p, ai, &town);
@@ -158,19 +163,21 @@ impl World {
         let mut t = Town::default();
         for e in self.iter() {
             if e.owner == p {
-                if e.kind.is_building() { t.sites.push(Site { id: e.id, kind: e.kind, x: e.x, y: e.y, done: e.done, queue: e.prod.len(), learns: e.prod.iter().any(|i| matches!(i, Item::Tech(_))) }) }
-                else if e.kind == Villager { t.villagers += 1; if e.inside == 0 && e.left.is_none() { t.men.push(Man { id: e.id, x: e.x, y: e.y, order: e.order }) } }
+                if e.kind.is_building() { t.sites.push(Site { id: e.id, kind: e.kind, x: e.x, y: e.y, done: e.done, queue: e.prod.len(), learns: e.prod.iter().any(|i| matches!(i, Item::Tech(_))), land: self.land((e.x, e.y)) }) }
+                else if e.kind == Villager { t.villagers += 1; if e.inside == 0 && e.left.is_none() { t.men.push(Man { id: e.id, x: e.x, y: e.y, order: e.order, land: self.land((e.x, e.y)) }) } }
                 else if e.kind == FishingShip { if e.order == Order::Idle { t.boats.push(e.id) } }
                 else if e.kind.is_livestock() { t.herd += 1 }
                 else if e.kind == TradeCart { t.carts.push((e.x, e.y)) }
-                else if e.kind == Transport { t.ferries.push(body(e)) }
+                else if e.kind == Transport { if !ai.sea.sails(e.id) { t.ferries.push(body(e)) } }
                 else if e.kind == King { t.king = Some(e.id) }
                 // Those in a siege tower are still with the army.
                 else if e.inside == 0 || self.get(e.inside).is_some_and(|b| b.kind == SiegeTower) { t.army.push(body(e)) }
                 else if self.get(e.inside).is_some_and(|b| b.kind.is_ship()) { t.aboard.push(body(e)) }
             } else if (e.kind.is_military() || e.kind == Transport) && self.hostile(p, e.owner) && self.sees(p, e) { t.foes.push(body(e)) }
         }
-        let Some(home) = t.sites.iter().find(|s| s.kind == TownCenter && s.done).or(t.sites.first()).map(|s| (s.x, s.y)) else {
+        // Home is where most of the town stands, not whichever town center comes first.
+        let built = |l: i16| t.sites.iter().filter(|s| s.land == l).count();
+        let Some(home) = t.sites.iter().filter(|s| s.kind == TownCenter && s.done).rev().max_by_key(|s| built(s.land)).or(t.sites.first()).map(|s| (s.x, s.y)) else {
             if t.villagers == 0 { self.fall(p) } else if !self.players[me].settled { self.settle(p, &t) }
             return None;
         };
@@ -184,11 +191,13 @@ impl World {
         ai.foe.resize(self.players.len(), (0, 0));
         let mut shown = vec![0; self.players.len()];
         let mut near: Vec<(i32, Body)> = vec![];
+        // Camps across the water are seen to by `voyages`.
+        let ground = self.land(t.home);
         let truce = self.tick < self.truce();
         for e in &t.foes {
             now[e.kind as usize] += 16;
             shown[e.owner as usize] += self.price(e);
-            let d = t.sites.iter().filter(|s| s.kind != Farm && !s.kind.is_wall()).map(|s| dist(s.x - e.x, s.y - e.y)).min().unwrap_or(i32::MAX);
+            let d = t.sites.iter().filter(|s| s.kind != Farm && !s.kind.is_wall() && s.land == ground).map(|s| dist(s.x - e.x, s.y - e.y)).min().unwrap_or(i32::MAX);
             if d < 13 * FP { near.push((d, *e)) }
         }
         near.sort_by_key(|n| (n.0, n.1.id));

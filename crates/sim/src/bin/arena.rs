@@ -3,7 +3,7 @@
 //! Uses all cores, or as many as ARENA_THREADS says.
 //! Every match of the commands below is also written to a file as a line of JSON with `--log FILE`.
 //!   arena balance [rounds] [first] [civ]   every civ (or one) against every other, win rates with standard errors; other maps for each round from `first` on
-//!   arena teams [side] [rounds]  mixed teams of 2 or 3 against each other, win rates of civs and pairs
+//!   arena teams [side] [rounds] [first]  mixed teams of 2 or 3 against each other, win rates of civs and pairs
 //!   arena mix [value]            armies of equal cost against each other, plain and mixed, fought out and foretold
 //!   arena even [value]          each kind of soldier against each other at equal cost, by age, plain and with every upgrade, shooters standing or stepping back
 //!   arena swing [rounds] [side]  how often the side that is ahead goes on to win, by minute and size of the lead
@@ -29,7 +29,7 @@ fn main() {
     match a.first().map(String::as_str) {
         Some("trace") => trace(num(1, 1), MAP_KINDS[num(2, 0) as usize % MAP_KINDS.len()], num(3, 2).clamp(2, 8) as u8, num(4, 200) as u16),
         Some("balance") => balance(num(1, 2), num(2, 0), a.get(3).map_or("", String::as_str)),
-        Some("teams") => teams(num(1, 2).clamp(2, 4) as u8, num(2, 4)),
+        Some("teams") => teams(num(1, 2).clamp(2, 4) as u8, num(2, 4), num(3, 0)),
         Some("swing") => swing(num(1, 1), num(2, 1).clamp(1, 4) as u8),
         Some("levels") => levels(num(1, 4)),
         Some("lands") => lands(num(1, 1), num(2, 4).clamp(2, 8) as usize, a.get(3).map_or("", |s| s)),
@@ -38,7 +38,7 @@ fn main() {
         Some("mix") => mix(num(1, 2000)),
         Some("even") => even(num(1, 1500)),
         Some("bench") => bench(),
-        _ => eprintln!("usage: arena trace [seed] [map] [players] [pop] | balance [rounds] [first] [civ] | teams [side] [rounds] | mix [value] | even [value] | swing [rounds] [side] | levels [rounds] | growth [rounds] | lands [rounds] [players] [names] | modes [rounds] [players] | bench"),
+        _ => eprintln!("usage: arena trace [seed] [map] [players] [pop] | balance [rounds] [first] [civ] | teams [side] [rounds] [first] | mix [value] | even [value] | swing [rounds] [side] | levels [rounds] | growth [rounds] | lands [rounds] [players] [names] | modes [rounds] [players] | bench"),
     }
 }
 
@@ -189,14 +189,17 @@ fn rate(v: &[f64]) -> (f64, f64) {
     (m * 100.0, (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (n - 1.0).max(1.0) / n).sqrt() * 100.0)
 }
 
-/// Every people against every other, each pair twice on the same map with the seats swapped.
+/// The maps peoples are balanced on: an open one, one behind trees with three ways in, a walled one, and one where ships rule.
+const BALANCE: [MapKind; 4] = [MapKind::Arabia, MapKind::Hideout, MapKind::Arena, MapKind::Islands];
+
+/// Every people against every other, each pair twice on the same map with the seats swapped. Every round has all of `BALANCE` in it.
 fn balance(rounds: u64, first: u64, only: &str) {
     let n = CIVS.len();
     let mut jobs = vec![];
     for r in first..first + rounds { for a in 0..n { for b in 0..a { if only.is_empty() || [a, b].iter().any(|&c| CIVS[c].name == only) { for flip in [false, true] { jobs.push((a, b, r, flip)) } } } } }
     let results = play_all(&jobs, |&(a, b, r, flip)| {
         let seats = if flip { [(b as u8, 0), (a as u8, 1)] } else { [(a as u8, 0), (b as u8, 1)] };
-        let m = play(&setup(RANKED[r as usize % 3], 1000 + r * 9973 + (a * n + b) as u64, 200, &seats), 20 * 60 * 50);
+        let m = play(&setup(BALANCE[(r as usize + a + b) % 4], 1000 + r * 9973 + (a * n + b) as u64, 200, &seats), 20 * 60 * 60);
         (m.share(flip as u8), m.tick, m.over.is_none())
     });
     let mut wins = vec![vec![vec![]; n]; n];
@@ -212,9 +215,9 @@ fn balance(rounds: u64, first: u64, only: &str) {
 }
 
 /// `side` against `side`, a different mix of peoples every time, each twice with the seats swapped.
-fn teams(side: u8, rounds: u64) {
+fn teams(side: u8, rounds: u64, first: u64) {
     let n = CIVS.len() as u64;
-    let jobs: Vec<(u64, bool)> = (0..rounds * n).flat_map(|r| [(r, false), (r, true)]).collect();
+    let jobs: Vec<(u64, bool)> = (first * n..(first + rounds) * n).flat_map(|r| [(r, false), (r, true)]).collect();
     let lineup = |r: u64| -> Vec<u8> {
         // Dealt like cards, so that no people meets itself while there are enough of them.
         let mut deck: Vec<u8> = (0..n as u8).collect();
@@ -224,7 +227,7 @@ fn teams(side: u8, rounds: u64) {
     };
     let results = play_all(&jobs, |&(r, flip)| {
         let seats: Vec<(u8, u8)> = lineup(r).into_iter().enumerate().map(|(i, c)| (c, (i as u8 % 2) ^ flip as u8)).collect();
-        let m = play(&setup(RANKED[r as usize % 3], 5000 + r, 200, &seats), 20 * 60 * 60);
+        let m = play(&setup(BALANCE[r as usize % 4], 5000 + r, 200, &seats), 20 * 60 * 60);
         (m.share(flip as u8), m.tick)
     });
     let mut own = vec![vec![]; n as usize];

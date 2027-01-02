@@ -57,7 +57,10 @@ fn generate(only: &[String]) {
                 let before = fs::metadata(&path).and_then(|m| m.modified()).ok();
                 let task = format!("Use the built-in image_gen tool exactly once, then copy the generated file to ./{}.png (overwriting is fine). Do not write code, do not post-process, do nothing else. Image prompt: {}", art.name, art.prompt);
                 let out = Command::new("codex")
-                    .args(["exec", "--ephemeral", "--skip-git-repo-check", "-s", "workspace-write", "-C", RAW, &task])
+                    .args(["exec", "--ephemeral", "--skip-git-repo-check", "-s", "workspace-write", "-C", RAW])
+                    // Icons look alike because all are painted after the same sheet.
+                    .args(if art.name.starts_with("techs") { &["-i", "icons2.png"][..] } else { &[] })
+                    .args(["--", &task])
                     .stdin(std::process::Stdio::null())
                     .output()
                     .expect("codex CLI not found; install it and run `codex login`");

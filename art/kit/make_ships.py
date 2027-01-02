@@ -69,7 +69,7 @@ def fit():
         txt.append(f"{name} {d} {ppu*2**.5:.2f} {CW/2-J['mid'][d][0]*ppu-x0:.1f} {CH/2+J['mid'][d][1]*ppu-y0:.1f}"); print(name,d,f'match {v:.3f} scale {k:.2f}','' if v>.86 else '  <-- POOR')
     f=f'{OUT}/ships.txt'; old=[l for l in open(f).read().split('\n') if l and l.split()[0]!=name] if os.path.exists(f) else []; open(f,'w').write('\n'.join(sorted(old+txt))+'\n')
 def look():                                  # game size, with the shadow its heights throw and the drowned part of the hull tinted
-    w,h=300,270; g=np.asarray(Image.open(f'{H}/../../assets/t_water.png').convert('RGB').resize((600,600))).astype(float)*.55+22; C=np.tile(g,(2,3,1))[:h*2,:w*4].copy()
+    w,h=300,350; g=np.asarray(Image.open(f'{H}/../../assets/t_water.png').convert('RGB').resize((600,600))).astype(float)*.55+22; C=np.tile(g,(2,3,1))[:h*2,:w*4].copy()
     for l in open(f'{OUT}/ships.txt'):
         n,d,t,ax,ay=l.split(); d=int(d)
         if n!=name: continue

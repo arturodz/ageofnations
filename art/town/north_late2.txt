@@ -1,0 +1,4 @@
+north_barracks3 3 149.22 228.9 416.4 418.0 208.0
+north_archery_range3 3 174.17 264.3 342.8 418.0 206.0
+north_stable3 3 162.27 244.0 407.1 418.0 206.0
+north_siege_workshop3 3 174.17 261.9 352.2 418.0 206.0

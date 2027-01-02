@@ -211,9 +211,10 @@ impl World {
         let fleet: i32 = warships().map(|k| self.count(p, k)).sum();
         let gun = warships().filter(|&k| gunship(k) && pl.stats[k as usize].age <= pl.age && self.count(p, k) * 3 < fleet).filter_map(|k| Some((self.broadside(p, k)?.0, k))).max_by_key(|g| g.0);
         if let Some((_, k)) = gun { return k }
+        if let Some(k) = self.burster(p) { return k }
         let foe: Vec<Squad> = warships().map(|k| Squad { s: &BASE[k as usize], n: ai.seen[k as usize] * 100 / 16 + if k == Galley { 100 } else { 0 } }).filter(|q| q.n > 0).collect();
         let cost = worth(&foe);
-        warships().filter(|&k| k != DemoShip && !gunship(k) && civ_has(pl.civ, k) && pl.stats[k as usize].age <= pl.age)
+        warships().filter(|&k| !BASE[k as usize].once && !gunship(k) && civ_has(pl.civ, k) && pl.stats[k as usize].age <= pl.age)
             .max_by_key(|&k| margin([&[Squad { s: &pl.stats[k as usize], n: cost * 100 / value(&pl.stats[k as usize].cost).max(1) }], &foe], [100; 2])).unwrap_or(Galley)
     }
 
@@ -221,30 +222,39 @@ impl World {
     pub(crate) fn gain(&self, p: u8, ai: &AiState, i: usize, on: &[i32; 4]) -> i32 {
         let (pl, t) = (&self.players[p as usize], &TECHS[i]);
         let hands: i32 = on.iter().sum();
+        // What it brings comes in over minutes, so at the prices of this part of the match and not those of the moment.
+        let at = |r: usize, n: i32| (n as i64 * ai.usual[r] as i64 / (1600 * crate::purse::SLOW) as i64) as i32;
+        let work: i32 = (0..4).map(|r| at(r, on[r])).sum();
         let count = |k: Kind| self.count(p, k);
         let mut sum = 0;
         let mut fights = false;
         for &(who, what, n) in t.fx {
             sum += match (who, what) {
                 // A villager brings in about 200 in that time.
-                (_, What::GatherPct(r)) => on[r] * 2 * n,
-                (_, What::CarryPct) => hands * n / 2,
-                (Who::Kind(Villager), What::SpeedPct) => hands * n / 2,
-                (_, What::FarmPct) => count(Farm) * 2 * n,
-                (_, What::FarmFood) => count(Farm) * n / 5,
-                (_, What::FarmFoodPct | What::FarmCarry) => count(Farm) * n / 3,
-                (_, What::Seam) => on[GOLD] * n / 2,
+                (_, What::GatherPct(r)) => at(r, on[r] * 2 * n),
+                (_, What::CarryPct) => work * n / 2,
+                (Who::Kind(Villager), What::SpeedPct) => work * n / 2,
+                (_, What::FarmPct) => at(FOOD, count(Farm) * 2 * n),
+                (_, What::FarmFood) => at(WOOD, count(Farm) * n / 5),
+                // A field that lasts saves the wood for the next one.
+                (_, What::FarmFoodPct) => at(WOOD, count(Farm) * n / 3),
+                (_, What::FarmCarry) => at(FOOD, count(Farm) * n / 3),
+                (_, What::Seam) => at(GOLD, on[GOLD] * n / 2),
                 (_, What::TechPct(_)) => -n * 8,
-                (_, What::TradePct) => count(TradeCart) * n * 4,
-                (_, What::FishPct) => count(FishingShip) * 3 * n,
+                (_, What::TradePct) => at(GOLD, count(TradeCart) * n * 4),
+                (_, What::FishPct) => at(FOOD, count(FishingShip) * 3 * n),
                 (_, What::BuildPct) => hands * n / 8,
                 // Room for five is half a ship for every one that is wanted.
                 (_, What::Hold) => ai.host.berths as i32 * n,
                 (_, What::Loot) => ai.worth / 10 * n / 5,
                 (_, What::HomeHp | What::HomeAtk) => ai.worth * n / 200,
                 (_, What::HomeVill) => hands,
+                // A last blow for each of ours who falls at home is about one more in eight.
+                (_, What::Parting) => ai.worth * n / 1600,
+                (_, What::Ambush) => ai.worth * n / 150,
+                (_, What::Ransom) => n * 2,
                 (Who::Kind(Villager), What::Hp | What::ArmorM | What::ArmorP | What::Bonus(_)) => hands * 3,
-                (_, What::Herd) => count(Pasture) * n * 20,
+                (_, What::Herd) => at(FOOD, count(Pasture) * n * 20),
                 (_, What::Fee) => -n * 15,
                 (_, What::Toll) => -n * 8 * self.allies(p).count() as i32,
                 // Their monks as far as we have seen them, and ours.
@@ -253,9 +263,9 @@ impl World {
                 (_, What::Rested | What::Pious | What::Atone | What::Redeem) => count(Monk) * 50,
                 (_, What::Mend) => ai.worth / 40,
                 // A herd feeds about two villagers a pasture.
-                (_, What::Meat) => count(Pasture) * n * 4,
-                (_, What::Fat) => count(Pasture) * n * 6,
-                (_, What::Hides) => count(Pasture) * n * 6,
+                (_, What::Meat) => at(FOOD, count(Pasture) * n * 4),
+                (_, What::Fat) => at(FOOD, count(Pasture) * n * 6),
+                (_, What::Hides) => at(GOLD, count(Pasture) * n * 6),
                 (_, What::Legion) => count(Embassy) * n * 20,
                 (_, What::Joint) => ai.worth * n / 400,
                 // About half of what the hosts know will be wanted some day.
@@ -265,38 +275,47 @@ impl World {
                 (_, What::Abroad) => (pl.eco.home_hp + pl.eco.home_atk) * ai.worth / 400,
                 (_, What::Claim) => n * 10 + (pl.eco.home_hp + pl.eco.home_atk) * ai.worth * n / 1000,
                 // As much as there are hills in the land we know.
-                (_, What::Uphill) => {
+                (_, What::Uphill | What::Terrace) => {
                     let known: Vec<usize> = (0..self.map.res.len()).step_by(7).filter(|&t| self.vis[pl.team as usize][t] > 0).collect();
-                    ai.worth / 4 * known.iter().filter(|&&t| self.map.high(t) >= crate::combat::HILL).count() as i32 / known.len().max(1) as i32
+                    (if what == What::Uphill { ai.worth / 4 } else { at(WOOD, count(Farm) * n / 3) }) * known.iter().filter(|&&t| self.map.high(t) >= crate::combat::HILL).count() as i32 / known.len().max(1) as i32
                 }
                 (_, What::Steady) => n * 2,
-                (_, What::Drain) => (on[GOLD] + on[STONE]) * 30 * n,
+                (_, What::Drain) => (at(GOLD, on[GOLD]) + at(STONE, on[STONE])) * 30 * n,
                 (_, What::Spy) => ai.worth / 8,
                 // Sight is worth something, but no more walls.
                 (Who::Class(class::BLD), What::Los) => 30 + count(Tower) * 15,
                 (Who::Class(class::BLD), What::ArmorM | What::ArmorP) => (count(Castle) + count(TownCenter)) * 20 + count(Tower) * 10,
-                (Who::Kind(k), _) if k.is_building() => count(k) * 40,
+                // A palisade is soon put up again, a tower is not.
+                (Who::Kind(k), _) if k.is_building() => count(k) * (value(&pl.stats[k as usize].cost) / 4).min(40),
                 (Who::Class(c), _) if c == class::BLD => (count(Castle) + count(TownCenter)) * 60 + count(Tower) * 30,
                 (Who::Kind(k), What::Opens) if k.is_ship() => self.broadside(p, k).map_or(0, |s| s.0 / 2),
                 (Who::Kind(k), _) if k.is_ship() => count(k) * 25,
                 (Who::Class(c), _) if c == class::SHIP => warships().map(count).sum::<i32>() * 40,
                 (Who::Kind(Monk), _) => count(Monk) * 40,
-                (Who::Kind(_) | Who::Class(_), _) => { fights = true; 0 }
+                (Who::Kind(_) | Who::Class(_) | Who::From(_), _) => { fights = true; 0 }
                 _ => 0,
             };
         }
-        if i == DEEP_MINING { sum += on[GOLD] * 60 }
+        if i == DEEP_MINING { sum += at(GOLD, on[GOLD] * 60) }
         if !fights { return sum }
         // Cheaper and quicker soldiers: what is saved on as many as we have now, and time at a fifth of its share of the price.
         let fresh = derive_among(pl.civ, &pl.allies, pl.age, pl.done.with(i), pl.boost).0;
         sum += soldiers(pl.civ, pl.age).map(|k| {
             let (a, b) = (&pl.stats[k as usize], &fresh[k as usize]);
-            count(k) * (value(&a.cost) - value(&b.cost) + value(&a.cost) * (a.time - b.time) / a.time.max(1) / 5)
+            let cost = |s: &Stats| (0..4).map(|r| at(r, s.cost[r])).sum::<i32>();
+            let plunder = cost(a) * (b.loot - a.loot) / 100 * pl.eco.loot / 50;
+            count(k) * (cost(a) - cost(b) + cost(a) * (a.time - b.time) / a.time.max(1) / 5 + plunder)
         }).sum::<i32>();
         // Soldiers: the same trial with and without it, and what the difference would cost in more soldiers.
         let better = fresh;
         let kinds: Vec<(Kind, i32)> = soldiers(pl.civ, pl.age).map(|k| (k, count(k) * 100 + ai.levy.iter().filter(|l| **l == k).count() as i32 * 300)).filter(|k| k.1 > 0).collect();
-        let army = |s: &'_ [Stats; KINDS], more: i32| kinds.iter().map(|&(k, n)| Squad { s: &s[k as usize], n: n * more / 100 }).map(|q| (*q.s, q.n)).collect::<Vec<_>>();
+        // About half the fights are on our own ground, and half the time a soldier stands.
+        let usual = |mut s: Stats| {
+            for i in 0..2 { s.armor[i] += (s.home[i + 2] + s.still[i + 1] + 1) / 2 }
+            (s.hp, s.atk) = (s.hp + s.hp * s.home[0] / 200, s.atk + (s.home[1] + 1) / 2);
+            s
+        };
+        let army = |s: &[Stats; KINDS], more: i32| kinds.iter().map(|&(k, n)| (usual(s[k as usize]), n * more / 100)).collect::<Vec<_>>();
         let test = |v: Vec<(Stats, i32)>| margin([&v.iter().map(|(s, n)| Squad { s, n: *n }).collect::<Vec<_>>(), &self.expected(ai, pl.age, kinds.iter().map(|&(k, n)| value(&pl.stats[k as usize].cost) * n / 100).sum())], [100; 2]);
         let now = test(army(&pl.stats, 100));
         let (tech, men) = (test(army(&better, 100)) - now, (test(army(&pl.stats, 120)) - now).max(20));
@@ -309,7 +328,8 @@ impl World {
         }).max().unwrap_or(0);
         let tech = tech + opened.max(0);
         // It serves those who come after as well.
-        sum + tech.max(0) * own / 5 / men * 2
+        let price: i32 = kinds.iter().map(|&(k, n)| (0..4).map(|r| at(r, pl.stats[k as usize].cost[r])).sum::<i32>() * n / 100).sum();
+        sum + tech.max(0) * price / 5 / men * 2
     }
 }
 

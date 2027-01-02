@@ -5,9 +5,12 @@ use Kind::*;
 impl World {
     pub(crate) fn run_town(&mut self, p: u8, ai: &mut AiState, t: &Town) {
         let me = p as usize;
+        // Whoever works across the water or is on the way there has no part in what is done at home.
+        let ground = self.land(t.home);
+        let here: Vec<Man> = t.men.iter().copied().filter(|m| m.land == ground && !ai.sea.takes(m.id)).collect();
         let level = ai.level as usize - 1;
         let (age, limit) = (self.players[me].age, if self.exile(p) { self.players[me].eco.refuge } else { self.pop_limit });
-        let (sites, men, home, n_vil) = (&t.sites, &t.men, t.home, t.villagers);
+        let (sites, men, home, n_vil) = (&t.sites, &here, t.home, t.villagers);
         let manner = ai.course.manner();
         let calm = t.threat.is_empty();
 
@@ -71,6 +74,8 @@ impl World {
                 _ => {}
             }
         }
+        for m in t.men.iter().filter(|m| m.land != ground) { if let Order::Gather { r, .. } = m.order { on[stock_of(r)] += 1 } }
+        self.work_abroad(p, ai, t, &mut on, expand && calm);
         // What comes first: villagers, the next age, a town center or castle, and the technology we save for.
         let young = if n_vil < goal && !pressed { (t.has(TownCenter) * 7).min(goal - n_vil) } else { 0 };
         let soon = if n_vil >= ready * 6 / 10 { up_cost } else { none };
@@ -106,7 +111,8 @@ impl World {
             let at = self.map.tile_at(m.x, m.y);
             let base = self.map.tile_at(home.0, home.1);
             let team = self.players[me].team;
-            let find = |w: &World, from: usize, k: u8, rad: i32| w.find_res(from, k, rad, team, m.id).filter(|&t| w.vis[team as usize][t] > 0);
+            let free = self.within(at, team);
+            let find = |w: &World, from: usize, k: u8, rad: i32| w.places(from, k, rad, team, m.id, 1, |t, post| w.vis[team as usize][t] > 0 && free[post]).first().map(|p| p.0);
             let act = loop {
                 let total: i32 = pick.iter().sum();
                 if total == 0 { break None }
@@ -175,7 +181,7 @@ impl World {
             if let Some(at) = far { if sites.iter().filter(|s| s.kind == camp && !s.done).count() == 0 { wish.push((camp, at, 2)) } }
         }
         if t.any(Mill) == 0 && self.tick > 2400 { wish.push((Mill, home, 1)) }
-        let outpost = |k: Kind| sites.iter().find(|s| s.kind == k).map_or(home, |s| (s.x, s.y));
+        let outpost = |k: Kind| sites.iter().find(|s| s.kind == k && s.land == ground).map_or(home, |s| (s.x, s.y));
         let farms = t.any(Farm);
         // Hands that find nothing left to cut or mine go to the fields.
         let total = want[FOOD] + pick[WOOD] + pick[GOLD] + pick[STONE];
@@ -194,10 +200,11 @@ impl World {
             let towers = manner.towers + if ai.plan.defend { 2 } else { 0 };
             // Whichever tower or small castle shoots most for its price.
             let stats = &self.players[me].stats;
-            let fire = |k: Kind| { let s = &stats[k as usize]; s.atk * s.arrows * 1000 / s.reload.max(1) * 100 / value(&s.cost) };
+            let fire = |k: Kind| { let s = &stats[k as usize]; s.atk * s.arrows * 1000 / s.reload.max(1) * 100 / ai.feels(&s.cost).max(1) };
             let best = [Tower, BombardTower, Stronghold].into_iter().filter(|&k| civ_has(self.players[me].civ, k) && !self.early(p, k)).max_by_key(|&k| fire(k)).unwrap_or(Tower);
             let have = t.any(Tower) + t.any(BombardTower) + t.any(Stronghold);
             if n_vil > 32 && have < towers * age as i32 { wish.push((best, outpost(if have % 2 == 0 { MiningCamp } else { LumberCamp }), 2)) }
+            if calm { wish.extend(self.unguarded(p, t, best).into_iter().map(|at| (best, at, 2))) }
         }
         if expand && age < 2 { wish.push((TownCenter, home, 4)) }
         if age >= 2 {
@@ -219,17 +226,24 @@ impl World {
         if age == 3 && calm && t.any(Wonder) == 0 && self.lead(p) >= 90 { wish.insert(0, (Wonder, home, n_vil as usize / 4)) }
         // More production when there is more to spend than it can use.
         if age >= 1 && ai.full && pop < limit * 9 / 10 { for k in yards.iter().take(2) { if *k != Castle && t.any(*k) < [1, 2, 5, 9][age as usize] { wish.push((*k, home, 2)) } } }
+        // Where there is no room at home, those who live across the water build there.
+        let mut abroad: Vec<&Man> = t.men.iter().filter(|m| m.land != ground && !ai.sea.takes(m.id)).collect();
+        abroad.sort_by_key(|m| (m.land, m.id));
+        abroad.dedup_by_key(|m| m.land);
         let mut placed = 0;
         for (k, at, hands) in wish {
             if placed >= 2 || pending + placed >= 3 + n_vil / 10 || builders > n_vil / 3 { break }
             if self.early(p, k) { continue }
             let cost = self.players[me].stats[k as usize].cost;
             if !(if matches!(k, House | Farm | LumberCamp | MiningCamp | Mill) || k == TownCenter && !saving { (0..4).all(|r| self.players[me].res[r] >= cost[r]) } else { spare(self, &cost, &none) }) { continue }
-            let Some((x, y)) = self.find_site(p, k, at, &ai.ring) else { continue };
+            let camp = matches!(k, Farm | LumberCamp | MiningCamp | Mill);
+            let over = self.land(at);
+            let site = if over == ground { self.find_site(p, k, at, home, &ai.ring).map(|s| (ground, s)) } else { None };
+            let Some((land, (x, y))) = site.or_else(|| abroad.iter().filter(|m| if over == ground { !camp } else { m.land == over }).find_map(|m| Some((m.land, self.find_site(p, k, if over == ground { (m.x, m.y) } else { at }, (m.x, m.y), &ai.ring)?)))) else { continue };
             let (cx, cy) = (x * FP, y * FP);
             // A camp that ends up away from its resource would only call for another one.
             if matches!(k, LumberCamp | MiningCamp) && dist(cx + FP - at.0, cy + FP - at.1) > 6 * FP { continue }
-            let mut near: Vec<(i32, u32)> = men.iter().filter(|m| !matches!(m.order, Order::Build(_))).map(|m| (dist(m.x - cx, m.y - cy), m.id)).collect();
+            let mut near: Vec<(i32, u32)> = if land == ground { men } else { &t.men }.iter().filter(|m| m.land == land && !ai.sea.takes(m.id) && !matches!(m.order, Order::Build(_))).map(|m| (dist(m.x - cx, m.y - cy), m.id)).collect();
             near.sort_unstable();
             let ids: Vec<u32> = near.iter().take(hands).map(|n| n.1).collect();
             if ids.is_empty() { break }
@@ -238,8 +252,8 @@ impl World {
         }
         // Someone must finish abandoned sites and mend what was damaged.
         if self.tick % 60 < 10 {
-            if let Some(s) = sites.iter().filter(|s| s.done || !s.kind.is_wall()).find(|s| if s.done { calm && self.get(s.id).is_some_and(|b| b.hp < self.stat(b).hp * 3 / 4) } else { !men.iter().any(|m| m.order == Order::Build(s.id)) }) {
-                if let Some((_, id)) = men.iter().filter(|m| !matches!(m.order, Order::Build(_))).map(|m| (dist(m.x - s.x, m.y - s.y), m.id)).min() {
+            if let Some(s) = sites.iter().filter(|s| s.done || !s.kind.is_wall()).find(|s| if s.done { calm && self.get(s.id).is_some_and(|b| b.hp < self.stat(b).hp * 3 / 4) } else { !t.men.iter().any(|m| m.order == Order::Build(s.id)) } && t.men.iter().any(|m| m.land == s.land)) {
+                if let Some((_, id)) = t.men.iter().filter(|m| m.land == s.land && !ai.sea.takes(m.id) && !matches!(m.order, Order::Build(_))).map(|m| (dist(m.x - s.x, m.y - s.y), m.id)).min() {
                     self.run(p, Command::Order { ids: vec![id], act: Act::Target(s.id), queued: false });
                 }
             }
@@ -282,7 +296,7 @@ impl World {
         let carts = if ai.course == Plan::Trade { n_vil / 5 } else { n_vil / 10 };
         if age >= 1 && calm && self.due(ai, 200) && (t.carts.len() as i32) < carts {
             let price = self.players[me].stats[TradeCart as usize].cost;
-            let from = sites.iter().find(|s| s.kind == Market && s.done && s.queue < 2 && self.get(s.id).is_some_and(|m| self.traffic(p, m, Market) > value(&price) * 2));
+            let from = sites.iter().find(|s| s.kind == Market && s.done && s.queue < 2 && self.get(s.id).is_some_and(|m| self.traffic(p, m, Market) * ai.prices[GOLD] / 1600 > ai.feels(&price) * 2));
             if let Some(m) = from.filter(|_| spare(self, &price, &none)) { self.run(p, Command::Train { at: m.id, kind: TradeCart, n: 1 }) }
         }
         let held = std::array::from_fn(|r| save[r] + if r == FOOD { brood } else { 0 });
@@ -316,6 +330,8 @@ impl World {
                     if t.boats.is_empty() && boats < if ai.course == Plan::Naval { 8 } else { 5 } { Some((FishingShip, 1)) }
                     // An army that has to cross comes in time with what escorts it.
                     else if seats < ai.host.berths && carry <= fleet + 2 { Some((Transport, 1)) }
+                    // So do those who go to work elsewhere.
+                    else if ai.sea.wants && s.queue == 0 { Some((Transport, 1)) }
                     // More water holds more fish.
                     else if t.boats.is_empty() && boats < ai.wet / 5 { Some((FishingShip, 1)) }
                     else if age >= 1 && fleet < manner.fleet * age as i32 + ai.wet / 10 * age as i32 / 2 + ships / 12 + ai.plan.navy as i32 / 8 { Some((self.warship(p, ai), 1)) }
@@ -343,14 +359,15 @@ impl World {
         if (0..4).any(|r| pl.res[r] < pl.stats[TownCenter as usize].cost[r]) { return self.fall(p) }
         let n = t.men.len().max(1) as i32;
         let at = t.men.iter().fold((0, 0), |a, m| (a.0 + m.x / n, a.1 + m.y / n));
-        let Some((x, y)) = self.find_site(p, TownCenter, at, &Ring::default()) else { return };
+        let Some((x, y)) = self.find_site(p, TownCenter, at, at, &Ring::default()) else { return };
         self.run(p, Command::Place { ids: t.men.iter().map(|m| m.id).collect(), kind: TownCenter, x, y, queued: false });
     }
 
-    /// Nearest valid spot around a point that leaves a lane free on every side, however far out if the town is full.
-    fn find_site(&self, p: u8, k: Kind, at: (i32, i32), ring: &Ring) -> Option<(i32, i32)> {
+    /// Nearest valid spot around a point, for somebody who stands at `from`, that leaves a lane free on every side, however far out if the town is full.
+    pub(crate) fn find_site(&self, p: u8, k: Kind, at: (i32, i32), from: (i32, i32), ring: &Ring) -> Option<(i32, i32)> {
         let size = BASE[k as usize].size;
         let (cx, cy) = (at.0 / FP - size / 2, at.1 / FP - size / 2);
+        let (land, free) = (self.land(from), if k == Dock { vec![] } else { self.roam(p, from) });
         let clear = |x: i32, y: i32| (y - 1..=y + size).all(|ty| (x - 1..=x + size).all(|tx| {
             if !self.map.inside(tx, ty) { return false }
             let t = self.map.idx(tx, ty);
@@ -364,15 +381,12 @@ impl World {
         // Of two spots equally near, the one towards the middle of the map, or towns in one half would be laid out better than in the other.
         let (sx, sy) = (if cx * 2 < self.map.n { -1 } else { 1 }, if cy * 2 < self.map.n { -1 } else { 1 });
         let mut best: Option<(i32, i32, i32)> = None;
-        let mut free = vec![];
         for r in start..match k { Dock => 45, Farm | LumberCamp | MiningCamp => 24, _ => self.map.n } {
-            // Near the town every spot can be reached; further out there may be water or a mountain between.
-            if r == 24 && k != Dock { free = self.roam(p, at) }
             for i in 0..r * 8 {
                 let (side, o) = (i / (r * 2), i % (r * 2) - r);
                 let (dx, dy) = match side { 0 => (o, -r), 1 => (r, o), 2 => (-o, r), _ => (-r, -o) };
                 let (x, y) = (cx + dx * sx, cy + dy * sy);
-                if (if k == Dock { afloat(x, y) } else { clear(x, y) }) && self.can_place(p, k, x, y) && (free.is_empty() || free[self.map.idx(x, y)]) {
+                if (if k == Dock { afloat(x, y) } else { clear(x, y) }) && self.can_place(p, k, x, y) && (if k == Dock { self.land((x * FP + FP * 3 / 2, y * FP + FP * 3 / 2)) == land } else { free[self.map.idx(x, y)] }) {
                     let d = dx * dx + dy * dy;
                     if best.is_none_or(|b| d < b.0) { best = Some((d, x, y)) }
                 }
@@ -381,6 +395,9 @@ impl World {
         }
         None
     }
+
+    /// Every tile somebody at `at` can walk to.
+    pub(crate) fn within(&mut self, at: usize, team: u8) -> Vec<bool> { self.nav.known(&self.map, at, team).clone() }
 
     /// Whether somebody sees to our food, or has nothing to do.
     fn feeds(&self, m: &Man) -> bool { matches!(m.order, Order::Idle | Order::Farm(_) | Order::Butcher(_) | Order::Gather { r: R_BERRY, .. }) }
@@ -439,10 +456,10 @@ mod tests {
             w.map.res[t] = if (4..30).contains(&d) && y != tc.1 / FP { R_ROCK } else { R_NONE };
         }
         let ring = Ring::default();
-        let site = w.find_site(0, House, tc, &ring).expect("there is room beyond the rock");
+        let site = w.find_site(0, House, tc, tc, &ring).expect("there is room beyond the rock");
         assert!((site.0 - tc.0 / FP).abs().max((site.1 - tc.1 / FP).abs()) >= 28, "{site:?}");
-        assert_eq!(w.find_site(0, Farm, tc, &ring), None);
+        assert_eq!(w.find_site(0, Farm, tc, tc, &ring), None);
         for t in 0..w.map.res.len() { if w.map.xy(t).1 == tc.1 / FP && (w.map.xy(t).0 - tc.0 / FP).abs() == 10 { w.map.res[t] = R_ROCK } }
-        assert_eq!(w.find_site(0, House, tc, &ring), None);
+        assert_eq!(w.find_site(0, House, tc, tc, &ring), None);
     }
 }

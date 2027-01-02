@@ -30,6 +30,84 @@ fn items(name: &str, cols: usize, rows: usize, intro: &str, list: &[(&str, u32, 
     }
 }
 
+/// A painting for every technology, but for the steps in a unit's line: those show the unit (a painting without a name was made before its unit had a look). A new technology gets a sheet of its own at the end.
+const TECHS: &[&[(&str, &str)]] = &[
+    &[
+        ("Feudal Age", "round wooden shield with an iron boss and iron rim, one spear behind it"), ("Castle Age", "steel heater shield with a grey stone castle tower on a dark blue field"), ("Imperial Age", "large ornate golden shield crowned with a jewelled golden crown, red velvet field"),
+        ("Wheelbarrow", "wooden wheelbarrow heaped with grain"), ("Hand Cart", "two-wheeled wooden hand cart with long shafts, loaded high with sacks and baskets"), ("Loom", "wooden weaving shuttle lying across a thick spool of cream wool thread"),
+        ("Village Watch", "farmer's pitchfork crossed with a wooden club"), ("Town Watch", "lit iron lantern hanging from a short wooden post"), ("Town Patrol", "watchman's curved signal horn with brass bands and a leather strap"),
+        ("Double-Bit Axe", "felling axe with two broad steel blades, one to each side"), ("Bow Saw", "bow saw with a curved wooden frame and a thin toothed blade"), ("Two-Man Saw", "very long broad toothed saw with an upright handle at each end, cutting into a thick log"),
+        ("Horse Collar", "padded brown leather horse collar with brass fittings"), ("Heavy Plow", "heavy wooden plough with a big iron share and one wheel"), ("Crop Rotation", "round wicker basket holding wheat ears, turnips and green bean pods"),
+        ("Gold Mining", "pickaxe leaning on a heap of glittering gold ore"), ("Gold Shaft Mining", "wooden bucket full of gold nuggets hanging by a rope from a timber windlass"), ("Deep Mining", "timber-framed dark mine entrance in rock with a ladder going down"),
+        ("Stone Mining", "iron sledgehammer and two iron wedges on a rough grey stone block"), ("Stone Shaft Mining", "timber tripod hoist lifting a squared grey stone block on a rope"), ("Mine Drainage", "wooden hand pump with an iron lever pouring clear water into a tub"),
+        ("Builders' Guild", "carpenter's hammer crossed with a wood chisel over a wooden folding square"), ("Masonry", "mason's trowel lying on a cut stone block with mortar"), ("Architecture", "pointed stone arch held by a wooden centring frame"),
+    ],
+    &[
+        ("Forging", "glowing red sword blade lying on an anvil"), ("Iron Casting", "clay crucible held in tongs, pouring bright molten iron"), ("Blast Furnace", "tall brick furnace with fire roaring in its mouth"),
+        ("Fletching", "three grey goose feathers tied beside one fletched arrow"), ("Bodkin Arrow", "large narrow square steel bodkin arrowhead on a shaft, close up"), ("Bracer", "laced brown leather archer's arm guard"),
+        ("Scale Mail", "sleeveless body armour of overlapping iron scales"), ("Chain Mail", "long-sleeved shirt of iron chain mail"), ("Plate Mail", "polished steel breastplate with shoulder plates"),
+        ("Scale Barding", "horse head and neck facing left covered in iron scale armour"), ("Chain Barding", "horse head and neck facing right covered in a hood of chain mail"), ("Plate Barding", "polished steel plate armour for a horse's head with a short spike on the brow, facing left"),
+        ("Padded Armour", "quilted cream linen jacket with vertical stitching"), ("Leather Armour", "brown boiled leather cuirass with straps and buckles"), ("Ring Armour", "dark leather vest covered with rows of large sewn-on iron rings"),
+        ("Foraging Parties", "open sack spilling bread, apples and a ham"), ("Arson", "burning wooden torch held diagonally, big bright orange flame"), ("Gambesons", "thick quilted dark red padded coat with a high collar, diamond stitching"),
+        ("Squires", "one brown leather boot in mid stride with a small puff of dust behind the heel"), ("Archery Butts", "round straw archery target with red and white rings and two arrows in it"), ("Marksmanship", "one arrow split down the middle by another arrow in the golden centre of a target"),
+        ("Thumb Ring", "thick carved bone archer's thumb ring on a coil of bowstring"), ("Parthian Tactics", "short strongly curved horn composite bow lying across a horse saddle"), ("Bloodlines", "head of a mare with the head of her foal beside her, both brown"),
+    ],
+    &[
+        ("Husbandry", "iron horseshoe with nail holes, open end up, two nails beside it"), ("Chemistry", "round glass flask of bubbling yellow liquid over a small flame on an iron tripod"), ("Ballistics", "bronze quadrant with a plumb line and a curved scale"),
+        ("Guard Tower", "square stone tower with a wooden gallery on top"), ("Keep", "massive round stone keep with battlements and four corner turrets"), ("Bombard Towers", "round stone tower with a dark iron cannon barrel sticking out of its top"),
+        ("Heated Shot", "three iron cannonballs glowing red hot in an iron basket of embers"), ("Murder Holes", "stone battlement seen from below with boiling oil pouring from a hole in it"), ("Arrowslits", "piece of stone wall with one tall cross-shaped arrow slit and an arrow coming out"),
+        ("Fortified Wall", "thick section of crenellated stone wall with iron bands"), ("Siege Engineers", "pair of brass dividers on a parchment drawing of a catapult"), ("Land Survey", "wooden measuring staff with coloured bands and a coiled measuring rope"),
+        ("Geometry", "wooden cone, cube and ball with a brass set square"), ("Double-Entry Books", "open account book with two ruled columns of ink strokes and a quill, no readable text"), ("Hoardings", "round stone tower top wrapped in a covered wooden fighting gallery"),
+        ("Conscription", "military side drum with rope lacing and two crossed drumsticks on top"), ("Sappers", "crossed iron spade and mattock in front of crumbling stones"), ("Spies", "hooded figure from the chest up, face in deep shade, finger raised to the lips"),
+        ("Arrow Loops", "wooden shutter with a narrow slit and a crossbow aiming through it"), ("Plumb and Level", "brass plumb bob hanging on a cord from a wooden A-shaped level"), ("Caravan", "covered four-wheeled trade wagon with a cream linen cover, side view"),
+        ("Coinage", "iron coin die and hammer with freshly struck silver coins"), ("Banking", "iron-bound strongbox with open lid, full of gold coins"), ("Guilds", "merchant's balance scales with a gold coin on one pan and a brass weight on the other"),
+    ],
+    &[
+        ("Merchant Quarter", "market stall with a striped green and cream awning and baskets of goods"), ("Baggage Train", "pack mule facing left loaded with chests and rolled bundles"), ("Gillnet", "long fishing net with cork floats hanging between two poles, a silver fish caught in it"),
+        ("Fishing Lines", "wooden fishing rod reel of cord with a large iron hook and a small fish"), ("Careening", "ship's hull lying on its side, scraped clean, with a tar bucket and brush"), ("", "bronze ram prow of an oared war galley with a painted eye, facing left"),
+        ("", "small model of a great three-masted galleon under full cream sails"), ("", "bronze dragon head nozzle breathing a long jet of fire"), ("", "three big iron-hooped powder barrels with one burning fuse"),
+        ("Fighting Tops", "crow's nest on a mast with a crossbow resting on its rim"), ("Clinker Construction", "small wooden rowing boat with overlapping planks"), ("Carvel Hull", "smooth planked ship's hull on building props, seen from the bow"),
+        ("Dry Dock", "iron ship's anchor with a wooden stock and a piece of rope"), ("Shipwright", "wooden ship's wheel crossed with an adze"), ("Siphons", "bronze hand siphon pump with a long nozzle and small flame at the tip"),
+        ("Incendiaries", "round clay fire pot wrapped in burning rags"), ("Domestication", "one cow head and one sheep head side by side"), ("Pastoralism", "shepherd's crook with a bronze bell tied to it"),
+        ("Transhumance", "two sheep walking up a small green hill"), ("Butchers", "broad steel meat cleaver in a wooden block with a cut of meat"), ("Selective Breeding", "proud big bull facing left with a blue ribbon rosette at its neck"),
+        ("Tanning", "stretched cow hide laced in a wooden frame"), ("Stud Farms", "rearing black stallion"), ("Heresy", "broken bronze bell with a wide crack"),
+    ],
+    &[
+        ("Sanctity", "white linen stole folded around a burning beeswax candle"), ("Fervor", "pilgrim's sandals and a wooden walking staff with a gourd"), ("Open-Air Sermons", "bronze bell hanging in a small wooden frame"),
+        ("Redemption", "open raised hand with soft golden rays around it, linen cuff"), ("Atonement", "two hands pressed together in prayer, wooden beads around them"), ("Herbal Medicine", "stone mortar with pestle and a bunch of fresh green herbs"),
+        ("Devotion", "closed thick leather book with golden clasps and a red ribbon"), ("Faith", "golden chalice shining with soft light"), ("Illumination", "open illuminated book with gilded ornaments and a quill, no readable text"),
+        ("Theocracy", "golden bishop's staff with a curled head behind a tall white and gold mitre"), ("Interpreters", "two speech scrolls, one cream and one blue, curling out of two facing masks"), ("Exchange of Scholars", "three stacked books tied with a cord and a scroll on top"),
+        ("Shared Ground", "two clasped hands in armour gauntlets, one steel, one bronze"), ("One Realm", "golden orb with a jewelled band resting on a folded blue cloak"), ("War Council", "round wooden table with a map, a dagger stuck in it and small wooden figures"),
+        ("Sunday Practice", "tall yew longbow with a row of arrows stuck upright in turf"), ("Couched Lances", "two striped red and white tournament lances crossed"), ("Theme Levies", "round teal shield with a golden sunburst in front of two spears"),
+        ("Remounts", "two saddled steppe ponies' heads side by side with rope bridles"), ("Shield Wall", "three overlapping round painted wooden shields, red, yellow and black"), ("Furusiyya", "curved scimitar with a golden hilt crossed with a slender lance"),
+        ("Bizen Blades", "curved Japanese sword with a visible wave pattern on the blade, resting on a wooden stand"), ("Gunpowder Works", "grey powder kegs and paper fire rockets tied in a bundle"), ("Home Guard", "iron-banded oak door with a round shield hung on it"),
+    ],
+    &[
+        ("Border Forts", "small square timber fort on a low earth mound"), ("Letters of Marque", "rolled sea letter with a red wax seal and a cutlass behind it"), ("Trading Posts", "wooden warehouse hut on stilts with bales and barrels"),
+        ("Bills of Exchange", "folded paper bill with two hanging wax seals beside three gold coins"), ("Pay of the Cantons", "fat leather purse spilling silver coins beside a halberd head"), ("Hill Clans", "round studded leather targe shield with a dirk behind it"),
+        ("Zasechnaya Line", "row of sharpened log stakes with felled pine trees in front"), ("Pospolite Call", "curved sabre with a white feathered wing behind it"), ("Border Riders", "round wicker shield and a light javelin with a horsetail"),
+        ("Wagon Fort", "armoured wooden war wagon with plank walls and loopholes"), ("Great Bombard", "huge thick bronze cannon barrel with ornate bands, muzzle to the left"), ("Royal Road", "milestone beside a straight paved road piece with a courier's satchel"),
+        ("Mountain Towers", "slender tall stone tower on a rocky crag"), ("Desert Raids", "camel head facing left with a red tasselled bridle and a full loot bag"), ("Salt and Gold", "stacked white salt slabs beside a small heap of gold dust"),
+        ("Rock Churches", "church cut out of red rock, standing in a square pit"), ("Monsoon Winds", "billowing cream triangular sail with a swirl of wind and cloud"), ("Last Charge", "broken lance and a dented steel helmet with a saffron scarf"),
+        ("Naval Guilds", "carved golden bird figurehead of a ship"), ("Water Works", "stone water gate with a channel of clear water and green rice shoots"), ("Night Ambush", "crescent moon behind two bamboo spears and dark leaves"),
+        ("Beacon Chain", "stone beacon tower with a great smoking fire on top"), ("Flower Wars", "wooden club edged with obsidian blades with a garland of orange flowers"), ("Terraces", "green hillside cut into stepped stone terraces with maize"),
+    ],
+    &[
+        ("Yeomen", "green hooded cap with a feather and a horn hunting bugle"), ("Tournaments", "closed steel jousting helmet with a blue and gold crest"), ("Sea Fire", "bronze pot on a boat's rail pouring burning liquid onto blue waves"),
+        ("Relay Riders", "round metal messenger's pass on a cord with a riding whip"), ("Jarls", "iron helmet with eye guards and a broad bearded axe"), ("House of Wisdom", "brass astrolabe with finely engraved rings"),
+        ("Castle Towns", "white Japanese castle tower with curved dark roofs on a stone base"), ("Long Walls", "stone wall with watchtowers winding over two green hills"), ("Ironclad Engines", "battering ram head of black iron under an iron-plated roof"),
+        ("Toledo Steel", "slender straight sword with an ornate golden hilt, blade gleaming"), ("School of Pilots", "round magnetic compass in a wooden box with a rolled sea chart"), ("The Arsenal", "long brick shipyard hall with a galley's bow coming out of its arch"),
+        ("Deep Squares", "tight bundle of many long pikes held upright with steel points"), ("Clan Muster", "bagpipes with a green tartan bag"), ("Boyar Mail", "pointed steel helmet with a mail curtain and gilded trim"),
+        ("Manor Farms", "timber barn with open doors full of golden sheaves"), ("Light Horse Levy", "light leather saddle with a round felt hat on it"), ("Silver Mines", "mine cart on rails heaped with bright silver ore"),
+        ("Drilled Volleys", "three matchlock muskets stacked together in a tripod"), ("Royal Mahouts", "war elephant's head facing left with a golden brow plate"), ("Lords of the Passes", "narrow gate between two snowy mountain cliffs"),
+        ("Hardy Herds", "two-humped resting camel beside a green oasis bush"), ("Farba Guard", "broad leaf-shaped golden spearhead with red tassels"), ("Highland Archers", "tall simple wooden bow in front of a lion-skin cape"),
+    ],
+    &[
+        ("Coral Towns", "white coral stone archway with carved wooden door"), ("Stepwells", "square stone well with flights of steps going down to green water"), ("Crucible Steel", "small steel ingot with a watered wavy pattern beside a broken clay crucible"), ("Winched Bows", "thick siege bow with an iron winch and two crank handles"),
+        ("Elephant Trails", "single huge elephant foot with a bronze anklet stepping through ferns"), ("Powder Arrows", "wooden box launcher full of arrows with burning paper rockets"), ("House of Eagles", "carved stone eagle head with a gold beak"), ("Woven Mail", "thick quilted cotton tunic with bold red and yellow square patterns"),
+    ],
+];
+
 fn real(sheet: Art, extra: &str) -> Art { Art { prompt: sheet.prompt.replacen(STYLE, &format!("{REAL} {extra}"), 1), ..sheet } }
 
 fn texture(name: &str, what: &str) -> Art {
@@ -178,17 +256,17 @@ pub fn all() -> Vec<Art> {
         ]), "Old, used, matte. Bottom edges uneven, with a few weeds and a little earth."),
         items("icons", 6, 5, "Painted square-ish game interface icons, bold and readable at tiny size, realistic painted style, not isometric:", &[
             ("i_food", 64, "joint of roast meat with bread"), ("i_wood", 64, "bundle of logs"), ("i_gold", 64, "gold ingots"), ("i_stone", 64, "cut stone blocks"), ("i_pop", 64, "two villagers' heads"), ("i_age", 64, "ornate gold crown on a shield"),
-            ("i_forge", 64, "glowing sword on an anvil"), ("i_fletch", 64, "arrow with fletching"), ("i_infarmor", 64, "chainmail shirt"), ("i_cavarmor", 64, "horse head armour"), ("i_archarmor", 64, "padded leather vest"), ("i_axe", 64, "woodcutter's axe"),
+            ("i_forge", 64, "glowing sword on an anvil"), ("", 64, "arrow with fletching"), ("i_infarmor", 64, "chainmail shirt"), ("", 64, "horse head armour"), ("", 64, "padded leather vest"), ("", 64, "woodcutter's axe"),
             ("i_plough", 64, "horse collar and plough"), ("i_pick", 64, "pickaxe with gold ore"), ("i_barrow", 64, "wheelbarrow with grain"), ("i_upgrade", 64, "upward pointing golden chevrons"), ("i_attack", 64, "crossed swords"), ("i_stop", 64, "raised open palm gauntlet"),
             ("i_hold", 64, "tower shield planted in ground"), ("i_build", 64, "hammer and saw"), ("i_military", 64, "castle tower with flag"), ("i_back", 64, "curved arrow pointing left"), ("i_delete", 64, "skull"), ("i_reseed", 64, "sprouting wheat with circular arrow"),
-            ("i_buy", 64, "coin pouch with plus sign"), ("i_sell", 64, "coins on scales"), ("i_idle", 64, "sleeping peasant"), ("i_flag", 64, "rally flag on pole"), ("i_bell", 64, "bronze bell"), ("i_ship", 64, "ship's wheel"),
+            ("i_buy", 64, "coin pouch with plus sign"), ("", 64, "coins on scales"), ("i_idle", 64, "sleeping peasant"), ("i_flag", 64, "rally flag on pole"), ("i_bell", 64, "bronze bell"), ("", 64, "ship's wheel"),
         ]),
-        // Painted with icons.png attached as the pattern. The last three only fill the grid.
+        // Painted with icons.png attached as the pattern. Those without a name are not used any more, or only fill the grid.
         items("icons2", 6, 4, "Painted square-ish game interface icons, bold and readable at tiny size, realistic painted style, not isometric, each about as wide as high, no cloth in magenta:", &[
-            ("i_loom", 64, "wooden weaving shuttle lying across a thick spool of cream wool thread"), ("i_boot", 64, "one brown leather boot in mid stride, leaning forward with its heel lifted, a small puff of dust behind the heel"), ("i_torch", 64, "burning wooden torch held diagonally, big bright orange flame"), ("i_thumb", 64, "thick carved bone archer's thumb ring, large, seen at an angle, resting on a coil of bowstring"), ("i_horse", 64, "head and neck of a bare brown horse with a flowing black mane, no armour, no bridle, facing left"), ("i_shoe", 64, "iron horseshoe with nail holes, open end up, two nails beside it"),
-            ("i_powder", 64, "curved horn powder flask with brass cap, a small heap of black powder in front of it burning with a tall bright orange flame"), ("i_cannon", 64, "short thick dark iron bombard on a low timber bed, muzzle to the left, two stone balls in front"), ("i_trowel", 64, "mason's trowel with a wooden handle lying on a cut stone block with mortar"), ("i_eye", 64, "one large open watching eye with a golden iris in a round dark bronze frame"), ("i_drum", 64, "military side drum with rope lacing and two crossed drumsticks on top"), ("i_book", 64, "open illuminated book with gilded ornaments and coloured initials, no readable text"),
-            ("i_cross_hand", 64, "raised open bare hand seen from the palm, held upright in blessing, soft golden rays around it, linen cuff, no religious symbol"), ("i_herb", 64, "stone mortar with pestle and a bunch of fresh green herbs"), ("i_wagon", 64, "covered four-wheeled trade wagon with a cream linen cover, sacks at the back, side view"), ("i_coins", 64, "three stacks of gold coins with a few loose ones in front"), ("i_anchor", 64, "iron ship's anchor with a wooden stock and a piece of rope"), ("i_net", 64, "bundled fishing net with cork floats and two silver fish caught in it"),
-            ("i_spy", 64, "hooded figure from the chest up, face in deep shade, dark grey cloak, finger raised to the lips"), ("i_bolt", 64, "one thick heavy siege bolt with a broad iron head and leather fins, held diagonally, much thicker than an arrow"), ("i_paw", 64, "one cow head and one sheep head side by side"), ("", 64, "wooden bucket of water"), ("", 64, "iron key"), ("", 64, "clay jug"),
+            ("", 64, "wooden weaving shuttle lying across a thick spool of cream wool thread"), ("", 64, "one brown leather boot in mid stride, leaning forward with its heel lifted, a small puff of dust behind the heel"), ("", 64, "burning wooden torch held diagonally, big bright orange flame"), ("", 64, "thick carved bone archer's thumb ring, large, seen at an angle, resting on a coil of bowstring"), ("", 64, "head and neck of a bare brown horse with a flowing black mane, no armour, no bridle, facing left"), ("", 64, "iron horseshoe with nail holes, open end up, two nails beside it"),
+            ("", 64, "curved horn powder flask with brass cap, a small heap of black powder in front of it burning with a tall bright orange flame"), ("", 64, "short thick dark iron bombard on a low timber bed, muzzle to the left, two stone balls in front"), ("i_trowel", 64, "mason's trowel with a wooden handle lying on a cut stone block with mortar"), ("", 64, "one large open watching eye with a golden iris in a round dark bronze frame"), ("", 64, "military side drum with rope lacing and two crossed drumsticks on top"), ("", 64, "open illuminated book with gilded ornaments and coloured initials, no readable text"),
+            ("i_cross_hand", 64, "raised open bare hand seen from the palm, held upright in blessing, soft golden rays around it, linen cuff, no religious symbol"), ("", 64, "stone mortar with pestle and a bunch of fresh green herbs"), ("", 64, "covered four-wheeled trade wagon with a cream linen cover, sacks at the back, side view"), ("", 64, "three stacks of gold coins with a few loose ones in front"), ("", 64, "iron ship's anchor with a wooden stock and a piece of rope"), ("", 64, "bundled fishing net with cork floats and two silver fish caught in it"),
+            ("", 64, "hooded figure from the chest up, face in deep shade, dark grey cloak, finger raised to the lips"), ("", 64, "one thick heavy siege bolt with a broad iron head and leather fins, held diagonally, much thicker than an arrow"), ("", 64, "one cow head and one sheep head side by side"), ("", 64, "wooden bucket of water"), ("", 64, "iron key"), ("", 64, "clay jug"),
         ]),
         texture("t_grass", "Temperate meadow grass, muted natural olive green, tiny clover and dry blades."),
         texture("t_forest", "Forest floor, dark brown leaf litter, moss patches, twigs, pine needles."),
@@ -202,6 +280,11 @@ pub fn all() -> Vec<Art> {
         texture("t_rock", "Bare weathered mountain rock seen up close on a steep slope: neutral grey-brown layered stone with irregular cracks, ledges, small fractured facets and a little scree in the cracks, matte, medium contrast, natural geology, no plants, no snow."),
         texture("t_farm", "Ploughed farm field with neat parallel vertical furrows and rows of young ripening wheat, golden green on brown soil."),
     ];
+    for (i, sheet) in TECHS.iter().enumerate() {
+        let list: Vec<(String, u32, &str)> = sheet.iter().map(|(n, what)| (if n.is_empty() { String::new() } else { format!("tech/{}", n.replace(' ', "_")) }, 64, *what)).collect();
+        let list: Vec<(&str, u32, &str)> = list.iter().map(|(n, w, what)| (&n[..], *w, *what)).collect();
+        v.push(items(&format!("techs{i}"), if list.len() > 8 { 6 } else { 4 }, list.len().div_ceil(if list.len() > 8 { 6 } else { 4 }), "Painted square-ish game interface icons in exactly the style of the attached picture, which is only a pattern: paint none of its objects unless asked for below. Bold and readable at tiny size, realistic painted style, not isometric, each about as wide as high and one connected object, nothing in magenta, pink or purple:", &list));
+    }
     // Made by art/kit/paint_walls.py.
     let mut names: Vec<String> = ["palisade", "palisade_gate"].map(String::from).into();
     for set in ["west", "east", "asia", "north", "africa", "india", "america", "wood"] {

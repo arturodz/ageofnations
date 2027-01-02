@@ -1,0 +1,4 @@
+africa_blacksmith3 3 174.17 203.8 372.9 418.0 206.0
+africa_market3 3 174.17 238.1 288.3 418.0 206.0
+africa_monastery3 3 164.26 225.6 407.8 418.0 208.0
+africa_university3 3 167.81 206.4 404.3 418.0 206.0

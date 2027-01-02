@@ -1,0 +1,4 @@
+america_barracks3 3 163.98 236.8 403.0 418.0 208.0
+america_archery_range3 3 174.17 252.9 304.2 418.0 208.0
+america_stable3 3 173.27 213.2 392.5 153.0 206.0
+america_siege_workshop3 3 174.17 246.3 302.0 173.0 206.0

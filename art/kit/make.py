@@ -18,7 +18,7 @@ def blender(job):
 def names(): return [m for m in json.load(open(f'{W}/list.json'))]
 def listing():                       # read the sheet without importing Blender modules
     code=f"import sys,types,json;b=types.ModuleType('bpy');m=types.ModuleType('mathutils');m.Matrix=type('M',(),{{}});V=type('V',(),{{'__init__':lambda s,*a:None,'normalized':lambda s:s}});m.Vector=V;sys.modules['bpy']=b;sys.modules['mathutils']=m;sys.path.insert(0,{H!r});x=__import__({name!r});print(json.dumps([x.STYLE,[[a,t,d] for a,_,t,d in x.SHEETS[{sheet!r}]]]))"
-    return json.loads(subprocess.run([sys.executable,'-c',code],capture_output=True,text=True,check=True).stdout)
+    return json.loads(subprocess.run([sys.executable,'-c',code,sheet],capture_output=True,text=True,check=True).stdout)
 style,L=listing(); one=len(L)==1; cols=1 if one else 2 if len(L)<5 else 3; cell=1254//cols; at=lambda i:(i%cols*cell,i//cols*cell); mask=lambda im:np.asarray(im.convert('RGBA'))[...,3]
 def guide():
     blender('guide'); g=Image.new('RGB',(1254,1254),SKY)

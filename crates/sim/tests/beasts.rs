@@ -217,3 +217,19 @@ fn whoever_rides_past_strays_takes_them_along() {
     assert!(w.get(scout).unwrap().x > x + 8 * FP, "he never stopped for it");
     assert_eq!((w.get(stray).unwrap().owner, w.get(far).unwrap().owner), (0, NOBODY));
 }
+
+/// The ways through the ring of trees lie alike for both: what opens towards the enemy for one does so for the other.
+#[test]
+fn hideouts_open_alike_towards_the_enemy() {
+    use sim::map::{cos32, generate, sin32, R_TREE};
+    let (mut same, mut all) = (0, 0);
+    for seed in 0..32 {
+        let (m, starts) = generate(MapKind::Hideout, Size::default(), 2, seed);
+        let open = |p: usize, k: i32| !(13..26).any(|d| {
+            let (x, y) = (starts[p].0 + 2 + d * cos32(k) / 1024, starts[p].1 + 2 + d * sin32(k) / 1024);
+            m.inside(x, y) && m.res[m.idx(x, y)] == R_TREE
+        });
+        for k in 0..32 { let (a, b) = (open(0, k), open(1, k + 16)); if a || b { all += 1; same += (a && b) as i32 } }
+    }
+    assert!(all > 32 * 3 && same * 10 > all * 7, "{same} of {all} openings have their like");
+}

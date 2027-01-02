@@ -166,6 +166,7 @@ The panel at the upper right counts down. Click a line to go there.
 
 - Archers and siege reach farther from high ground, and everyone hits harder downhill. Attacks from the side or behind hurt more.
 - **Capture** makes ground melee soldiers take villagers alive. Captives work for you, and can be taken back.
+- **Room at work**: two villagers fit side by side on a tile beside a mine, a tree or a bush and work a fifth slower than one alone; nobody works from a second row.
 - **Garrison**: town centers (15), watch towers (5) and castles (20) shelter villagers, foot soldiers, archers and monks; riders fit only
   in castles, siege nowhere. Units inside are safe and heal slowly, archers and villagers add arrows, and everybody comes out if the building
   falls. Click a picture in the building's panel to let one out. New units gather inside if you set the rally point on the building itself.

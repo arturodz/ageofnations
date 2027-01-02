@@ -61,7 +61,7 @@ impl Camera {
 
 /// What is left of the dead: a unit falls (`fall`: its sheet and direction), a `ship` sinks (its kind and direction), a building becomes `rubble` of its size.
 /// `push` is how far, in tiles, the last blow throws the fallen.
-pub struct Body { spr: Spr, x: f32, y: f32, ship: Option<(Kind, i32)>, team: Color, born: f64, until: f64, rubble: f32, fall: Option<(&'static str, i32)>, push: Vec2, charge: bool }
+pub struct Body { spr: Spr, x: f32, y: f32, ship: Option<(Kind, &'static str, i32)>, team: Color, born: f64, until: f64, rubble: f32, fall: Option<(&'static str, i32)>, push: Vec2, charge: bool }
 /// A shot in the air: its place and direction on screen, the ground under it and its shadow in tiles, and how many tiles up it is.
 struct Flight { at: Vec2, way: Vec2, over: Vec2, shade: Vec2, high: f32 }
 impl Body {
@@ -387,9 +387,9 @@ impl View {
         let dir = sector(bearing(face), sectors(kind));
         let (mut fall, mut ship, mut push) = (None, None, Vec2::ZERO);
         if size == 0.0 {
-            let (sheet, dir, at) = self.motion.fallen(kind, x, y).unwrap_or((sheet(kind), dir, vec2(px, py)));
+            let (sheet, dir, at) = self.motion.fallen(kind, x, y).unwrap_or((sheet_at(kind, w.players.get(owner as usize).map_or(TechSet::default(), |p| p.done)), dir, vec2(px, py)));
             // Ships are drawn clear of the beach, and go down there.
-            if kind.is_ship() { ship = Some((kind, dir)); (px, py) = at.into() } else {
+            if kind.is_ship() { ship = Some((kind, sheet, dir)); (px, py) = at.into() } else {
                 push = self.blow_at(w, owner, vec2(px, py));
                 (px, py) = at.into();
                 fall = Some((sheet, if art.units[sheet].len(Clip::Carcass) > 1 { dir } else { topple(sheet, dir, push) }));
@@ -725,11 +725,11 @@ impl View {
                     let a = ((b.until - now) as f32).min(1.0);
                     let p = self.cam.project(map, b.x, b.y);
                     if light < 0.6 { continue }
-                    if let Some((kind, dir)) = b.ship {
+                    if let Some((kind, sheet, dir)) = b.ship {
                         let (k, q) = (((now - b.born) / water::SINKS) as f32, vec2(b.x, b.y));
                         water::wreck(art, b.seed(), p, scale, (now - b.born) as f32, now, light);
                         let color = Color { a: (1.6 - k * 1.6).clamp(0.0, 1.0), ..b.team };
-                        if k < 1.0 { water::Ship { harm: 1.0, kind, id: b.seed(), spr: art.ships[sheet(kind)][dir as usize], dir, at: p, scale, color, light }.sink(art, k, q) }
+                        if k < 1.0 { water::Ship { harm: 1.0, kind, id: b.seed(), spr: art.ships[sheet][dir as usize], dir, at: p, scale, color, light }.sink(art, k, q) }
                         // Barrels of powder go up whatever set them off.
                         if b.charge { fire::blast(art, b.seed(), p, z, (now - b.born) as f32, now, light) }
                         continue;
@@ -1407,13 +1407,13 @@ impl View {
 
     fn ship(&self, art: &Art, w: &World, e: &Ent, at: Vec2, scale: f32, light: f32) -> water::Ship {
         let dir = self.motion.dir(e);
-        water::Ship { harm: fire::harm(e.hp, w.stat(e).hp), kind: e.kind, id: e.id, spr: art.ships[sheet(e.kind)][dir as usize], dir, at, scale, color: tint(e.owner), light }
+        water::Ship { harm: fire::harm(e.hp, w.stat(e).hp), kind: e.kind, id: e.id, spr: art.ships[look(w, e)][dir as usize], dir, at, scale, color: tint(e.owner), light }
     }
 
     /// Sprite and size for what a unit is doing.
     fn pose(&self, art: &Art, s: &Scene, e: &Ent) -> (Spr, f32) {
         let dir = self.motion.dir(e);
-        if e.kind.is_ship() { return (art.ships[sheet(e.kind)][dir as usize].0, 1.0) }
+        if e.kind.is_ship() { return (art.ships[look(s.w, e)][dir as usize].0, 1.0) }
         let u = &art.units[look(s.w, e)];
         let (clip, i) = self.motion.pose(s.w, e, s.alpha, self.time, |c| u.len(c));
         // No two quite the same height.
@@ -1462,7 +1462,7 @@ impl View {
 fn cross(art: &mut Art, t: [Vec2; 4]) { for i in 0..2 { for (w, c) in [(3.5, Color::new(0.0, 0.0, 0.0, 0.6)), (2.0, hues::mark(2))] { art.line(t[i].lerp(t[i + 2], 0.25), t[i].lerp(t[i + 2], 0.75), w, c) } } }
 
 pub fn bar(art: &mut Art, x: f32, y: f32, w: f32, k: f32, c: Option<Color>) { strip(art, x, y, w, 4.0, 1.0, k, c) }
-fn strip(art: &mut Art, x: f32, y: f32, w: f32, h: f32, edge: f32, k: f32, c: Option<Color>) {
+pub fn strip(art: &mut Art, x: f32, y: f32, w: f32, h: f32, edge: f32, k: f32, c: Option<Color>) {
     let k = k.clamp(0.0, 1.0);
     art.rect(x - edge, y - edge, w + 2.0 * edge, h + 2.0 * edge, Color::new(0.0, 0.0, 0.0, 0.75));
     let c = c.unwrap_or_else(|| hues::mark(if k > 0.6 { 0 } else if k > 0.3 { 1 } else { 2 }));
@@ -1471,6 +1471,12 @@ fn strip(art: &mut Art, x: f32, y: f32, w: f32, h: f32, edge: f32, k: f32, c: Op
 
 /// A unit's picture for buttons and panels.
 pub fn portrait(art: &Art, name: &str, kind: Kind) -> Spr { if kind.is_ship() { art.ships[name][1].0 } else { art.units[name].at(2, Clip::Idle, 0) } }
+
+/// A technology's picture, and whether it is a step in a unit's line, which shows the unit it leads to.
+pub fn tech_picture(art: &Art, civ: usize, i: usize) -> (Spr, bool) {
+    let unit = if i == ELITE { Some(CIVS[civ].unique) } else { line(i).filter(|k| steps(*k).iter().any(|s| s.0 == i)) };
+    match unit { Some(k) => (portrait(art, sheet_at(k, TechSet::default().with(i)), k), true), None => (art.get(&painting(i)), false) }
+}
 
 /// Screen-space minimap helper: a diamond map with north at the top.
 /// The colour of a tile on the small map.
